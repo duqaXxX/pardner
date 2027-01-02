@@ -219,6 +219,10 @@ function phoneHalf(
         notifications.forked(name);
       };
     },
+    /** The person's link writes what their copy lacks. It never rejects: a link that ends answers too, and the next launch reads again. */
+    async saveCopy(): Promise<void> {
+      if (half.forked()) await Promise.resolve(link.saveCopy(MAIN, null)).catch(() => {});
+    },
     /**
      * For a removal (persons design, P8, step 2). The set switches away first, so their screens have ended with their view.
      */
@@ -311,6 +315,9 @@ export function startPhoneMain(host: MainHost) {
   host.onPresent(notifications.presented);
   void notifications.sweep();
   host.onReturn(() => persons.networkUp());
+  host.onLeave((done) => {
+    void Promise.all([...persons.all()].map((one) => one.saveCopy())).then(done);
+  });
   host.onReadable(() => {
     for (const { file } of persons.all()) file.readable();
   });

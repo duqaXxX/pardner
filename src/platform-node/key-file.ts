@@ -40,9 +40,14 @@ export function readKeyFile(path: string): Record<string, StoredKey> {
  * Replaces `path` with `content`: a temporary file created exclusively with mode 0600 (a leftover is
  * removed first, so its mode is never inherited), flushed, renamed over `path`, then the directory
  * flushed. A failure before the rename removes the temporary file and leaves `path` as it was;
- * one after it throws `RenamedOnly`, and `path` holds `content`.
+ * one after it throws `RenamedOnly`, and `path` holds `content`. With `flush` false nothing is flushed: after a power cut
+ * `path` may hold neither what it held nor `content`.
  */
-export function writeFileAtomic(path: string, content: string | Uint8Array): void {
+export function writeFileAtomic(
+  path: string,
+  content: string | Uint8Array,
+  { flush = true } = {},
+): void {
   const temporary = `${path}.tmp`;
   rmSync(temporary, { force: true });
   try {
@@ -55,7 +60,7 @@ export function writeFileAtomic(path: string, content: string | Uint8Array): voi
       } finally {
         bytes.fill(0);
       }
-      fsyncSync(fd);
+      if (flush) fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
@@ -64,6 +69,7 @@ export function writeFileAtomic(path: string, content: string | Uint8Array): voi
     rmSync(temporary, { force: true });
     throw error;
   }
+  if (!flush) return;
   try {
     const directory = openSync(dirname(path), "r");
     try {

@@ -20,7 +20,7 @@ import {
 import { newKept, type Out, Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, keyed, message, signedDeletion } from "../relay/world.ts";
-import { copyKept, idList, itemList } from "../support/records.ts";
+import { copyKept } from "../support/records.ts";
 import { addChannel, kinds, play, scene } from "./reading-world.ts";
 
 /** A scene with an epoch, and `say` to put alice's messages to the bot on the wire, each with a counter of its own. */
@@ -82,7 +82,7 @@ const names = (outs: Out[]) =>
   messages(outs).map((o) => (o.do === "message" ? toHex(o.message.header.name).slice(0, 2) : ""));
 const fault = (outs: Out[]) => outs.find((o) => o.do === "fault");
 
-test("a light read folds each message as its stub: the ids and the running hash are a whole read's, and nothing is delivered [model L1]", () => {
+test("a light read folds each message as its stub: the running hash is a whole read's, nothing is delivered and no index is kept [model L1]", () => {
   const t = rig();
   t.say(1);
   t.say(2);
@@ -95,7 +95,8 @@ test("a light read folds each message as its stub: the ids and the running hash 
   assert.deepEqual(kinds(all), ["incarnation", "read", "message", "message", "rest"]);
   assert.deepEqual(outs[1] && "light" in outs[1], true);
   assert.deepEqual(all[1], { do: "read", from: 0 });
-  assert.deepEqual(idList(r.kept.ids), idList(whole.kept.ids));
+  assert.deepEqual([r.kept.ids.length, r.kept.items.length], [0, 0]);
+  assert.equal(whole.kept.ids.length, t.s.wire.items.length);
   assert.deepEqual(r.kept.head?.head, whole.kept.head?.head);
 });
 
@@ -145,7 +146,7 @@ test("a reading that is not light takes no stub, and a stub whose header does no
   assert.equal(fault(play(new Reading(l.who), [l.s.wire.served(), ...frames]))?.do, "fault");
 });
 
-test("the read goes light for the first pass under an incarnation only: a resume before its rest stays light, one after it is whole, a new incarnation starts light again [model L11]", () => {
+test("the read goes light for the first pass only: a resume before its rest stays light, one after it is whole, and so is one under a new incarnation, which goes on [model L11]", () => {
   const t = rig();
   t.say(1);
   t.say(2);
@@ -168,10 +169,10 @@ test("the read goes light for the first pass under an incarnation only: a resume
   assert.deepEqual(whole[1], { do: "read", from: t.s.wire.items.length - 1 });
   const more = play(r, t.s.wire.read(t.s.wire.items.length - 1));
   assert.deepEqual(names(more), ["03"]);
-  // Another incarnation reads from the start, light again.
+  // Another incarnation goes on from the cursor, whole as any resume.
   const other = r.take({ type: "served", incarnation: fill(8, 16) });
-  assert.deepEqual(other[1], { do: "read", from: 0, light: true });
-  assert.equal(r.lightRead, true);
+  assert.deepEqual(other[1], { do: "read", from: r.cursor });
+  assert.equal(r.lightRead, false);
 });
 
 test("a get is asked only once the first pass has rested, while served, for stubs, ascending, at most 256, and once [model L2]", () => {
@@ -222,7 +223,7 @@ test("a got is taken for a position asked and delivers the message the whole rea
     "each names the request that asked it",
   );
   assert.equal(r.state, "rest");
-  assert.equal(r.kept.ids.length, t.s.wire.items.length, "nothing is added to what was read");
+  assert.equal(r.cursor, t.s.wire.items.length, "nothing is added to what was read");
 });
 
 test("a got no one asked for, one for a position asked twice, or one after the connection dropped is a fault [model L2]", () => {
@@ -253,13 +254,13 @@ test("a got no one asked for, one for a position asked twice, or one after the c
   assert.deepEqual(play(idle, [t.s.wire.got(7, a)]), []);
 });
 
-test("a got under another incarnation than the one it was asked under is a fault: the ask went with the rewind [model L2]", () => {
+test("a got under another incarnation than the one it was asked under is a fault: the ask went with the connection [model L2]", () => {
   const t = rig();
   const a = t.say(1);
   const { r } = t.light();
   assert.equal(r.ask(7, [a]).ok, true);
   play(r, [{ type: "served", incarnation: fill(8, 16) }]);
-  assert.equal(r.ask(7, [a]).ok, false, "a rewind forgets the stubs and the first pass is owed");
+  assert.equal(r.ask(7, [a]).ok, false, "no get before the rest under the new incarnation");
   assert.equal(fault(play(r, [t.s.wire.got(7, a)]))?.do, "fault");
 });
 
@@ -361,7 +362,7 @@ test("the headers a light reading holds share the values they repeat (#722)", ()
     t.say(3, { thread: t.ref(1) }),
   ];
   const { r } = t.light();
-  const [a, b] = at.map((p) => r.headers(t.s.channel).find((x) => x.position === p)?.h);
+  const [a, b] = at.map((p) => r.stubsOf(t.s.channel).find((x) => x.position === p)?.h);
   assert.ok(a && b);
   for (const field of ["channel", "epoch", "sender", "run", "incarnation", "thread"] as const)
     assert.equal(a[field], b[field], field);
@@ -605,7 +606,11 @@ test("a tombstone a got brings is judged at the next head: covered it is nothing
     };
   };
   assert.equal(r.ask(1, [a]).ok, true);
-  assert.deepEqual(play(r, [tombOf(a), t.s.wire.head()]), [{ do: "rest", first: false }]);
+  // The relay's end, where it is judged, is asked at once (local copy design 9), and once while that read is unanswered.
+  assert.deepEqual(play(r, [tombOf(a), t.s.wire.head()]), [
+    { do: "read", from: r.cursor },
+    { do: "rest", first: false },
+  ]);
   assert.equal(r.ask(2, [b]).ok, true);
   assert.deepEqual(play(r, [tombOf(b, 2), t.s.wire.head()]), [
     { do: "fault", why: "a tombstone no deletion covers" },
@@ -642,7 +647,7 @@ test("a channel deleted while a get waited: the follow brings the deletion befor
   };
   const outs = play(r, [...t.s.wire.push(gone), tomb, t.s.wire.head()]);
   assert.equal(fault(outs), undefined);
-  assert.deepEqual(kinds(outs), ["deletion", "rest", "rest"]);
+  assert.deepEqual(kinds(outs), ["deletion", "rest", "read", "rest"]);
 });
 
 test("a stub of the device's own message is no row of the sweep until its got passes: then it is owed, covered through a fed name (case A5) [model L16]", () => {
@@ -808,7 +813,6 @@ test("a stub after the first rest is no answer of this reading: a whole read is 
   const asked = play(r, t.s.wire.readLight(0));
   assert.deepEqual(asked, [{ do: "read", from: cursor }], "a whole read, once, and no fault");
   assert.equal(r.cursor, cursor, "the stub was not folded");
-  assert.equal(r.kept.ids.length, cursor);
   const answered = play(r, t.s.wire.read(cursor));
   assert.deepEqual(kinds(answered), ["message", "rest"]);
   assert.equal(answered[0]?.do === "message" && answered[0].position, fresh);
@@ -963,22 +967,22 @@ test("a got tombstone must carry the stub header's sender, name, re and thread, 
   assert.equal(fault(read(b, h)), undefined, "the stub's own header, deleted, faults nothing");
 });
 
-test("the headers a light reading holds are its stubs by channel in position order, a whole message the follow brings joins them, and a rewind forgets them (design 4.3 point 4)", () => {
+test("the headers a light reading holds are its stubs by channel in position order, a whole message the follow brings joins them, and a new incarnation keeps them (design 4.3 point 4)", () => {
   const t = rig();
   const at = [t.say(1), t.say(2), t.say(3)];
   const { r } = t.light();
   assert.deepEqual(
-    r.headers(t.s.channel).map((x) => x.position),
+    r.stubsOf(t.s.channel).map((x) => x.position),
     at,
   );
-  assert.deepEqual(r.headers(fill(99)), [], "a channel nobody read");
-  const stub = r.headers(t.s.channel)[1];
+  assert.deepEqual(r.stubsOf(fill(99)), [], "a channel nobody read");
+  const stub = r.stubsOf(t.s.channel)[1];
   assert.deepEqual(stub?.h.name, fill(2, 16));
   // The follow brings a message whole: its header is a stub's, so that a page can ask it once it is dropped.
   const later = t.say(4);
   play(r, t.s.wire.push(later));
   assert.deepEqual(
-    r.headers(t.s.channel).map((x) => x.position),
+    r.stubsOf(t.s.channel).map((x) => x.position),
     [...at, later],
   );
   assert.equal(r.ask(5, [later]).ok, true, "the whole message is a position a page may ask");
@@ -988,8 +992,157 @@ test("the headers a light reading holds are its stubs by channel in position ord
     ["04"],
     "it passes condition 4 at its own position, delivered again",
   );
+  const kept = r.stubsOf(t.s.channel);
   r.take({ type: "served", incarnation: fill(8, 16) });
-  assert.deepEqual(r.headers(t.s.channel), [], "another incarnation reads again from the start");
+  assert.deepEqual(r.stubsOf(t.s.channel), kept, "another incarnation keeps the headers it read");
+});
+
+/** A light reading of two messages at rest, whose relay then starts again; `served` is what it says of the new start. */
+function restarted(t = rig()) {
+  t.say(1);
+  t.say(2);
+  const { r } = t.light();
+  r.dropped();
+  t.s.wire.incarnation = fill(8, 16);
+  const served = r.take(t.s.wire.served());
+  /** The relay's answer to the read from the cursor. */
+  const read = (): Out[] => play(r, t.s.wire.read(r.cursor));
+  return { t, r, served, read };
+}
+
+test("a light reading goes on across a restart of the relay: it reads from its cursor, keeps what it read, and asks and sends nothing before the new head [model copy rule 2]", () => {
+  const { t, r, served, read } = restarted();
+  assert.deepEqual(served, [
+    {
+      do: "incarnation",
+      incarnation: fill(8, 16),
+      first: false,
+      changed: false,
+      restarted: true,
+    },
+    { do: "read", from: r.cursor },
+  ]);
+  assert.equal(r.stubsOf(t.s.channel).length, 2);
+  assert.deepEqual([r.sendable, r.asking, r.lightRead], [false, false, false]);
+  assert.equal(r.ask(7, [r.stubsOf(t.s.channel)[0]?.position ?? 0]).ok, false);
+  const added = t.say(3);
+  assert.deepEqual(kinds(read()), ["message", "rest"]);
+  assert.equal(r.stubsOf(t.s.channel).at(-1)?.position, added);
+  assert.deepEqual([r.sendable, r.asking, r.kept.head?.head.n], [true, true, r.cursor]);
+  r.dropped();
+  const same = r.take(t.s.wire.served());
+  assert.ok(same[0]?.do === "incarnation" && !same[0].changed && !same[0].restarted);
+});
+
+test("a restart is said again until the reading rests, through a drop and another restart [model copy rule 2]", () => {
+  const { t, r, read } = restarted();
+  for (const incarnation of [fill(8, 16), fill(9, 16)]) {
+    r.dropped();
+    t.s.wire.incarnation = incarnation;
+    const again = r.take(t.s.wire.served());
+    assert.ok(again[0]?.do === "incarnation" && again[0].restarted && !again[0].changed);
+  }
+  read();
+  assert.equal(r.state, "rest");
+});
+
+test("with no head to give back, or nothing read, a restart reads from the start as before [model copy rule 2]", () => {
+  // Cut in the first pass of a device that never rested: it holds no signed head.
+  const t = rig();
+  t.say(1);
+  t.say(2);
+  const r = new Reading(t.who);
+  play(r, [t.s.wire.served(), ...t.s.wire.readLight().slice(0, 3)]);
+  assert.ok(r.cursor > 0 && !r.kept.head);
+  r.dropped();
+  t.s.wire.incarnation = fill(8, 16);
+  const served = r.take(t.s.wire.served());
+  assert.ok(served[0]?.do === "incarnation" && served[0].changed && !served[0].restarted);
+  assert.deepEqual(served[1], { do: "read", from: 0, light: true });
+  // A head held from another run, and nothing read in this one.
+  const held = new Reading(t.who, copyKept(t.light().r.kept));
+  held.take(t.s.wire.served());
+  held.dropped();
+  t.s.wire.incarnation = fill(9, 16);
+  const again = held.take(t.s.wire.served());
+  assert.ok(again[0]?.do === "incarnation" && again[0].changed && !again[0].restarted);
+});
+
+test("after a restart a head that is not the running hash of what was read is given back, and the device stops whatever the relay answers [model copy rule 3]", () => {
+  const other = new Uint8Array(32).fill(5);
+  // With nothing new, and with an item past what was read.
+  for (const more of [false, true]) {
+    const { t, r } = restarted();
+    const from = r.cursor;
+    if (more) t.say(3);
+    const frames = t.s.wire.read(from).slice(0, -1);
+    const outs = play(r, [...frames, t.s.wire.head(t.s.wire.items.length, other)]);
+    assert.equal(outs.at(-1)?.do, "give-back", String(more));
+    assert.deepEqual(r.gaveBack(0), [{ do: "put-back" }]);
+  }
+  // A relay that ends before what was read.
+  const { t, r } = restarted();
+  const short = [...t.s.wire.read(r.cursor).slice(0, -1), t.s.wire.head(r.cursor - 1)];
+  assert.equal(play(r, short).at(-1)?.do, "give-back");
+  // The same under the incarnation the head was read under: a light reading gives it back too.
+  const same = rig();
+  same.say(1);
+  const at = same.light().r;
+  const lie = same.s.wire.head(at.cursor, other);
+  assert.equal(at.take(lie).at(-1)?.do, "give-back");
+  // A whole reading keeps today's rule.
+  const bot = rig();
+  bot.say(1);
+  const whole = new Reading(bot.s.who);
+  play(whole, [bot.s.wire.served(), ...bot.s.wire.read()]);
+  assert.equal(whole.take(bot.s.wire.head(whole.cursor, other)).at(-1)?.do, "fault");
+});
+
+/** `restarted`, with the scene's first entry placed again past what was read: one the log refuses. */
+function refusing() {
+  const world = restarted();
+  const { items } = world.t.s.wire;
+  const at = world.r.cursor;
+  items.push(items[0] as (typeof items)[number]);
+  return { ...world, at };
+}
+
+test("an entry refused before the first head under a restart gives the head back first: with no answer it is no fault yet [model copy rule 1]", () => {
+  const { t, r, read, at } = refusing();
+  const outs = read();
+  assert.deepEqual(kinds(outs), ["give-back"]);
+  assert.equal(r.cursor, at, "nothing of it is taken");
+  assert.deepEqual(r.gaveBack(undefined), []);
+  assert.equal(r.state, "reading");
+  r.dropped();
+  r.take(t.s.wire.served());
+  assert.deepEqual(kinds(read()), ["give-back"], "asked again at the next connection");
+  // A relay that holds the head is at fault; one that does not was put back by hand.
+  assert.equal(r.gaveBack(0)[0]?.do, "fault");
+  // The entry's fault is that give-back's alone: a relay that then ends before what was read is put back.
+  const later = refusing();
+  later.read();
+  later.r.gaveBack(undefined);
+  later.r.dropped();
+  later.r.take(later.t.s.wire.served());
+  assert.deepEqual(kinds(play(later.r, [later.t.s.wire.head(later.at - 1)])), []);
+  const behind = [
+    { type: "position", from: later.at, incarnation: later.t.s.wire.incarnation } as const,
+    later.t.s.wire.head(later.at - 1),
+  ];
+  assert.deepEqual(kinds(play(later.r, behind)), ["give-back"]);
+  assert.deepEqual(later.r.gaveBack(0), [{ do: "put-back" }]);
+  const put = refusing();
+  put.read();
+  assert.deepEqual(put.r.gaveBack(undefined, 6), [{ do: "put-back" }]);
+});
+
+test("after the rest under the new incarnation a refused entry stops at once", () => {
+  const { t, r, read } = restarted();
+  read();
+  const { items } = t.s.wire;
+  items.push(items[0] as (typeof items)[number]);
+  assert.deepEqual(kinds(play(r, t.s.wire.push(r.cursor))), ["fault"]);
 });
 
 /** What a whole read of `t`'s wire keeps. */
@@ -1067,11 +1220,6 @@ test("a light read with what a whole read kept, and a whole read with what a lig
     "and its got is checked as before",
   );
   const light = t.light().r;
-  assert.deepEqual(
-    itemList(light.kept.items),
-    itemList(whole.items),
-    "a stub keeps what the signed header gives",
-  );
   const back = new Reading(t.s.who, copyKept(light.kept));
   play(back, [t.s.wire.served(), ...t.s.wire.read()]);
   assert.equal(back.state, "rest");

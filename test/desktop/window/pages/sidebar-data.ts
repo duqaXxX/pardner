@@ -1,5 +1,5 @@
 // What a test gives the sidebar's test page, as plain values: in a file of its own, so that a test in Node reads the types without the page.
-import type { ChannelsState } from "../../../../app/host-interface.ts";
+import type { ChannelsState, Events } from "../../../../app/host-interface.ts";
 import type { Section } from "../../../../app/pages/shared/reading/sidebar-types.ts";
 
 /** What a test gives of the reading model: ids, names and sections as strings, a picture as its bytes. */
@@ -17,6 +17,8 @@ export interface Data {
 /** What a test gives of the shell's state. */
 export interface Shell {
   ready?: boolean;
+  /** `connected` when not given. */
+  light?: Events["link:light"];
   chosen?: string;
   /** The channel the person put on screen. */
   picked?: string;

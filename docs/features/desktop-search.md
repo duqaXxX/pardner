@@ -5,7 +5,7 @@ Back to [Features](../features.md).
 The search of the Electron app's main window (`app/pages/shell/search/`, `app/pages/shell/bar/`,
 `app/pages/shell/results/`): the bar across the top of the window with its field, the full list of results and
 the way a result opens, and the thread panel's own search (`app/pages/thread/`). The search reads the messages
-this Mac can open through the app's link, matches them in the page and writes nothing to disk.
+this Mac can open through the app's link, which matches them, and writes nothing to disk.
 
 What this page describes appears only once a Mac is [paired](desktop-pairing.md) by the Electron app's own link. A
 result opens in [the conversation](desktop-conversation.md) or in [the thread column](desktop-thread.md). The limits
@@ -19,7 +19,7 @@ The functions of this page:
 
 ## The Electron app searches the messages of every channel, one channel or one thread from a bar across its window, and opens a result at its message
 
-- Test suite: `test/desktop/search/entry.test.ts`, `test/desktop/search/field.test.ts`, `test/desktop/search/match.test.ts`, `test/desktop/search/model.test.ts`, `test/desktop/search/opening.test.ts`, `test/desktop/search/results.test.ts`, `test/desktop/search/title-reading.test.ts`, `test/desktop/search/title-stub-bot.test.ts`, `test/desktop/search/words.test.ts`, `test/desktop/column/reveal.test.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/app-menu.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/results.window.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/frame.window.ts`
+- Test suite: `test/desktop/link/search-hit.test.ts`, `test/desktop/search/field.test.ts`, `test/desktop/search/match.test.ts`, `test/desktop/search/model.test.ts`, `test/desktop/search/opening.test.ts`, `test/desktop/search/results.test.ts`, `test/desktop/search/title-stub-bot.test.ts`, `test/desktop/search/words.test.ts`, `test/protocol/app-link-search.test.ts`, `test/desktop/column/reveal.test.ts`, `test/desktop/column/reader-input.test.ts`, `test/desktop/conversation/thread-choice.test.ts`, `test/desktop/app-menu.test.ts`, `test/desktop/window/bar.window.ts`, `test/desktop/window/results.window.ts`, `test/desktop/window/opening.window.ts`, `test/desktop/window/app-menu.window.ts`, `test/desktop/window/frame.window.ts`
 - Probe: n/a: the search rides the app's existing protocol and link messages and does not use the SDK
 - Rests on:
 - By hand: a press on a dropdown row, on a chip's menu and outside both, over the bar and the channel header's strip, which a window test's synthetic input does not send through a drag region; the bar and the strip moving the window again once the dropdown has closed; a double click on the bar zooming the window; an input method composing in the field; none has been tried yet
@@ -53,7 +53,9 @@ The dropdown
   shows a thread. Under them stand `Top matches <scope>, newest first`, the newest
   five messages that match, each with its sender, place, date and time and a line around the match with the match
   marked, then `Show all <n> results <scope>`. While nothing matches yet it says `Searching…`, and when the run has
-  ended without a match, `No message says “<q>” <scope>.`
+  ended without a match, `No message says “<q>” <scope>.` The dropdown looks only in the
+  [copy on this Mac](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection),
+  so its results and its count leave out the older threads, which the full list looks in.
 - The arrows move the selection and the keyboard stays in the field. Return on a result opens it. Return on a scope
   row, on the last row, or with no row selected shows the full list of the scope the dropdown shows.
   Escape closes the dropdown, a second Escape clears the field and ends the search, and a third gives the
@@ -75,18 +77,20 @@ What is searched
   scope. The result reads `Thread in #channel` as for any message of the thread, shows the title with the match marked,
   and carries the date the bot sent that title. No row of the thread draws the title, so a click opens the thread from
   its start, with nothing marked. Only a thread's newest title is searched: after the title changes, the old words no
-  longer find the thread. A title counts once its thread's opening prompt is checked, and only a title the prompt's bot
-  sent counts. The search takes the bot from the app's own reading of the thread or from a prompt it already holds, and
-  opens the prompt with the title only when neither gives it. A thread with no title is searched as before.
+  longer find the thread. Only a title sent by the bot that the thread's opening prompt names counts.
 - Case and accents are ignored: `citta` finds `città` and the reverse. The text and the query are compared after
   each character is decomposed, its marks dropped and its letters lowercased, which is not the comparison of macOS's
   own search in every script; the differences are in the limits page.
 - A search everywhere covers every conversation channel. A search in a channel covers it with its threads. A search in
   a thread covers the thread's own messages.
-- The first search of a session reads the messages from the relay in batches of up to 256, newest first, and opens
-  them on this Mac. The opened texts stay in memory for 10 minutes after the search closes, so that a second search
-  is quick, and go at once when the history changes under the search. A message that reaches the screen meanwhile
-  joins them, and a deletion takes what it covers out of them and out of the shown results.
+- A search looks first in the copy on this Mac ([what the copy holds](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)).
+  This needs no connection and asks the relay for nothing. Once the full list is shown, the search goes on over the
+  older threads: it asks the relay for them whole, newest first, about 256 messages at a time, and
+  opens them on this Mac. With the Date filter it skips the older threads that have nothing in those days.
+- The texts of the older threads stay in memory until the search closes or a deletion takes them, so a changed filter
+  or word does not ask for them again. A thread that gained a message, or whose missing key arrived, is asked again, as
+  are a channel's threads after the relay refused a deletion there. A deletion takes what it covers out of the shown
+  results, and a deleted message is never found.
 
 The full list
 
@@ -99,13 +103,15 @@ The full list
   filter, which narrows what the app opens and not only what it shows. Typing in the field under the list keeps both
   filters, and the scope chip's cross runs the same text and filters everywhere.
 - A card shows the sender, `#<channel>` or `Thread in #<channel>`, the date and time and the line around the match with
-  the match marked. Above the cards a line says `Searching older messages…` with a bar of the share of candidates
-  opened, then `Searched all messages · <n> results`, and `<k> messages could not be searched` when some could not be
-  opened. When the app could not read a channel the search covers, because a message in it is not one Pardner can
+  the match marked. The matches of the copy come first. Above the cards a line says `Searching older messages…` with a
+  bar of the share of the messages searched, the copy's included, then `Searched all messages · <n> results`, and
+  `<k> messages could not be searched` when some could not be opened. When the app could not read a channel the search covers, because a message in it is not one Pardner can
   handle, a line `<c> channels could not be searched` (`1 channel could not be searched` for one) follows it, in a
   search of one channel and in one of a thread too. The line appears even when no message was listed. An empty list says `No message says “<q>” <scope>.`, and a list the history changed under says
   `The search stopped because the history changed. Search again.`
-- The list and the dropdown move once for each batch of up to 256 messages, not for each message.
+- With no connection the list shows the matches of the copy, and `Searching older messages…` stays until there is a
+  connection.
+- The list and the dropdown move once for each batch of messages.
 - A new run, from a filter or a refinement typed under the list, starts its list at the top.
 
 Opening a result
@@ -113,12 +119,16 @@ Opening a result
 - A click on a card, or Return on a result of the dropdown, shows the result's channel, loads its older pages until the
   message is held, brings the message's row to the top of the list and marks it with a tint for 1.4 s. A message taller
   than the list opens at its start. Under Reduce Motion the tint holds for the 1.4 s and does not fade.
-- A result inside a thread opens the thread in the side column, loaded whole, with the row brought to the top and
-  marked; a step that sits in a closed summary line opens that line. When the row holds words of the search that its closed step
-  hides, the step opens too, with its `Show more` and a long code block's folded lines where the words are past the
-  cut, and the words are marked until you click the step's row or its summary line. A result in a typed word's thread opens in
-  the conversation, at the word's block. An answer opens at the segment that holds the match. A thread with
-  [its own window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised and scrolled to the row, in place of the side column.
+- A result inside a thread opens the thread in the side column, with the row brought to the top and marked. A thread
+  of the copy opens at once, also with no connection, and an older one when the relay has given it. When the relay
+  then gives the rest of a thread of the copy, its rows change: the message stays at the top of the list, until you
+  scroll, press or type. A step that sits in a closed summary line opens that line, also when the line comes only
+  then. When the row holds words of the search that its closed step hides, the step opens too, with its `Show more`
+  and a long code block's folded lines where the words are past the cut, and the words are marked until you click the
+  step's row or its summary line. A result in a typed word's thread opens in the conversation, at the word's block. An
+  answer opens at the segment that holds the match. A thread with [its own
+  window](desktop-thread.md#the-electron-app-gives-a-thread-a-window-of-its-own) has its window raised and scrolled to
+  the row, in place of the side column.
 - A message the page draws no row for (a text a later message withdrew) opens
   at the nearest row drawn before it, and when none comes before it at the first row after it, with no mark.
 - The opening gives up when you scroll, press or type before the row lands, when you open another result, when the
@@ -132,7 +142,7 @@ Opening a result
 
 ## The Electron app searches one thread from its panel
 
-- Test suite: `test/desktop/search/thread-search.test.ts`, `test/desktop/search/thread-place.test.ts`, `test/desktop/search/thread-opening.test.ts`, `test/desktop/window/thread-search.window.ts`
+- Test suite: `test/desktop/search/thread-search.test.ts`, `test/desktop/search/thread-place.test.ts`, `test/desktop/search/thread-opening.test.ts`, `test/desktop/search/copy-then-whole.test.ts`, `test/desktop/window/thread-search.window.ts`
 - Probe: n/a: the search rides the app's existing protocol and link messages and does not use the SDK
 - Rests on:
 - By hand: the thread's dropdown rows with a real pointer over the panel, as for the bar's field; none has been tried yet

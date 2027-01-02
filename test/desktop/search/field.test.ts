@@ -11,17 +11,14 @@ import { createSearch } from "../../../app/pages/shell/search/model.ts";
 import {
   A,
   ALICE,
-  cand,
+  batch,
   deletion,
-  done,
   FakeHost,
   fakeReading,
-  found,
+  hit,
   ManualClock,
   nameOf,
-  say,
   settle,
-  stopped,
   until,
 } from "./rig.ts";
 
@@ -34,7 +31,7 @@ function make(options: { scoped?: boolean } = {}) {
   const host = new FakeHost();
   const reading = fakeReading();
   const waits = new ManualClock();
-  const search = createSearch({ host, reading, clock: new ManualClock(), now: () => 1000 });
+  const search = createSearch({ host, reading, now: () => 1000 });
   const shown: Scope[] = [];
   const opened: SearchResult[] = [];
   const field = createField(search, { clock: waits, ...options });
@@ -48,24 +45,24 @@ function make(options: { scoped?: boolean } = {}) {
   /** The scopes the scope rows offer; a field with one scope has no scope row. */
   const offered = () => f().rows.flatMap((row) => (row.is === "scope" ? [row.scope] : []));
 
-  /** Types `text` and lets the wait end, with the link listing `positions`; returns once the run asked for its batch. */
+  /** Types `text` and lets the wait end; returns once the run asked for its batch, which the link ends at once when it finds nothing. */
   async function typeAndSearch(text: string, positions: number[] = []) {
-    host.list = {
-      is: "candidates",
-      list: positions.toSorted((a, b) => b - a).map((p) => cand(p)),
-    };
     const before = host.opens.length;
     field.setText(text);
     await until("the wait started", () => waits.sleeping === 1);
     waits.fire();
-    if (positions.length > 0) await until("the batch is asked", () => host.opens.length > before);
-    else await until("the run started", () => s().isOpen);
+    await until("the batch is asked", () => host.opens.length > before);
+    if (positions.length === 0) tell([]);
   }
-  /** The link tells every position of the asked batch, then the batch's end. */
-  function tell(positions: number[], words = "a needle here") {
+  /** The link tells what the asked batch found. */
+  function tell(positions: number[], snippet = "a needle here") {
     const run = host.opens.at(-1)?.run ?? 0;
-    for (const p of positions.toSorted((a, b) => a - b)) reading.found(found(run, p, say(words)));
-    reading.found(done(run));
+    reading.found(
+      batch(
+        run,
+        positions.map((p) => hit(p, { snippet })),
+      ),
+    );
   }
   return {
     host,
@@ -113,7 +110,7 @@ test("each key starts the wait again and only the last text runs", async () => {
   waits.fire();
   await until("the run started", () => s().isOpen);
   assert.equal(s().query, "need");
-  assert.equal(host.lists.length, 1, "one run for three keys");
+  assert.equal(host.runs.length, 1, "one run for three keys");
 });
 
 test("one character or only spaces start nothing and stop what ran", async () => {
@@ -158,7 +155,7 @@ test("the same query and scope does not start the run again", async () => {
   await until("the wait started", () => waits.sleeping === 1);
   waits.fire();
   await settle();
-  assert.equal(host.lists.length, 1, "a trailing space is the same query");
+  assert.equal(host.runs.length, 1, "a trailing space is the same query");
 });
 
 // the input method
@@ -193,7 +190,7 @@ test("a composition does not start a run: its text is searched when it ends (C20
   field.setText("にほ");
   assert.equal(waits.sleeping, 0, "no wait runs for text the input method has not committed");
   assert.equal(f().text, "にほ", "the field still shows it");
-  assert.equal(host.lists.length, 0);
+  assert.equal(host.runs.length, 0);
   field.compositionEnd();
   await until("the wait started", () => waits.sleeping === 1);
   waits.fire();
@@ -470,7 +467,7 @@ test("Return on a scope row runs that scope and shows its list", async () => {
   assert.equal(field.returnPressed(), true);
   assert.deepEqual(shown, [IN_A]);
   await until("the run is the channel's", () => s().scope.is === "channel");
-  assert.equal(host.lists.at(-1)?.scope.is, "channel");
+  assert.equal(host.runs.at(-1)?.scope.is, "channel");
 });
 
 test("Return on a result opens it and on the last row shows all", async () => {
@@ -586,11 +583,11 @@ async function oneMoreKeyOverAnOpenDropdown(m: ReturnType<typeof make>) {
 
 /** The pending wait ends: its run starts, and the test resumes once it has. */
 async function endTheWait(m: ReturnType<typeof make>) {
-  const lists = m.host.lists.length;
+  const lists = m.host.runs.length;
   m.waits.fire();
   await until(
     "the wait ended and the run started",
-    () => m.waits.sleeping === 0 && m.host.lists.length > lists,
+    () => m.waits.sleeping === 0 && m.host.runs.length > lists,
   );
 }
 
@@ -741,7 +738,7 @@ test("the keyboard gone closes the dropdown and keeps the search, and its return
 // the scope that runs
 
 test("the dropdown reopened on focus is of the scope that runs", async () => {
-  const { field, f, s, typeAndSearch, tell, picked } = make();
+  const { host, field, f, s, typeAndSearch, tell, picked } = make();
   field.setPlace([IN_A]);
   await typeAndSearch("ne", [5]);
   tell([5]);
@@ -749,11 +746,9 @@ test("the dropdown reopened on focus is of the scope that runs", async () => {
   field.move(1);
   assert.deepEqual(picked(), { is: "scope", scope: IN_A });
   assert.equal(field.returnPressed(), true);
-  // The message is in the cache: the channel's run matches it at once and asks the link for nothing.
-  await until(
-    "the channel's run is done",
-    () => s().scope.is === "channel" && s().state === "done",
-  );
+  await until("the channel's run started", () => host.runs.at(-1)?.scope.is === "channel");
+  tell([5]);
+  assert.equal(s().state, "done");
   assert.equal(f().isDropdownOpen, false);
   field.focused(); // the owner clicks elsewhere and back into the field
   assert.equal(f().isDropdownOpen, true);
@@ -774,7 +769,7 @@ test("Return with no selection on the reopened dropdown keeps the run that goes"
   field.move(1);
   field.move(1);
   assert.equal(field.returnPressed(), true);
-  await until("the channel's run started", () => host.lists.at(-1)?.scope.is === "channel");
+  await until("the channel's run started", () => host.runs.at(-1)?.scope.is === "channel");
   field.focused();
   shown.length = 0;
   assert.equal(field.returnPressed(), true);
@@ -794,7 +789,7 @@ test("a new key waits with the labels of the run on screen", async () => {
   field.move(1);
   field.move(1);
   field.returnPressed();
-  await until("the channel's run started", () => host.lists.at(-1)?.scope.is === "channel");
+  await until("the channel's run started", () => host.runs.at(-1)?.scope.is === "channel");
   field.focused();
   field.setText("nee");
   assert.deepEqual(
@@ -816,23 +811,23 @@ test("the labels are the first scope's while nothing runs", () => {
 test("Return searches again after the run stopped, with the same text", async () => {
   const { host, reading, field, s, typeAndSearch } = make();
   await typeAndSearch("needle", [5]);
-  reading.found(stopped(host.opens.at(-1)?.run ?? 0));
+  reading.emit({ is: "reset" });
   assert.equal(s().state, "stopped");
-  const lists = host.lists.length;
+  const lists = host.runs.length;
   assert.equal(field.returnPressed(), true);
-  await until("a run started again", () => host.lists.length > lists);
+  await until("a run started again", () => host.runs.length > lists);
   assert.notEqual(s().state, "stopped", "`Search again.` is obeyed with the same text");
 });
 
 test("the same text typed again searches again after the run stopped", async () => {
   const { host, reading, waits, field, s, typeAndSearch } = make();
   await typeAndSearch("needle", [3]);
-  reading.found(stopped(host.opens.at(-1)?.run ?? 0));
-  const lists = host.lists.length;
+  reading.emit({ is: "reset" });
+  const lists = host.runs.length;
   field.setText("needle ");
   await until("the wait", () => waits.sleeping === 1);
   waits.fire();
-  await until("a run started again", () => host.lists.length > lists);
+  await until("a run started again", () => host.runs.length > lists);
   assert.notEqual(s().state, "stopped");
 });
 
@@ -846,7 +841,7 @@ test("a scope row taken during a pending wait keeps its run and the dropdown clo
   field.setText("nee");
   await until("the new wait", () => waits.sleeping === 1);
   field.choose({ is: "scope", scope: IN_A });
-  await until("the channel's run started", () => host.lists.at(-1)?.scope.is === "channel");
+  await until("the channel's run started", () => host.runs.at(-1)?.scope.is === "channel");
   assert.equal(f().isDropdownOpen, false, "the row closed the dropdown");
   assert.equal(waits.sleeping, 0, "and the wait that was pending is cancelled");
   waits.fire();
@@ -877,7 +872,7 @@ test("a result taken during a pending wait is not undone by the wait", async () 
 });
 
 test("the selection is cleared where a row closes the dropdown, and a chosen row is not selected on reopening", async () => {
-  const { field, f, s, shown, opened, typeAndSearch, tell } = make();
+  const { host, field, f, s, shown, opened, typeAndSearch, tell } = make();
   field.setPlace([IN_A]);
   await typeAndSearch("ne", [5]);
   tell([5]);
@@ -886,10 +881,9 @@ test("the selection is cleared where a row closes the dropdown, and a chosen row
   assert.notEqual(f().selectedIndex, undefined);
   assert.equal(field.returnPressed(), true);
   assert.equal(f().selectedIndex, undefined, "a scope row");
-  await until(
-    "the channel's run is done",
-    () => s().scope.is === "channel" && s().state === "done",
-  );
+  await until("the channel's run started", () => host.runs.at(-1)?.scope.is === "channel");
+  tell([5]);
+  assert.equal(s().state, "done");
   field.focused();
   assert.equal(f().isDropdownOpen, true);
   assert.equal(f().selectedIndex, undefined, "a reopened dropdown selects nothing");
@@ -977,7 +971,7 @@ test("when the field's window goes a pending wait starts nothing", async () => {
     false,
     "a run that began after the window went would have nothing to close it",
   );
-  assert.deepEqual(host.lists, []);
+  assert.deepEqual(host.runs, []);
 });
 
 test("a field of one scope leaves on Escape where the top bar's clears", () => {
@@ -1012,8 +1006,8 @@ test("new filters restart the run through the field and the other field leaves",
   await top.typeAndSearch("needle");
   left = 0;
   top.field.refilter({ from: [ALICE], since: 5 });
-  await until("the run with the filters", () => top.host.lists.length === 2);
-  assert.deepEqual(top.host.lists[1], { scope: EVERYWHERE, from: [ALICE], since: 5 });
+  await until("the run with the filters", () => top.host.runs.length === 2);
+  assert.deepEqual(top.host.runs[1], { scope: EVERYWHERE, from: [ALICE], since: 5 });
   assert.equal(left, 1, "the other field left");
   assert.equal(top.s().query, "needle");
 });
@@ -1047,7 +1041,7 @@ test("typing while the list is shown keeps the filters of the open search, and a
   await until("the wait", () => waits.sleeping === 1);
   waits.fire();
   await until("the run of the new text", () => s().query === "needles");
-  assert.deepEqual(host.lists.at(-1), { scope: EVERYWHERE, from: [ALICE], since: 5 });
+  assert.deepEqual(host.runs.at(-1), { scope: EVERYWHERE, from: [ALICE], since: 5 });
   assert.deepEqual(s().filters, { from: [ALICE], since: 5 });
   assert.equal(field.escape(), "closedDropdown");
   assert.equal(field.escape(), "cleared", "the search closes");
@@ -1062,7 +1056,7 @@ test("the widened list is the run of everywhere over the same text and filters",
   field.choose({ is: "scope", scope: IN_A });
   await until("the channel's run", () => s().scope.is === "channel");
   field.widen();
-  await until("everywhere", () => host.lists.at(-1)?.scope.is === "everywhere");
+  await until("everywhere", () => host.runs.at(-1)?.scope.is === "everywhere");
   assert.equal(s().query, "needle");
 });
 

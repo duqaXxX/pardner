@@ -139,7 +139,7 @@ export default async function (running: Running) {
     `window.pulls = []; host.onContentChanged(() => host.windowContent().then((c) => pulls.push(c))); 0`,
   );
   reset();
-  const againMade = await open(thread(T1, { row: "l12", unfold: "l13" }));
+  const againMade = await open(thread(T1, { position: 12 }));
   await waitFor("the thread window to pull", async () => (await page(one, "pulls.length")) === 1);
   const again = {
     made: againMade !== undefined,

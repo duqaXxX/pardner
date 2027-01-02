@@ -5,66 +5,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idKey } from "../../src/protocol/device-log.ts";
-import { refKey } from "../../src/protocol/device-reader.ts";
-import { head, rowOf, rowRule } from "../../src/protocol/items.ts";
-import type { MessageHeader, Reference } from "../../src/protocol/messages.ts";
-import {
-  fallbacks,
-  membersOf,
-  newestFields,
-  openThreads,
-  PAGE,
-  pageOf,
-  startSet,
-  threadsOf,
-} from "../../src/protocol/paging.ts";
+import { fallbacks, membersOf, startSet } from "../../src/protocol/paging.ts";
 import type { Stub } from "../../src/protocol/reading.ts";
-import type { RowName } from "../../src/protocol/table.ts";
 import { fill } from "../relay/world.ts";
-import { lcg } from "../support/lcg.ts";
+import { ALICE, BOT, Heads, openThreads, ref, written } from "./heads.ts";
 
-const ALICE = fill(1);
-const BOT = fill(2);
-// As the app asks it, of these two devices.
-const written = (s: Stub): boolean =>
-  !rowRule(s.h, idKey(s.h.sender) === idKey(ALICE) ? "app" : "bot", false);
-
-/** A list of stubs, each at the position it is given in the order of the calls. */
-class Heads {
-  list: Stub[] = [];
-  add(
-    { row, ...h }: Omit<Partial<MessageHeader>, "name"> & { row: RowName; name: number },
-    position = this.list.length,
-  ): Stub {
-    const header = {
-      channel: fill(9),
-      counter: 1,
-      epoch: fill(3),
-      sender: ALICE,
-      run: fill(4, 16),
-      incarnation: fill(5, 16),
-      time: 0,
-      blobs: [],
-      ...head(row),
-      ...h,
-      name: fill(h.name, 16),
-    } as MessageHeader;
-    const stub = { position, h: header, header: new Uint8Array(), epochs: 1, length: 1 };
-    this.list.push(stub);
-    return stub;
-  }
-  prompt = (name: number, over: Omit<Partial<MessageHeader>, "name"> = {}) =>
-    this.add({ row: "prompt", name, to: BOT, ...over });
-  bot = (row: RowName, name: number, over: Omit<Partial<MessageHeader>, "name"> = {}) =>
-    this.add({ row, name, sender: BOT, ...over });
-  /** The bot's turn of `prompt`: its start, named `name`, and the closing that ends it, named one past it. */
-  answer = (name: number, prompt: Stub, over: Omit<Partial<MessageHeader>, "name"> = {}) => {
-    const start = this.bot("started", name, { re: ref(prompt), ...over });
-    this.bot("closing", name + 1, { re: ref(start), ...over });
-    return start;
-  };
-}
-const ref = (s: Stub): Reference => ({ device: s.h.sender, name: s.h.name });
 const positions = (list: readonly Stub[] | undefined) => list?.map((s) => s.position);
 const none = () => false;
 
@@ -163,106 +108,29 @@ test("the state before a newest one that does not read is asked once the newest 
   c.bot("channel", 2);
   c.bot("channel", 3, { sender: fill(8) });
   assert.deepEqual(
-    fallbacks(c.list, ["channel"], none),
+    fallbacks(c.list, false, written, none),
     [a.position],
     "one bot's newest does not read, the other has one only",
   );
   assert.deepEqual(
-    fallbacks(c.list, ["channel"], () => true),
+    fallbacks(c.list, false, written, () => true),
     [],
     "the newest reads",
   );
 });
 
-test("a page is the newest messages below the floor that are not held, in ascending order, and says when nothing older is left [model L12]", () => {
-  const t = new Heads();
-  for (let i = 0; i < PAGE + 5; i++) t.add({ row: "text", name: i % 200 });
-  const first = pageOf(t.list, t.list.length, none, none);
-  assert.equal(first.positions.length, PAGE);
+test("a channel's name placed again counts where it was first, and the one before is asked when the newest does not read [local copy design 3]", () => {
+  const c = new Heads();
+  const name = (n: number, over = {}) => c.add({ row: "channel-name", name: n, ...over });
+  const [docs, web] = [name(1), name(2)];
+  name(1); // sent again after a drop
+  name(3, { sender: BOT }); // its writer may not send it
+  assert.deepEqual(startSet(c.list, false, written), [web.position]);
+  assert.deepEqual(fallbacks(c.list, false, written, none), [docs.position]);
   assert.deepEqual(
-    first.positions,
-    [...first.positions].sort((a, b) => a - b),
+    fallbacks(c.list, false, written, () => true),
+    [],
   );
-  assert.equal(first.positions[0], 5);
-  assert.equal(first.lowest, 5);
-  assert.equal(first.done, false);
-  const held = (p: number) => p >= 5;
-  const second = pageOf(t.list, 5, held, none);
-  assert.deepEqual(second.positions, [0, 1, 2, 3, 4]);
-  assert.equal(second.done, true);
-  const empty = pageOf(t.list, 0, none, none);
-  assert.deepEqual(empty, { positions: [], lowest: undefined, done: true });
-  // What is held is skipped, whatever its place.
-  assert.deepEqual(pageOf(t.list, 4, (p) => p === 2, none).positions, [0, 1, 3]);
-});
-
-test("a page names its newest messages alone, whose threads the link asks whole, and a thread's page keeps to the thread's members [model L14]", () => {
-  const t = new Heads();
-  const root = t.prompt(1);
-  t.bot("closing", 2, { re: ref(root) });
-  for (let i = 0; i < PAGE; i++) t.add({ row: "text", name: 20 + i });
-  const inThread = t.prompt(3, { thread: ref(root) });
-  const outside = t.add({ row: "text", name: 4 });
-  const floor = t.list.length;
-  const channel = pageOf(t.list, floor, none, none);
-  assert.equal(channel.positions.length, PAGE);
-  assert.equal(channel.positions.includes(root.position), false);
-  assert.equal(channel.positions.includes(outside.position), true);
-  const thread = pageOf(t.list, floor, none, none, ref(root));
-  assert.deepEqual(thread.positions, [root.position, root.position + 1, inThread.position]);
-  assert.equal(thread.done, true);
-});
-
-test("a field message takes none of a page's places and leaves nothing older to ask [model thread fields 6 point 6]", () => {
-  const t = new Heads();
-  const root = t.prompt(1);
-  const fields = new Set<number>();
-  const field = (name: number) => {
-    const s = t.bot("title", name, {
-      thread: ref(root),
-      re: { device: BOT, name: fill(name + 200, 16) },
-    });
-    fields.add(s.position);
-    return s;
-  };
-  const isField = (s: Stub) => fields.has(s.position);
-  field(2);
-  for (let i = 0; i < PAGE; i++) t.add({ row: "text", name: 10 + i });
-  const title = field(3);
-  const floor = t.list.length;
-  const page = pageOf(t.list, floor, none, isField);
-  assert.deepEqual(
-    page.positions,
-    t.list.slice(2, 2 + PAGE).map((s) => s.position),
-    "the 100 ordinary messages, no field",
-  );
-  assert.equal(page.positions.includes(title.position), false);
-  assert.equal(page.done, false, "the root is left");
-  const last = pageOf(t.list, 2, none, isField);
-  assert.deepEqual(last, { positions: [0], lowest: 0, done: true });
-  const fieldsOnly = pageOf(t.list, 2, (p) => p !== 1, isField);
-  assert.deepEqual(
-    fieldsOnly,
-    { positions: [], lowest: undefined, done: true },
-    "a field alone below the floor is nothing to ask",
-  );
-});
-
-test("a channel's state takes none of a page's places and leaves nothing older to ask: the start set brings the newest [running step design 4.2]", () => {
-  const t = new Heads();
-  const state = (name: number) => t.bot("channel", name);
-  state(1);
-  for (let i = 0; i < PAGE; i++) {
-    t.add({ row: "text", name: 10 + i });
-    state(120 + i);
-  }
-  const page = pageOf(t.list, t.list.length, none, none);
-  assert.deepEqual(
-    page.positions,
-    positions(t.list.filter((s) => rowOf(s.h) === "text")),
-    "the 100 ordinary messages, no state",
-  );
-  assert.equal(page.done, true, "a state alone below the floor is nothing to ask");
 });
 
 // Advisory vvg6, F5: the relay and the checker do not refuse two messages of one sender with one name, so every function that keys by
@@ -302,15 +170,6 @@ test("a name with no root that has a `to` and no thread opens no thread, and a r
   assert.equal(openThreads(t.list, written).size, 0);
 });
 
-test("a stub of a root's name with no `to`, placed before the root, never stands for the root: threadsOf names the stub that is the root and keeps both as members [advisory vvg6 F5, review 1]", () => {
-  const t = new Heads();
-  const stub = t.bot("text", 1, { re: { device: ALICE, name: fill(9, 16) } }); // same sender and name, no `to`
-  const root = t.bot("change", 1, { to: BOT, re: { device: ALICE, name: fill(8, 16) } });
-  const thread = threadsOf(t.list).get(idKey(BOT) + idKey(root.h.name));
-  assert.equal(thread?.root, root);
-  assert.deepEqual(positions(thread?.members), [stub.position, root.position]);
-});
-
 test("every function of the file reads a list in which two messages of one sender share a name: no throw, and the answer holds both [advisory vvg6 F5 audit]", () => {
   const t = new Heads();
   const first = t.add({ row: "text", name: 1, sender: BOT });
@@ -329,76 +188,10 @@ test("every function of the file reads a list in which two messages of one sende
     positions(membersOf(t.list, root)),
     [first, second, member].map((s) => s.position),
   );
-  assert.deepEqual(
-    positions(threadsOf(t.list).get(idKey(BOT) + idKey(root.name))?.members),
-    [first, second, member].map((s) => s.position),
-  );
   assert.deepEqual(startSet(t.list, false, written), [state2.position]);
   assert.deepEqual(
     startSet(t.list, true, written),
     t.list.map((s) => s.position),
   );
-  assert.deepEqual(fallbacks(t.list, ["channel"], none), [state1.position]);
-  const page = pageOf(t.list, t.list.length, none, none);
-  assert.deepEqual(
-    page.positions,
-    [first, second, member].map((s) => s.position),
-    "a channel's states are no message of a page",
-  );
-  const thread = pageOf(t.list, t.list.length, none, none, root);
-  assert.deepEqual(
-    thread.positions,
-    [first, second, member].map((s) => s.position),
-  );
-  const fields = newestFields(t.list, new Set([idKey(BOT) + idKey(root.name)]), (s) =>
-    s === member ? "state" : undefined,
-  );
-  assert.deepEqual(positions(fields), [member.position]);
-});
-
-// The threads are kept for a list of headers, which only grows: a rewind gives another list.
-test("the threads of a list that has not grown are the ones already found, and a longer list is read again", () => {
-  const t = new Heads();
-  const root = t.prompt(1);
-  const found = threadsOf(t.list);
-  assert.equal(threadsOf(t.list), found);
-  t.bot("closing", 2, { re: ref(root) });
-  const grown = threadsOf(t.list);
-  assert.notEqual(grown, found);
-  assert.deepEqual(positions(grown.get(idKey(ALICE) + idKey(root.h.name))?.members), [0, 1]);
-});
-
-test("the threads kept for a growing list are those a fresh reading of it finds, in the same order", () => {
-  const pick = lcg(701n);
-  let threads = 0;
-  for (let round = 0; round < 40; round++) {
-    const t = new Heads();
-    for (let step = 0; step < 40; step++) {
-      // Six names among two senders: roots of one key twice, and links to names that come later.
-      const sender = pick(2) === 0 ? ALICE : BOT;
-      const named = (): Reference => ({
-        device: pick(2) === 0 ? ALICE : BOT,
-        name: fill(1 + pick(6), 16),
-      });
-      t.add({
-        row: "prompt",
-        name: 1 + pick(6),
-        sender,
-        ...(pick(3) === 0 && { to: BOT }),
-        ...(pick(3) === 0 && { thread: named() }),
-        ...(pick(3) === 0 && { re: named() }),
-      });
-      const kept = threadsOf(t.list);
-      assert.deepEqual([...kept], [...threadsOf([...t.list])], `round ${round}, step ${step}`);
-      for (const { root, members } of kept.values()) {
-        const first = t.list.find(
-          (s) => s.h.to && !s.h.thread && refKey(ref(s)) === refKey(ref(root)),
-        );
-        assert.equal(root, first, `round ${round}, step ${step}`);
-        assert.deepEqual(members, membersOf(t.list, ref(root)), `round ${round}, step ${step}`);
-      }
-    }
-    threads += threadsOf(t.list).size;
-  }
-  assert.ok(threads > 100, `${threads} threads in the generated lists`);
+  assert.deepEqual(fallbacks(t.list, false, written, none), [state1.position]);
 });

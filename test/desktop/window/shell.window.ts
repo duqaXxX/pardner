@@ -104,6 +104,7 @@ test("before this Mac is paired the window draws none of the sidebar, whatever t
 test("paired: the sidebar fills its column, the empty window the conversation, and no panel is open", async () => {
   await open(page);
   await paired(page);
+  await tell(page, { is: "settled" });
   assert.equal(await count("#pd-sidebar > .pd-side"), 1);
   assert.equal(
     await page.eval(`document.getElementById("pd-sidebar").classList.contains("scroll")`),
@@ -116,10 +117,43 @@ test("paired: the sidebar fills its column, the empty window the conversation, a
   assert.equal(await count("#pd-header[data-empty]"), 1, "no channel, no header over it");
 });
 
+test("with channels never read, the empty window says so, and `No channels yet` only once they are read", async () => {
+  await open(page);
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:devices", devices());
+  await tell(page, { is: "unreached" });
+  await uncovered();
+  assert.equal(
+    await page.text(".pd-empty p"),
+    "Not connected. Your channels have not been read yet.",
+  );
+  assert.equal(await count(".pd-empty h2"), 0);
+  await tell(page, { is: "reached" });
+  await page.until(
+    `document.querySelector(".pd-empty p")?.textContent === "Reading your channels…"`,
+  );
+  await tell(page, { is: "loaded" }, { is: "settled" });
+  await page.until(`document.querySelector(".pd-empty h2")?.textContent === "No channels yet"`);
+});
+
+test("with channels never read, the sessions board does not say there are no sessions", async () => {
+  await open(page);
+  await paired(page);
+  await tell(page, { is: "unreached" });
+  await uncovered();
+  await page.click(".pd-side-entry");
+  await page.until(`document.querySelector(".pd-board-blank") !== null`);
+  assert.equal(
+    await page.text(".pd-board-blank"),
+    "Not connected. Your channels have not been read yet.",
+  );
+});
+
 test("the empty window's hint follows the device list and the channel being made", async () => {
   await open(page);
   await page.emit("link:phase", { is: "paired" });
-  await page.until("document.querySelector('.pd-empty') !== null");
+  await tell(page, { is: "settled" });
+  await page.until("document.querySelector('.pd-empty h2') !== null");
   assert.equal(await count(".pd-empty p"), 0, "the device list is not read");
   await page.emit("link:devices", devices({ bot: false }));
   await page.until(`document.querySelector(".pd-empty p")?.textContent.startsWith("Add your bot")`);
@@ -176,10 +210,13 @@ test("the cover is over the whole window, which nothing can reach under it, unti
   assert.equal(await page.style(`${COVER} .pd-spinner`, "animation-play-state"), "paused");
 });
 
-test("the cover goes once the start set is read and there is no channel to show", async () => {
+test("the cover goes once the relay has answered and there is no channel to show", async () => {
   await open(page);
   await paired(page);
-  await tell(page, { is: "loaded" });
+  await tell(page, { is: "loaded" }, arrived);
+  await frames(page);
+  assert.equal(await covered(), true, "a copy with no channel says nothing of the relay's");
+  await tell(page, { is: "settled" });
   await uncovered();
   assert.equal(await count(".pd-empty"), 1, "a launch with no channel is the empty window");
   assert.equal(await count(".pd-board-header"), 0);
@@ -228,6 +265,23 @@ test("a launch opens on the sessions board, and no channel is drawn once the cov
   assert.match(await page.eval<string>("window.lifted"), /^Sessions/);
   assert.equal(await count(BOARD_HEADER), 1);
   assert.equal(await count(".pd-side-entry[aria-current]"), 1);
+  assert.equal(await chosen(page), null, "no channel row is the chosen one");
+});
+
+test("a launch from a copy with no channel opens on the sessions board once the relay brings one", async () => {
+  await open(page);
+  await paired(page);
+  await tell(page, { is: "loaded" }, arrived);
+  await frames(page);
+  const event = linkEvents();
+  await tell(page, event({ is: "add", channel: ONE }), names([[ONE, "one"]]), { is: "settled" });
+  await waitFor(
+    "the page of the channel shown",
+    async () => (await calls(page, "page")).length > 0,
+  );
+  await tell(page, columnAnswered(ONE));
+  await uncovered();
+  assert.equal(await count(BOARD_HEADER), 1);
   assert.equal(await chosen(page), null, "no channel row is the chosen one");
 });
 

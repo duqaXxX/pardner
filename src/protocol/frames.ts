@@ -217,6 +217,11 @@ const ITEM_TAILS = {
 };
 /** The most positions a `get` names: its answer is a pass of the relay's outbox, so the list is bounded (design 6.7). */
 export const GET_MAX = 256;
+
+/** Whether `positions` are in strictly ascending order, as a `get` lists them and a file of the copy writes them. */
+export const ascending = (positions: readonly number[]): boolean =>
+  positions.every((p, i) => i === 0 || p > (positions[i - 1] as number));
+
 /** Type codes that were frames once and are never reused (design 6.7). */
 const RETIRED: ReadonlySet<number> = new Set([0x05, 0x09, 0x45]); // give-seal, upload-items, seals
 /** Maps each code of a spec to its name; throws on a code in `retired`. */

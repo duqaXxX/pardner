@@ -15,6 +15,7 @@ import { Logo } from "../shared/logo.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import { senderName } from "../shared/reading/naming.ts";
 import { isComing } from "../shared/reading/store.ts";
+import { unreadChannelsLine } from "../shared/sentences.ts";
 import { usePresence } from "../shared/use-presence.ts";
 import { lightColour, lightWord } from "../sidebar/model/light.ts";
 import {
@@ -77,6 +78,7 @@ export function ChannelList({
   const unread = new Set(unreadChannels(reading, phone.marks, channels?.outboxes).split(","));
   const live = [...board.waiting, ...board.running];
   const counting = isComing(history);
+  const notRead = side.channels.length === 0 ? unreadChannelsLine(history) : undefined;
 
   const channelRow = (id: Hex) => (
     <div key={id}>
@@ -142,45 +144,52 @@ export function ChannelList({
           <WithCommand sentence={warning.text} />
         </p>
       )}
-      <div className="phone-tiles">
-        {tile("Waiting for you", board.waiting.length)}
-        {tile("Running", board.running.length)}
-        {tile("To verify", board.verify.length)}
-      </div>
-      {!side.startEnded && side.channels.length === 0 && <Counting />}
-      {visibleSections(tree, open).map((group) => {
-        const folded = !open.includes(group.id);
-        // A folded section marks what it hides, as the desktop's sidebar.
-        const waiting = folded ? waitingSum(tree, group.id, counts) : undefined;
-        return (
-          <section key={group.id} style={{ marginLeft: `${group.depth * 12}px` }}>
-            <button
-              type="button"
-              className="phone-fold phone-section"
-              aria-expanded={!folded}
-              onClick={() => setOpen(toggleOpen(open, group.id))}
-            >
-              <PhoneFold open={!folded} className="phone-glyph" size={12} />
-              <bdi>{group.name}</bdi>
-              <span className="phone-section-marks">
-                {folded && holdsUnread(tree, group.id, unread) && <Dot label="Unread reply" />}
-                {folded && holdsComing(tree, group.id, coming) ? (
-                  <Counting />
-                ) : (
-                  waiting !== undefined && <Badge count={waiting} />
+      {notRead !== undefined ? (
+        <p className="phone-empty">{notRead}</p>
+      ) : (
+        <>
+          <div className="phone-tiles">
+            {tile("Waiting for you", board.waiting.length)}
+            {tile("Running", board.running.length)}
+            {tile("To verify", board.verify.length)}
+          </div>
+          {visibleSections(tree, open).map((group) => {
+            const folded = !open.includes(group.id);
+            // A folded section marks what it hides, as the desktop's sidebar.
+            const waiting = folded ? waitingSum(tree, group.id, counts) : undefined;
+            return (
+              <section key={group.id} style={{ marginLeft: `${group.depth * 12}px` }}>
+                <button
+                  type="button"
+                  className="phone-fold phone-section"
+                  aria-expanded={!folded}
+                  onClick={() => setOpen(toggleOpen(open, group.id))}
+                >
+                  <PhoneFold open={!folded} className="phone-glyph" size={12} />
+                  <bdi>{group.name}</bdi>
+                  <span className="phone-section-marks">
+                    {folded && holdsUnread(tree, group.id, unread) && <Dot label="Unread reply" />}
+                    {folded && holdsComing(tree, group.id, coming) ? (
+                      <Counting />
+                    ) : (
+                      waiting !== undefined && <Badge count={waiting} />
+                    )}
+                  </span>
+                </button>
+                {!folded && group.channels.map(channelRow)}
+                {!folded && showsEmptyRow(tree, group) && (
+                  <p className="phone-empty">No channels</p>
                 )}
-              </span>
-            </button>
-            {!folded && group.channels.map(channelRow)}
-            {!folded && showsEmptyRow(tree, group) && <p className="phone-empty">No channels</p>}
-          </section>
-        );
-      })}
-      {tree.rest.length > 0 && (
-        <section>
-          <h2 className="phone-section">Channels</h2>
-          {tree.rest.map(channelRow)}
-        </section>
+              </section>
+            );
+          })}
+          {tree.rest.length > 0 && (
+            <section>
+              <h2 className="phone-section">Channels</h2>
+              {tree.rest.map(channelRow)}
+            </section>
+          )}
+        </>
       )}
     </div>
   );

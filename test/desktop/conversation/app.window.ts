@@ -267,11 +267,11 @@ test("a summary's click opens its thread: the band, and the history asks its pag
 /** A talk whose session runs a command as a task, with `after` messages under its line, and the row the line is drawn in. */
 function busy(after = 0) {
   const talk = new Talk();
-  const row = `l${talk.position}`;
+  const { position } = talk;
   talk.line("Run: npm run check", { task: true, status: "in_progress" });
   for (let n = 0; n < after; n++)
     talk.put("text", ALICE, { markdown: `note ${n} ${"word ".repeat(60)}` }, { inThread: true });
-  return { talk, row };
+  return { talk, position, row: `l${position}` };
 }
 
 const RUNNING = ".pd-running";
@@ -307,7 +307,7 @@ test("a task of the list on Running opens the thread at its line, and Running it
 });
 
 test("a thread with a window of its own is raised at the task's line", async () => {
-  const { talk, row } = busy();
+  const { talk, position } = busy();
   await app(talk, { openWindow: { is: "opened" } });
   const thread = keyOf(talk.prompt);
   await page.emit("threads:detached", [{ channel: CHANNEL_ID, thread }]);
@@ -315,7 +315,7 @@ test("a thread with a window of its own is raised at the task's line", async () 
   await page.click(".pd-running-list .pd-task");
   await waitFor("the open", async () => (await calls(page, "openWindow")).length === 1);
   assert.deepEqual(await calls(page, "openWindow"), [
-    { content: { kind: "thread", channel: CHANNEL_ID, thread, row, exact: false } },
+    { content: { kind: "thread", channel: CHANNEL_ID, thread, position, exact: false } },
   ]);
   assert.equal(await count(page, "#pd-panel"), 0);
 });
@@ -604,7 +604,8 @@ async function early(talk: Talk, before: number, root: Ref) {
     windowContent: { kind: "main", channel: CHANNEL_ID, thread: keyOf(root), inChannel: true },
   });
   await paired(page);
-  await tell(page, { is: "loaded" }, {
+  // The relay had no channel at the start, so the cover is gone before this one comes.
+  await tell(page, { is: "loaded" }, { is: "settled" }, {
     is: "delivered",
     views: talk.views.slice(0, before),
   } as never);
@@ -704,10 +705,11 @@ test("the window's column asks the older history from its top row, until the fir
 test("a start of the app reads the Panels channel for what agent views left, and says it is done", async () => {
   const panels = channelId(0x50);
   await app(new Talk(), { agentSweep: { before: Date.now() }, agentSwept: undefined });
-  await tell(page, {
-    is: "arrangement",
-    value: { sections: [], panels, current: true, behind: false },
-  });
+  await tell(
+    page,
+    { is: "settled" },
+    { is: "arrangement", value: { sections: [], panels, current: true, behind: false } },
+  );
   await page.emit("link:light", "connected");
   await waitFor("the Panels channel's history to be asked", async () =>
     (await calls(page, "page")).some((call) => (call as { channel: string }).channel === panels),

@@ -290,17 +290,20 @@ export class Link {
    * Asks the relay for the messages at `positions` (design 4.2): read as stubs, ascending, at most 256. The request number is the link's
    * own, as a submit's is, so that this `result` and a submit's cannot be taken for each other; each position comes as a message in a
    * `deliver`, then the `answer`. `busy` when the link is not reading or at rest or the reading is not asking yet, `bad-input` for a list
-   * the reading will never take (a position that is no stub, a list out of order, empty or too long): the caller drops it.
+   * the reading will not take (a position that is no stub or is held for its thread, a list out of order, empty or too long): the
+   * caller drops it.
+   * With `threads` the positions are of the threads the reading fetches under those keys (`Reading.fetchThread`).
    */
   get(
     positions: readonly number[],
     now: number,
+    threads?: readonly string[],
   ): { request: number; effects: Effect[] } | "busy" | "bad-input" {
     const fx = this.#fx();
     const request = this.#reqs.next;
     if (!["reading", "rest"].includes(this.#s) || !this.reading.asking) return "busy";
-    if (!this.reading.listed(positions)) return "bad-input";
-    if (!this.reading.ask(request, positions).ok) return "busy";
+    if (!this.reading.listed(positions, threads)) return "bad-input";
+    if (!this.reading.ask(request, positions, threads).ok) return "busy";
     this.#send(
       { type: "get", request, positions: positions.map((position) => ({ position })) },
       fx,
@@ -655,26 +658,38 @@ export class Link {
     else if (step) this.#end(now, fx, true, step.done);
   }
 
+  // Whether the driver's store holds the relay's start `incarnation`.
+  #storeHolds(incarnation: Bytes): boolean {
+    return bytesEqual(this.#incarnation ?? noBytes(), incarnation);
+  }
+
   /**
    * An incarnation's or a rest's flags, read from what the store confirmed and what was delivered rather
    * than from the Reading, which moves before the write: a failed write leaves them as they were.
    */
   #settle(out: Out): Out {
     const stored = this.#incarnation;
-    if (out.do === "incarnation")
+    if (out.do === "incarnation") {
+      const { restarted, ...said } = out;
       return {
-        ...out,
+        ...said,
         first: stored === undefined,
-        // The Reading's own `changed` too: it rewound, though the relay serves again what the store holds.
-        changed: stored !== undefined && (out.changed || !bytesEqual(stored, out.incarnation)),
+        // The Reading's own `changed` too: it rewound, though the relay serves again what the store holds. One that went on
+        // kept what it read, whatever the store holds.
+        changed:
+          !restarted && stored !== undefined && (out.changed || !this.#storeHolds(out.incarnation)),
+        // The Reading says it at each `served` until a head of that start: a store that holds the start has delivered it.
+        ...(restarted && !this.#storeHolds(out.incarnation) && { restarted }),
       };
+    }
     if (out.do === "rest") return { ...out, first: !this.#rested };
     return out;
   }
 
   /** The deliver of `out`, once nothing is left to store for it. */
   #deliver(out: Out): Effect {
-    if (out.do === "incarnation" && (out.first || out.changed)) this.#rested = false;
+    if (out.do === "incarnation" && (out.first || out.changed || out.restarted))
+      this.#rested = false;
     if (out.do === "rest") this.#rested = true;
     return { do: "deliver", out };
   }
@@ -698,7 +713,7 @@ export class Link {
       case "give-back": // `#end` dials the upload
         return false;
       case "incarnation":
-        if (bytesEqual(this.#incarnation ?? noBytes(), out.incarnation)) break;
+        if (this.#storeHolds(out.incarnation)) break;
         return this.#persist({ incarnation: out.incarnation }, fx);
       case "rest": {
         const k = this.reading.kept;
@@ -745,7 +760,11 @@ export class Link {
       if (recovery) close = "recovery refused";
       else [close, refusal] = [true, outcome.refusal];
     }
+    const giving = this.reading.state === "giving-back";
     const outs = this.#up ? this.reading.gaveBack(outcome?.code, outcome?.refusal) : [];
+    const { state } = this.reading;
+    // A give-back of a refusal waits as its refusal does, also when the Reading tells the app of none.
+    if (giving && state === "refused") this.#slow = true;
     if (recovery) fx.push({ do: "recovery", outcome: recovery });
     // Retrying cannot change the log of a reading, a refusal 2 or 3, a fault or a log behind the floor: the link ends. A refusal 6 puts the relay back, as on the active path.
     const refused = recovery && "refused" in recovery ? recovery.refused : 0;

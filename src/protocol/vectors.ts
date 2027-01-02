@@ -1,6 +1,8 @@
 import { applyAct } from "./arrangement-act.ts";
 import { readableWorking, type WorkingRoot } from "./bot-state.ts";
 import { decode, fromHex, isBytes, jsonObject, type Reader, toHex, Writer } from "./bytes.ts";
+import { openCopy } from "./copy-box.ts";
+import { decodeState, decodeThread, encodeState, encodeThread } from "./copy-format.ts";
 import {
   Covered,
   checkDeletion,
@@ -1242,6 +1244,18 @@ function outcome(
     case "push-fit":
     case "push-envelope":
       return pushCase(p, c);
+    case "copy-state":
+    case "copy-thread": {
+      // A file of the copy, `state` or a thread's: opened under its name, read, and written again.
+      const opened = openCopy(p, key, given(c.id), input);
+      if (!opened.ok) return `error:${opened.error}`;
+      if (c.op === "copy-state") {
+        const state = decodeState(opened.value);
+        return state.ok ? toHex(encodeState(state.value)) : `error:${state.error}`;
+      }
+      const read = decodeThread(opened.value);
+      return read.ok ? toHex(encodeThread(read.value)) : `error:${read.error}`;
+    }
     case "blob-open": {
       const opened = openBlob(p, given(c.id), key, input);
       return opened.ok ? toHex(opened.value) : `error:${opened.error}`;
@@ -1463,6 +1477,7 @@ const STRUCTURES = [
   "post-quantum",
   "entry",
   "items",
+  "copy",
 ];
 
 /**

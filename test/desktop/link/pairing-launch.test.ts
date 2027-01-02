@@ -4,7 +4,7 @@
  * connection the test speaks for. The device keys are the fake enclave's.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -21,6 +21,7 @@ import { openStores } from "../../../app/link/stores.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { RECEIVE, SIGN } from "../../../src/protocol/index.ts";
 import { testHost } from "../../support/link-host.ts";
+import { tempDirSync } from "../../support/temp.ts";
 import { fill } from "./driver-rig.ts";
 import {
   delivered,
@@ -28,6 +29,7 @@ import {
   dialing,
   launched,
   PERSON,
+  type Rig,
   reached,
   refused,
   rest,
@@ -273,9 +275,292 @@ test("a Mac with no Secure Enclave is told so at launch and at each Retry", asyn
   assert.equal(r.links.length, 0);
 });
 
+// MARK: the copy (local copy design 5 and 9)
+
+/** A file in the copy's folder of `data`: the copy of a device with a pairing. */
+function leaveCopy(data: string): string[] {
+  const folder = join(data, "copy");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const files = ["key", "state"].map((name) => join(folder, name));
+  for (const file of files) writeFileSync(file, "a copy", { mode: 0o600 });
+  return files;
+}
+const standing = (files: string[]) => files.filter((file) => existsSync(file));
+/** The disk of this Mac, which removes no file of a copy while `stuck.is`. */
+function stuckDisk(stuck: { is: boolean }) {
+  const { disk } = testHost();
+  const remove: typeof disk.remove = (path) =>
+    stuck.is && path.includes("/copy/") ? { is: "failed", code: "EIO" } : disk.remove(path);
+  return { ...disk, remove };
+}
+
+test("a connection is given the copy's folder, and gives it back before the next", async () => {
+  const r = await launched({ keys: true, state: stored("paired") });
+  assert.ok(r.link().options.copy);
+  assert.deepEqual(r.link().options.copy?.list(), []);
+  const answer = await r.table["pairing:change-relay"]({ address: "other.example:1" }, 1);
+  assert.deepEqual(answer, {});
+  assert.equal(r.links.length, 2);
+  assert.ok(r.link().options.copy, "the first connection closed it");
+  assert.deepEqual(r.words, []);
+});
+
+test("a copy's folder that cannot be taken leaves the device with no copy, and the connection runs", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const [key] = leaveCopy(r.data);
+  chmodSync(join(r.data, "copy"), 0o755);
+  await r.pairing.launch();
+  assert.deepEqual(r.phase(), { is: "paired" });
+  assert.equal(r.link().options.copy, undefined);
+  assert.deepEqual(r.words, ["copy-not-opened"]);
+  assert.ok(existsSync(key as string), "nothing of it is touched");
+});
+
+test("a connection that cannot be made gives the copy's folder back to the Retry", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  r.failing.connect = new Error("refused");
+  await r.pairing.launch();
+  assert.equal(r.phase().is, "fault");
+  delete r.failing.connect;
+  assert.equal(await r.table["pairing:retry"](null, 1), true);
+  assert.ok(r.link().options.copy);
+  assert.deepEqual(r.words, []);
+});
+
+for (const how of ["a refusal 1", "a submit answered removed"])
+  test(`${how} erases the copy once the connection gave it back, and nothing else`, async () => {
+    const r = rig({ keys: true, state: stored("paired") });
+    const files = leaveCopy(r.data);
+    await r.pairing.launch();
+    let free = () => {};
+    r.link().stopGate = new Promise((resolve) => {
+      free = resolve;
+    });
+    if (how === "a refusal 1") r.link().emit(refused(1));
+    else {
+      r.link().submitAnswer = 5;
+      void r.core.submit(1, fill(1), fill(2, 64));
+    }
+    await r.wait((p) => p.is === "removed");
+    assert.deepEqual(standing(files), files, "the connection still holds the folder");
+    free();
+    await r.core.stopConnection();
+    assert.deepEqual(standing(files), []);
+    assert.deepEqual([r.has(SIGN), r.load()?.stage], [true, "paired"]);
+    assert.deepEqual(r.words, []);
+  });
+
+/** What a start finds of `r`'s data as it is on disk now, the process having ended here. */
+async function startedFrom(r: Rig): Promise<{ files: string[]; given: boolean }> {
+  const data = join(tempDirSync("pardner-test-pairing-"), "data");
+  cpSync(r.data, data, { recursive: true });
+  const files = ["key", "state"].map((name) => join(data, "copy", name));
+  assert.deepEqual(standing(files), files, "the copy was on disk");
+  const next = await launched({ data });
+  const given = next.link().options.copy !== undefined;
+  await next.stop();
+  return { files: standing(files), given };
+}
+
+test("a process that ends once a refusal 1 is told, or while the connection stops, leaves a copy the next start erases", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  let free = () => {};
+  r.link().stopGate = new Promise((resolve) => {
+    free = resolve;
+  });
+  r.link().emit(refused(1));
+  // In the same turn: the connection saves the copy next, and nothing was stopped.
+  assert.deepEqual([r.load()?.copyOwed, r.link().copyLeft, r.link().stopped], [true, true, false]);
+  assert.deepEqual(await startedFrom(r), { files: [], given: true });
+
+  await r.wait((p) => p.is === "removed");
+  assert.deepEqual(standing(files), files, "the connection still holds the folder");
+  assert.deepEqual(await startedFrom(r), { files: [], given: true });
+
+  free();
+  await r.core.stopConnection();
+  assert.deepEqual(standing(files), []);
+  assert.equal(r.load()?.copyOwed, undefined, "erased, so owed no more");
+});
+
+test("a submit answered removed marks the copy before the connection stops, and saves nothing more of it", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  leaveCopy(r.data);
+  await r.pairing.launch();
+  let free = () => {};
+  r.link().stopGate = new Promise((resolve) => {
+    free = resolve;
+  });
+  r.link().submitAnswer = 5;
+  const asked = r.core.submit(1, fill(1), fill(2, 64));
+  await r.wait((p) => p.is === "removed");
+  assert.deepEqual([r.load()?.copyOwed, r.link().copyLeft], [true, true]);
+  assert.deepEqual(await startedFrom(r), { files: [], given: true });
+  free();
+  await asked;
+  assert.equal(r.load()?.copyOwed, undefined);
+});
+
+test("a submit answered removed marks the copy in the answer's own turn, one of an ended connection marks nothing", async () => {
+  for (const ended of [false, true]) {
+    const r = await launched({ keys: true, state: stored("paired") });
+    const link = r.link();
+    let marked: unknown;
+    // The connection saves the copy right after the answer is heard.
+    link.submit = async (_kind, _signed, _sig, heard) => {
+      await Promise.resolve();
+      heard?.(5);
+      marked = [r.load()?.copyOwed, link.copyLeft];
+      return 5;
+    };
+    const asked = r.core.submit(1, fill(1), fill(2, 64));
+    if (ended) void r.core.stopConnection();
+    assert.equal(await asked, 5);
+    assert.deepEqual(marked, ended ? [undefined, false] : [true, true]);
+    await r.stop();
+  }
+});
+
+test("a quit before the removal is handled saves nothing of the copy, and the next start erases it", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  r.link().emit(refused(1));
+  await r.stop();
+  assert.equal(r.link().copyLeft, true);
+  const next = await launched({ data: r.data });
+  assert.deepEqual(standing(files), []);
+  await next.stop();
+});
+
+test("a removal whose mark cannot be written erases the copy all the same", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  const folder = join(r.data, "pairing");
+  chmodSync(folder, 0o500);
+  try {
+    r.link().emit(refused(1));
+    await r.wait((p) => p.is === "removed");
+    await r.core.stopConnection();
+  } finally {
+    chmodSync(folder, 0o700);
+  }
+  assert.deepEqual(standing(files), []);
+  assert.equal(r.link().copyLeft, true);
+  assert.deepEqual(r.words, []);
+});
+
+test("a connection that fails to end at a removal is logged, and the copy stays owed", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  const unhandled: unknown[] = [];
+  const note = (error: unknown) => void unhandled.push(error);
+  process.on("unhandledRejection", note);
+  try {
+    r.link().stopGate = Promise.reject(new Error("it did not stop"));
+    r.link().emit(refused(1));
+    await r.wait((p) => p.is === "removed");
+    await r.handled();
+  } finally {
+    process.off("unhandledRejection", note);
+  }
+  assert.deepEqual(unhandled, []);
+  assert.deepEqual(r.words, ["listener-failed"]);
+  assert.deepEqual([standing(files), r.load()?.copyOwed], [files, true]);
+});
+
+test("a stop before an erase saves nothing of the copy, and any other saves it", async () => {
+  const r = await launched({ keys: true, state: stored("enrolling") });
+  r.link().emit(refused(2));
+  await r.handled();
+  const erased = await r.table["pairing:cancel"]({ confirmedUnreachable: false }, 1);
+  assert.deepEqual([erased, r.link().copyLeft], [{ is: "erased" }, true]);
+
+  for (const erasing of [false, true]) {
+    const kept = await launched({ keys: true, state: stored("paired") });
+    await kept.pairing.stop(erasing);
+    assert.equal(kept.link().copyLeft, erasing, "a person's removal erases it, a quit does not");
+  }
+});
+
+test("a refusal that is no removal erases no copy", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  for (const reason of [2, 3, 7]) r.link().emit(refused(reason));
+  r.link().emit(delivered({ do: "put-back" }));
+  await r.wait((p) => p.is === "put-back");
+  await r.core.stopConnection();
+  assert.deepEqual(standing(files), files);
+  assert.deepEqual([r.load()?.copyOwed, r.link().copyLeft], [undefined, false]);
+});
+
+test("a quit right after a removal still erases the copy", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  r.link().emit(refused(1));
+  await r.wait((p) => p.is === "removed");
+  await r.stop();
+  assert.deepEqual(standing(files), []);
+});
+
+test("a copy a removal could not erase is erased at the next start, before the connection is given one", async () => {
+  const stuck = { is: true };
+  const r = rig({ keys: true, state: stored("paired"), host: { disk: stuckDisk(stuck) } });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  r.link().emit(refused(1));
+  await r.wait((p) => p.is === "removed");
+  await r.stop();
+  assert.deepEqual(standing(files), files);
+  assert.deepEqual(r.words, ["copy-not-erased"]);
+
+  // Still stuck: the device is shown nothing of it, and owes it on.
+  const still = await launched({ data: r.data, host: { disk: stuckDisk(stuck) } });
+  assert.equal(still.link().options.copy, undefined);
+  assert.deepEqual(still.words, ["copy-not-erased"]);
+  await still.stop();
+  assert.deepEqual(standing(files), files);
+
+  stuck.is = false;
+  const next = await launched({ data: r.data, host: { disk: stuckDisk(stuck) } });
+  assert.deepEqual(standing(files), []);
+  assert.ok(next.link().options.copy, "the device may be in the log again");
+  await next.stop();
+
+  // Owed no more: a later start keeps what was saved since.
+  const since = leaveCopy(r.data);
+  const last = await launched({ data: r.data });
+  assert.deepEqual(standing(since), since);
+  await last.stop();
+});
+
+test("Pair again erases the copy with the link's files", async () => {
+  const r = rig({ keys: true, state: stored("paired") });
+  const files = leaveCopy(r.data);
+  await r.pairing.launch();
+  r.link().emit(delivered({ do: "put-back" }));
+  await r.wait((p) => p.is === "put-back");
+  assert.equal(await r.table["pairing:pair-again"](null, 1), true);
+  assert.deepEqual(standing(files), []);
+});
+
+test("the running connection saves its copy when the app asks, and with none there is nothing to save", async () => {
+  const r = await launched({ keys: true, state: stored("paired") });
+  assert.equal(await r.table["copy:save"](null, 0), undefined);
+  assert.equal(r.link().copySaves, 1);
+  const none = await launched();
+  assert.equal(await none.table["copy:save"](null, 0), undefined);
+});
+
 // MARK: removed, the link's ends and Pair again
 
-test("a refusal 1 removes this device, and nothing is erased until Pair again", async () => {
+test("a refusal 1 removes this device, and its keys and pairing stay until Pair again", async () => {
   const r = await launched({ keys: true, state: stored("paired") });
   r.link().emit(refused(1));
   await r.wait((p) => p.is === "removed");

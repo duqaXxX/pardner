@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { searchable } from "../../../app/link/search-hit.ts";
 import { readMessage } from "../../../app/pages/shared/reading/message.ts";
 import { replies, threadTitle } from "../../../app/pages/shared/reading/naming.ts";
 import {
@@ -13,7 +14,6 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { threadState } from "../../../app/pages/shared/reading/thread.ts";
-import { searchable } from "../../../app/pages/shell/search/entry.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
 import { readItem } from "../../../src/protocol/items.ts";
 import { ALICE, BOB, BOT, keyOf, type Ref, Session } from "../rows/session.ts";

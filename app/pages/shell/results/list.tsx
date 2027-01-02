@@ -5,7 +5,7 @@
  * list was scrolled to is written when it leaves, as the position of the card at its top, and read when it comes back (`← Results`).
  */
 import { memo, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { REVEAL_INPUTS } from "../../shared/column/reveal.ts";
+import { onRevealInput } from "../../shared/column/reader-input.ts";
 import { highlights } from "../../shared/match.ts";
 import { dateTime, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
@@ -101,12 +101,11 @@ export function ResultsList({ search, results, reading, inThread = false }: Resu
         ?.focus({ preventScroll: true });
       const watch = new ResizeObserver(align);
       for (const card of element.querySelectorAll(".pd-result")) watch.observe(card);
-      const stop = () => {
+      const unlisten = onRevealInput(() => end?.());
+      end = () => {
         watch.disconnect();
-        for (const input of REVEAL_INPUTS) removeEventListener(input, stop, true);
+        unlisten();
       };
-      for (const input of REVEAL_INPUTS) addEventListener(input, stop, true);
-      end = stop;
     }
     return () => {
       end?.();

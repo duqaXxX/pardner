@@ -104,16 +104,15 @@ The status is a field message an app writes, encrypted as the channel's messages
 - A value picked while the Mac is offline is shown on that Mac until it is sent, and it replaces a newer one when it is sent.
 - A Mac with no key for the newest value shows the thread as `Active` with `Status` disabled.
 - In a channel shared with another person no status is read, your own included, and every thread stays `Active`, as no note is read there either. The app downloads every thread there whole. Sharing a channel is not built yet.
-- Each start of the app downloads the newest status each device wrote in each thread and, whole, each thread not `Done`. Until you close them, every thread written before statuses existed is downloaded so.
+- A device with no [copy of the conversation](../features/desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection) yet downloads at its start the newest status each device wrote in each thread and, whole, each thread with a bot in it that is not `Done` and each where something still runs or waits: until you close them, every session written before statuses existed is downloaded so. A later start takes from the copy what it holds and downloads what came since.
 - A thread is shown once all of it has arrived. A thread with many messages appears later than a short one, and one the relay refuses to send stays out, with a spinner in place of the counts of its channel.
 - While a thread is `Done` no dot says the bot wrote in it; the dot shows if the thread is taken back. A `Done` set on one Mac does not mark the thread read on another, which may then show the dot for replies read on the first.
 - The relay reads no status. It does see which threads have a status field, so it knows that a thread with none is `Active`. A relay that watches what the app asks also tells a `Done` thread from one that is not. It cannot tell `Active`, `To verify` and `To publish` apart.
 - A pick that fails after you have moved away is taken by the first window that then shows the thread's status. A window that had shown it before the failure says `Not saved.`; one that had not, such as a window just opened, says nothing and shows the saved value, and no other window says it afterwards.
 - `Not saved.` stays until your next pick, so it can stand beside a value another Mac saved meanwhile: it is about the pick that failed.
 - The older values stay on the relay, encrypted, until the thread is deleted.
-- A request of a `Done` thread that arrives live, followed by a relay restart before the thread is downloaded, shows when you open the thread.
 - A relay that refuses to send a thread's messages leaves the spinner on that channel's counts until a new message of the thread, `Retry` or a restart.
-- A relay that accepts a request for a thread's messages and never answers keeps that spinner too. When this happens at the app's start, the start screen stays for as long as the relay does not answer.
+- A relay that accepts a request for a thread's messages and never answers keeps that spinner too. When this happens at the app's start to a thread the device's copy does not hold, the start screen stays for as long as the relay does not answer.
 - After the relay is restored from a backup, some notifications are not raised until its positions pass those the app had seen.
 - The menu bar panel, reloaded while a thread is on its way, shows the disconnected icon until the thread has arrived.
 

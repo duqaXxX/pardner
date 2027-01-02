@@ -61,7 +61,8 @@ const messages = (t: Thread): Message[] =>
   t.items.filter((i): i is Message => i.item === "message");
 const answers = (t: Thread): AnswerGroup[] =>
   t.items.filter((i): i is AnswerGroup => i.item === "answer");
-const lines = (t: Thread): WorkLine[] => t.items.filter((i): i is WorkLine => i.item === "line");
+export const lines = (t: Thread): WorkLine[] =>
+  t.items.filter((i): i is WorkLine => i.item === "line");
 const status = (t: Thread, ref: Ref) => t.prompts.get(key(ref));
 const request = (t: Thread, ref: Ref) => t.requests.get(key(ref));
 const hasMessage = (t: Thread, ref: Ref) => messages(t).some((m) => m.key === key(ref));

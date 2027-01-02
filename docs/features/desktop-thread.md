@@ -224,14 +224,15 @@ The functions of this page:
   its saved value. It stays until your next pick.
 - While the newest status cannot be read on this Mac, there is no tag and `Status` is disabled.
 - A thread that is no session (a message between people, or a typed word's) has no status.
-- After the first screen, the app downloads every thread's status and, whole, each thread that is not `Done`, however
-  old it is.
+- A device with no [copy of the conversation](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
+  yet downloads at its start every thread's status and, whole, however old, each thread with a bot in it that is not
+  `Done` and each where something still runs or waits. A later launch draws from the copy and downloads what came since.
 - A thread appears only once all its messages have arrived, in a channel, in the panel and on the board, so what is
   said of it (its status, its replies, `Waiting for you`) is read from the whole of it.
 
 ## The Electron app's thread column lists the opening message and the replies by day
 
-- Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`
+- Test suite: `test/desktop/thread/list.window.ts`, `test/desktop/rows/thread-rows.test.ts`, `test/desktop/reading/from-copy.test.ts`
 - Probe: n/a: the app does not use the SDK
 - Rests on:
 - By hand: none
@@ -257,6 +258,9 @@ The functions of this page:
   [the conversation](desktop-conversation.md#the-electron-app-shows-what-a-typed-word-answered-under-it).
 - A prompt behind one that still runs says `Queued`, and one its offline bot has not taken says
   `<bot> is offline. It gets this message when it is back.`
+- A step that comes from this device's copy of the conversation alone shows its title and no state, until the relay gives
+  the rest of the thread. With no connection, a thread that has such a step says under its replies
+  `Not connected. The details of the steps are on the relay.`
 
 ## The Electron app's thread column draws a line under the bot's avatar through each turn, with the marks of what to look at and each text's time
 

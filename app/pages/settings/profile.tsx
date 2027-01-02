@@ -16,7 +16,7 @@ import { PictureRow } from "./picture-row.tsx";
 import { webPictures } from "./picture-web.ts";
 import { createProfileModel, notice, picturesShown } from "./profile-model.ts";
 import { hearRefused } from "./refused.ts";
-import { reading } from "./source.ts";
+import { reading, useLink } from "./source.ts";
 import "./profile.css";
 
 const NAME_HINT = "The name your other devices show for you.";
@@ -65,13 +65,14 @@ function Identity({ person }: { person: string }) {
 export function ProfilePane() {
   const state = useSyncExternalStore(profile.subscribe, profile.get);
   const shown = useReading(reading, shownProfile);
+  const { light } = useLink();
   useEffect(() => {
     profile.open();
     return () => profile.commitName();
   }, []);
   const name = state.edited ?? shown.name ?? "";
   const pictures = picturesShown(state, shown);
-  const line = notice(shown);
+  const line = notice(shown, light);
   return (
     <Pane title="Profile" subtitle="How you appear on every device of yours.">
       <PictureRow

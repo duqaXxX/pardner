@@ -225,8 +225,8 @@ const keysOfRow = new WeakMap<Held, RowKeys>();
 /** The message whose thread `h` is of (messages design 8): its `thread`, else its `re`, else itself. */
 const threadRef = (h: Held): Reference => h.thread ?? h.re ?? { device: h.sender, name: h.name };
 
-/** The thread `h` is of, as a `refKey`. */
-export const threadOf = (h: Held): string => rowKeys(h).of;
+/** The thread `h` is of, as a `refKey`: nothing is kept of `h`, which may be a header held for long. */
+export const threadOf = (h: Held): string => keysOfRow.get(h)?.of ?? refKey(threadRef(h));
 
 /** A row's keys, from the first time it is asked: a row is asked of every deletion of its channel, by `note`, `covers` and the sweep. */
 function rowKeys(h: Held): RowKeys {
@@ -377,6 +377,11 @@ export class ClosureIndex {
     );
   }
 
+  /** The threads the rows of the message `m` say it is of, by `refKey`. */
+  threadsOf(m: Reference): string[] {
+    return this.#rowsOf(m).map((row) => this.#threadOf(row));
+  }
+
   // The rows of the message `m`: its sender and its name.
   #rowsOf(m: Reference): number[] {
     const device = this.#places.get(idKey(m.device));
@@ -473,10 +478,12 @@ const startOf = (names: Bytes, at = 0): number =>
  * What a closure reads of the index. `relayed`: the headers the relay wrote, stubs' and tombstones' (the closure that
  * decides what the device drops walks none). `said`: the walk takes each row's thread as it says it, the relay's
  * headers included, and a header read signed speaks alone for its name: what only hides takes it so (messages design 8).
+ * `joined` is called at each message that joins the closure, by any way, its targets included.
  */
 export interface ClosureView {
   relayed?: boolean;
   said?: boolean;
+  joined?: () => void;
 }
 
 /**
@@ -495,6 +502,7 @@ export class Covered {
   #index: ClosureIndex;
   #relayed: boolean;
   #said: boolean;
+  #joined: (() => void) | undefined;
 
   constructor(
     held: readonly Held[] | ClosureIndex,
@@ -506,6 +514,7 @@ export class Covered {
     this.#index = Array.isArray(held) ? ClosureIndex.of(held) : (held as ClosureIndex); // the package's rules forbid `instanceof`
     this.#relayed = view.relayed ?? true;
     this.#said = view.said ?? false;
+    this.#joined = view.joined;
     this.#walk(
       targets.map((t) => {
         const key = refKey(t);
@@ -541,9 +550,12 @@ export class Covered {
     return this.#hears(row.relayed, row.ref) && this.#mine(row.sender);
   }
 
-  /** Whether `covers` can say yes to a row of the index: `false` is sure, and asked without making the row. */
-  mayCover(row: number): boolean {
-    return this.#index.starts(row, this.#starts);
+  /** Whether `covers` can say yes to a row of the index, or to a header: `false` is sure, and asked without making the row or its keys. */
+  mayCover(row: number | Held): boolean {
+    if (typeof row === "number") return this.#index.starts(row, this.#starts);
+    const starts = (m: Pick<Held, "name"> | undefined) =>
+      m !== undefined && this.#starts.has(startOf(m.name));
+    return starts(row) || starts(row.re) || starts(row.thread);
   }
 
   /** How many messages the closure holds: it grows when a message is found covered. */
@@ -558,11 +570,16 @@ export class Covered {
 
   /** Whether the message is covered: a target or a copy of one under its name, a message of `mine` in a covered thread or answering a covered message of its thread; a covered one joins the closure. A row is not changed after its first ask: its keys are kept from then. */
   covers(h: Held): boolean {
-    const keys = rowKeys(h);
-    if (this.#keys.has(keys.at)) return true;
-    const covered = this.#takes(h, keys);
-    if (covered) this.#put({ device: h.sender, name: h.name }, keys.at);
+    const covered = this.includes(h);
+    if (covered) this.#put({ device: h.sender, name: h.name }, rowKeys(h).at);
     return covered;
+  }
+
+  /** What `covers` answers, joining nothing to the closure. */
+  includes(h: Held): boolean {
+    if (!this.mayCover(h)) return false;
+    const keys = rowKeys(h);
+    return this.#keys.has(keys.at) || this.#takes(h, keys);
   }
 
   /**
@@ -631,7 +648,10 @@ export class Covered {
   #put(m: Reference, key: string): boolean {
     const known = this.#keys.has(key);
     this.#keys.set(key, m);
-    if (!known) this.#starts.add(startOf(m.name));
+    if (!known) {
+      this.#starts.add(startOf(m.name));
+      this.#joined?.();
+    }
     return !known;
   }
 }

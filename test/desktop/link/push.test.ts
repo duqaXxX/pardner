@@ -19,7 +19,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { decode, encode } from "../../../app/codec.ts";
-import type { RelayEvent } from "../../../app/link/connection.ts";
 import { LinkStore } from "../../../app/link/link-store.ts";
 import type { PushEntry } from "../../../app/push/entry.ts";
 import { doneNoteId, requestNoteId } from "../../../src/notification/note-id.ts";
@@ -50,9 +49,6 @@ const read = (more: Partial<PushState> = {}): PushState => ({
   channels: [{ id: fill(3), name: "general" }],
   ...more,
 });
-
-/** `History.advance` saying that the start set is answered. */
-const loaded: RelayEvent = { do: "loaded", heads: new Map(), passed: new Map() };
 
 const paired = (o: RigOptions = {}) =>
   launched({ keys: true, state: stored("paired", { device: fill(9) }), push: true, ...o });
@@ -194,15 +190,15 @@ test("a registration that arrives while the link is not at rest waits for the re
   r.stop();
 });
 
-test("a registration told before the link is loaded is judged when it is, with no rest after", async () => {
+test("a registration told before the start set is answered is judged when it is, with no rest after", async () => {
   const r = await paired();
-  // The first rest of a start comes before `loaded`: until then the link reads no push state.
+  // The first rest of a start comes before it: until then the link reads no push state.
   r.link().emit(rest());
   await r.handled();
   await register(r);
   assert.deepEqual(r.link().pushes, []);
   r.link().push = read();
-  r.link().emit(loaded);
+  r.link().emit({ do: "settled" });
   await r.handled();
   assert.equal(r.link().pushes.length, 1);
   assert.equal(entry(r).channels[0]?.name, "#general");

@@ -73,3 +73,7 @@ export const isAway = (bot: Hex, presence: BotsPresence): boolean =>
 /** Whether `thread` is drawn `Bot offline`: it runs by its messages, and its bot is away. */
 export const runsAway = (thread: Thread, presence: BotsPresence): boolean =>
   thread.bot !== undefined && threadState(thread) === "running" && isAway(thread.bot, presence);
+
+/** Whether `thread` says that the details of its steps are on the relay: it holds one drawn from the copy alone, and the link is not connected. */
+export const detailsAway = (thread: Thread, { light }: Presence): boolean =>
+  light !== "connected" && thread.items.some((item) => item.item === "line" && item.alone);

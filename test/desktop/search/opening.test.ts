@@ -47,7 +47,7 @@ class Row implements RevealedRow {
 
 /** The thread side of the controller, which no case of the channel's opening reaches (`thread-opening.test.ts` drives it). */
 const NO_THREAD: OpeningDeps["thread"] = {
-  load: async () => false,
+  load: async () => {},
   way: () => undefined,
   open: () => {},
   cancel: () => {},
@@ -145,7 +145,7 @@ function make(stand: Partial<OpeningDeps> = {}) {
 }
 
 const landed = (request: RevealRequest | undefined, el = new Row()): Row => {
-  request?.landed?.(el);
+  request?.landed?.(el, true);
   return el;
 };
 

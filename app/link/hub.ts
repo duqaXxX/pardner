@@ -35,8 +35,8 @@ export class Hub {
   }
 
   /**
-   * Drops what the pages read: before each new connection, which reads from the start (the replay
-   * log holds one message per position between resets), and at an erase.
+   * Drops what the pages read: before each new connection, which tells all again, from the device's copy or as the relay gives it
+   * (the replay log holds one message per position between resets), and at an erase.
    */
   reset(): void {
     this.publish("link:reading", { is: "reset" });
@@ -64,6 +64,7 @@ export class Hub {
       case "loaded":
         this.publish("link:reading", { is: "loaded", value: event as unknown as Json });
         break;
+      case "settled":
       case "states":
       case "unreached":
       case "reached":

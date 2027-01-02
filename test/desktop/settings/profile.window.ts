@@ -95,6 +95,10 @@ const drop = (bytes: Uint8Array | number) =>
 test("before the profile is read the field and the picture are off, with the line why", async () => {
   await open(page, "Profile", FIELDS);
   await says(".pd-settings-note", "Reading your profile…");
+  await page.emit("link:light", "unreached");
+  await says(".pd-settings-note", "Not connected. Your profile can be changed once connected.");
+  await page.emit("link:light", "connected");
+  await says(".pd-settings-note", "Reading your profile…");
   assert.equal(await off(NAME), true);
   assert.equal(await off(CHOOSE), true);
   assert.equal(

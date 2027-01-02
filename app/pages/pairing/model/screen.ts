@@ -753,7 +753,7 @@ function draw(state: PairingState, device: Device): Screen {
       return lost(
         "removed",
         `This ${device} was removed from your devices`,
-        `Another device of yours removed this ${device}. Nothing on it has been erased yet. Pair again erases this ${device}'s device keys and starts from the first screen.`,
+        `Another device of yours removed this ${device}. Pardner erases the copy of the conversation it kept here. Pair again erases this ${device}'s device keys and starts from the first screen.`,
       );
     case "keys-missing":
       return lost(

@@ -159,7 +159,7 @@ function rig(list: DevicesState = devices) {
     await taken(link, reading, { is: "delivered", views: views as never });
     await tick();
   }
-  async function tell(is: "loaded" | "states" | "reset" | "unreached"): Promise<void> {
+  async function tell(is: "loaded" | "settled" | "states" | "reset" | "unreached"): Promise<void> {
     // `loaded` carries each channel's newest header, as the link tells it.
     const heads = new Map(
       (deck.views as { channel: Uint8Array; position?: number }[]).flatMap((v) =>
@@ -224,13 +224,26 @@ function rig(list: DevicesState = devices) {
     id,
     waiting,
     ids: () => added.map((note) => note.id),
-    /** The start set as the link tells it: `loaded`, then every open thread on screen. */
+    /** The start as the link tells it: its set answered, then every open thread on screen. */
     async load() {
       await tell("loaded");
+      await tell("settled");
       await tell("states");
     },
-    /** `loaded` alone: the open threads are still to come. */
-    loadedAlone: () => tell("loaded"),
+    /** The start as the device's copy tells it, before the relay is there. */
+    async copied() {
+      await taken(link, reading, { is: "loaded" });
+      await taken(link, reading, { is: "states" });
+      await tick();
+    },
+    /** After `copied`, the relay's pass: what came since the copy is still to come. */
+    passed: () => tell("loaded"),
+    settled: () => tell("settled"),
+    /** The start set alone: the open threads are still to come. */
+    async loadedAlone() {
+      await tell("loaded");
+      await tell("settled");
+    },
     reset: () => tell("reset"),
     /** Every open thread is on screen, after `loadedAlone`. */
     states: () => tell("states"),
@@ -850,6 +863,22 @@ test("a thread still on its way at `loaded` keeps its notification, and is judge
   assert.deepEqual(r.added, [], "and it is no news when it does");
 });
 
+test("a request the copy lacks keeps its notification until the relay's states are told, whatever the copy's said", async () => {
+  const r = rig();
+  const found = await r.waiting();
+  await r.load();
+  await r.reset();
+  r.centre.delivered = [found.id];
+  await r.copied();
+  await r.passed();
+  await r.settled();
+  assert.deepEqual(r.removed, [], "the relay may have refused its thread");
+  await r.again(r.deck.views);
+  await r.states();
+  assert.deepEqual([r.removed, r.added], [[], []]);
+  assert.deepEqual([...r.notifier.raised], [keyOf(found.request)]);
+});
+
 // MARK: the end of the checks
 
 /** A session that ended its turn with a pull request whose checks run; `end` writes them as they ended. */
@@ -878,6 +907,20 @@ test("the end of the checks is told with the number and the outcome", async () =
   assert.match(note?.subtitle ?? "", / \u00b7 #/);
   assert.equal(note?.group, `${ONE_ID}/${keyOf(root)}`);
   assert.match(note?.id ?? "", /^checks\//);
+});
+
+test("checks that ended while the app was closed are not told at a launch from the copy, and the next ones are", async () => {
+  const r = rig();
+  const { end } = await watching(r);
+  await r.copied();
+  await r.passed();
+  await end("passed");
+  await r.settled();
+  await r.states();
+  assert.deepEqual(r.added, []);
+  await end("pending", 810, "b2");
+  await end("passed", 820, "b2");
+  assert.equal(r.added.length, 1);
 });
 
 test("failed checks are told with how many failed", async () => {

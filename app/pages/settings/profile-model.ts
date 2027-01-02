@@ -17,9 +17,11 @@ import {
   NAME_RULE_NO_AT,
   NOT_CONNECTED,
   NOT_READY,
+  offLine,
   syncLine,
 } from "../shared/sentences.ts";
 import { held } from "../shared/store.ts";
+import type { Light } from "../sidebar/model/light.ts";
 import { type Made, type PictureSource, REFUSAL_LINES } from "./picture.ts";
 
 const NOT_SAVED = "Pardner could not store your profile on this Mac.";
@@ -61,11 +63,16 @@ const saved = (picture: Picture | undefined, shown: ShownProfile) =>
   picture === "remove" ? shown.icon === undefined : same(picture, shown.icon);
 
 /** The line under the pane while the device cannot take a change. */
-export function notice(shown: ShownProfile): string | undefined {
-  return syncLine(shown, {
-    reading: "Reading your profile…",
-    behind: "Your profile from your other devices is still being read.",
-  });
+export function notice(shown: ShownProfile, light: Light): string | undefined {
+  return syncLine(
+    shown,
+    {
+      reading: "Reading your profile…",
+      behind: "Your profile from your other devices is still being read.",
+      off: offLine("profile"),
+    },
+    light,
+  );
 }
 
 /** What the mark of the picture row is drawn from: the chosen picture, else the profile's, none once removed. */

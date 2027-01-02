@@ -177,6 +177,72 @@ test("a deletion held is released by name: what it hid is shown again, and it ne
   assert.equal(deleted.covers(channel, row), false, "and a reset does not bring it back");
 });
 
+test("`taken` moves whenever more is dropped, by each way a closure grows, never goes back and rests otherwise", () => {
+  const deleted = new Deleted([]);
+  const [root, line, outside, fed] = [ref(alice, 1), ref(bot, 2), ref(alice, 3), ref(alice, 4)];
+  const row = (m: Reference, re?: Reference): Held => ({
+    sender: m.device,
+    name: m.name,
+    ...(re && { re }),
+  });
+  let at = deleted.taken;
+  const moves = (act: () => void) => {
+    const before = at;
+    act();
+    at = deleted.taken;
+    assert.ok(at >= before, "never back");
+    return at > before;
+  };
+  const d = { channel, signerPerson: alice, signer: alice, name: fill(8, 16) };
+  const read = () => deleted.add(channel, { ...d, scope: "messages", targets: [root] }, () => true);
+  assert.equal(
+    moves(() => deleted.note(channel, row(root))),
+    false,
+    "no deletion is read",
+  );
+  assert.equal(moves(read), true, "a deletion read");
+  assert.equal(
+    moves(() => deleted.note(channel, row(ref(alice, 9)))),
+    false,
+    "not covered",
+  );
+  assert.equal(
+    moves(() => deleted.note(channel, row(line, root))),
+    true,
+    "a row read signed",
+  );
+  assert.equal(
+    moves(() => deleted.covers(channel, row(outside), root)),
+    true,
+    "a row asked",
+  );
+  assert.equal(
+    moves(() => deleted.covers(channel, row(outside), root)),
+    false,
+    "asked again",
+  );
+  assert.equal(
+    moves(() => deleted.drops(channel, row(ref(alice, 5), root))),
+    false,
+    "feeds none",
+  );
+  assert.equal(
+    moves(() => deleted.keep(channel, fed)),
+    true,
+    "a name fed",
+  );
+  assert.equal(
+    moves(() => deleted.reset()),
+    false,
+  );
+  assert.equal(moves(read), true, "the same deletion read again");
+  assert.equal(
+    moves(() => deleted.add(channel, { ...d, scope: "channel", targets: [] }, () => true)),
+    true,
+    "the channel deleted",
+  );
+});
+
 test("after a start, a part answering a reply whose chain to the deleted message runs through tombstones is covered by the judge closure, not by the one that decides what is dropped [tombstone headers, 3.6 point 2]", () => {
   const thread = ref(alice, 10); // the root, which stays: what names the deleted reply by `re` goes with it
   const prompt = ref(alice, 11);
@@ -532,4 +598,14 @@ test("a relayed header of a name read signed, however it disagrees, walks no clo
     });
   // Walking 10,000 names at each of 300 headers takes over 4 s; hearing none of them takes a few ms.
   assert.ok(performance.now() - start < 1500);
+});
+
+test("what is new to erase is asked of the deletion just read, though an earlier one of another device has its name", () => {
+  const deleted = new Deleted([]);
+  const [first, second] = [ref(alice, 1), ref(alice, 2)];
+  deleted.add(channel, deletionOfTargets([first]), mine);
+  deleted.add(channel, { ...deletionOfTargets([second]), signer: bot }, mine);
+  const newly = deleted.newlyDrops(channel, fill(8, 16));
+  const of = (r: Reference) => newly({ sender: r.device, name: r.name });
+  assert.deepEqual([of(first), of(second)], [false, true]);
 });

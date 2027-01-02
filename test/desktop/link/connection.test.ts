@@ -11,11 +11,14 @@ import { join } from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { RelayEvent } from "../../../app/link/connection.ts";
+import { CopyStore } from "../../../app/link/copy-store.ts";
 import { LinkStoreMismatch, StoreClaimed } from "../../../app/link/link-store.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import type { AppEffect, AppOutbox, AppPersist, View } from "../../../src/protocol/index.ts";
+import { testHost } from "../../support/link-host.ts";
 import { fakeRelay } from "../../support/scripted-device/fake-relay.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
+import { tempDirSync } from "../../support/temp.ts";
 import {
   connection,
   device,
@@ -45,9 +48,8 @@ const deliver = (kind: string, position = 0): AppEffect => ({
   out: view(kind, position),
 });
 const rest = (): AppEffect[] => [deliver("rest")];
-const NONE = new Uint8Array(0);
 const incarnation: AppPersist = {
-  kept: { from: 0, ids: NONE, itemsFrom: 0, items: NONE, head: undefined, putBack: false, fed: [] },
+  kept: { head: undefined, putBack: false, fed: [] },
   incarnation: fill(5, 16),
 };
 const persist: AppEffect = { do: "persist", what: incarnation };
@@ -121,7 +123,8 @@ test("an empty list yields no event", () => {
 
 test("the page, loaded and found effects are events in the list's order between the batches", () => {
   const page: AppEffect = { do: "page", page: 1, channel: fill(1), done: true };
-  const found: AppEffect = { do: "found", run: 2, position: 1, text: "{}" };
+  const told = { searched: 1, total: 1, unsearched: 0, unreadable: 0 };
+  const found: AppEffect = { do: "found", run: 2, views: [], ...told };
   const link = scripted({
     start: () => [
       deliver("message", 0),
@@ -140,7 +143,7 @@ test("the page, loaded and found effects are events in the list's order between 
     page,
     { do: "loaded" },
     { do: "delivered", views: [view("message", 1)] },
-    found,
+    { do: "found", run: 2, hits: [], ...told },
     { do: "delivered", views: [view("deletion", 2), view("message", 3)] },
   ]);
 });
@@ -250,8 +253,8 @@ test("a write of the outbox is stored, then answered; a failed one is answered f
 for (const [name, effect, why] of [
   [
     "persist",
-    { do: "persist", what: { kept: { from: 9, ids: NONE, putBack: false, fed: [] } } },
-    "the link asked the store for a write it cannot make: ids from past the stored count",
+    { do: "persist", what: { kept: { head: { n: -1 }, putBack: false, fed: [] } } },
+    "the link asked the store for a write it cannot make: a malformed head",
   ],
   [
     "write",
@@ -690,15 +693,7 @@ test("a stored put-back is told and nothing is dialled", () => {
   const d = device();
   const first = storeOf(d, fill(4, 32));
   first.write({
-    kept: {
-      from: 0,
-      ids: NONE,
-      itemsFrom: 0,
-      items: NONE,
-      head: undefined,
-      putBack: true,
-      fed: [],
-    },
+    kept: { head: undefined, putBack: true, fed: [] },
   });
   first.close();
   const { connection: c, events } = connection({ device: d });
@@ -713,6 +708,127 @@ test("what a store started again from is logged", () => {
   fs.writeFileSync(join(d.folder, "outbox.json"), "not json", { mode: 0o600 });
   const { words } = connection({ device: d });
   assert.deepEqual(words, ["outbox-restarted"]);
+});
+
+// MARK: the copy (local copy design 6)
+
+const copyFolder = () => join(tempDirSync("pardner-test-driver-copy-"), "copy");
+const copyAt = (folder: string) => new CopyStore(testHost(), folder, () => {});
+
+test("the link is given a copy over the connection's folder, and none where there is no folder", () => {
+  for (const copy of [copyAt(copyFolder()), undefined]) {
+    const given: boolean[] = [];
+    const link = scripted();
+    const { connection: c } = connection({
+      makeLink: (_, options) => {
+        given.push(options.copy !== undefined);
+        return link.makeLink();
+      },
+      ...(copy && { copy }),
+    });
+    c.start();
+    assert.deepEqual(given, [copy !== undefined]);
+    assert.deepEqual(link.names(), copy ? ["start", "saveCopy"] : ["start"]);
+  }
+});
+
+test("the copy is saved after each event, once the store answered its persist and its outbox write", () => {
+  const link = scripted({ start: () => [persist], persisted: () => [write] });
+  const { connection: c } = connection({ makeLink: link.makeLink, copy: copyAt(copyFolder()) });
+  c.start();
+  c.networkUp();
+  assert.deepEqual(
+    link.calls.map(({ name, args }) => (name === "saveCopy" ? [name, ...args] : [name])),
+    [
+      ["start"],
+      ["persisted"],
+      ["written"],
+      ["saveCopy", false],
+      ["networkUp"],
+      ["saveCopy", false],
+    ],
+  );
+});
+
+test("a stop saves the copy whatever came since, before the link ends, and gives the folder back", async () => {
+  const folder = copyFolder();
+  const link = scripted();
+  const { connection: c } = connection({ makeLink: link.makeLink, copy: copyAt(folder) });
+  c.start();
+  await c.stop();
+  assert.deepEqual(
+    link.calls.slice(2).map(({ name, args }) => (name === "saveCopy" ? [name, ...args] : [name])),
+    [["saveCopy", true], ["stop"]],
+  );
+  copyAt(folder).close();
+});
+
+test("a connection that a fault, a relay put back or a throw ends saves no copy, and gives the folder back", () => {
+  for (const ending of ["fault", "put-back", "throw"]) {
+    const folder = copyFolder();
+    const link = scripted({ start: () => (ending === "throw" ? boom() : [deliver(ending)]) });
+    const { connection: c } = connection({ makeLink: link.makeLink, copy: copyAt(folder) });
+    c.start();
+    assert.deepEqual(link.names(), ["start"], ending);
+    copyAt(folder).close();
+  }
+});
+
+test("a connection stopped before its start gives the copy's folder back", async () => {
+  const folder = copyFolder();
+  const { connection: c } = connection({ copy: copyAt(folder) });
+  await c.stop();
+  copyAt(folder).close();
+});
+
+test("the copy is saved when asked, and the ask is answered once it is; an ended connection answers at once", async () => {
+  const link = scripted();
+  const { connection: c } = connection({ makeLink: link.makeLink, copy: copyAt(copyFolder()) });
+  c.start();
+  await c.saveCopy();
+  assert.deepEqual(link.calls[2], { name: "saveCopy", args: [true] });
+  await c.stop();
+  const calls = link.calls.length;
+  await c.saveCopy();
+  assert.equal(link.calls.length, calls);
+
+  const bare = scripted();
+  const { connection: none } = connection({ makeLink: bare.makeLink });
+  none.start();
+  await none.saveCopy();
+  assert.deepEqual(bare.names(), ["start"], "with no copy there is nothing to save");
+});
+
+test("a copy left by its owner is saved no more, from the event that made them leave it to the stop", async () => {
+  const folder = copyFolder();
+  const link = scripted({ start: rest });
+  const { connection: c } = connection({
+    makeLink: link.makeLink,
+    copy: copyAt(folder),
+    heard: (_, made) => made.leaveCopy(),
+  });
+  c.start();
+  c.networkUp();
+  await c.saveCopy();
+  await c.stop();
+  assert.deepEqual(link.names(), ["start", "networkUp", "stop"]);
+  copyAt(folder).close();
+});
+
+test("a submit's answer is heard before the copy is saved after it", async () => {
+  const link = scripted({
+    start: rest,
+    submit: () => ({ request: 1, effects: [{ do: "answer", request: 1, code: 5 }] }),
+  });
+  const { connection: c } = connection({ makeLink: link.makeLink, copy: copyAt(copyFolder()) });
+  c.start();
+  const from = link.calls.length;
+  const answered = await c.submit(1, fill(1), fill(2, 64), (answer) => {
+    if (answer === 5) c.leaveCopy();
+  });
+  assert.equal(answered, 5);
+  assert.deepEqual(link.names().slice(from), ["submit"]);
+  await c.stop();
 });
 
 // MARK: the one timer (design 2.4)

@@ -8,6 +8,7 @@ import { workOf } from "../../requests/board/rows.ts";
 import type { BotsPresence } from "../../shared/presence.ts";
 import { listedChannels } from "../../shared/reading/derived.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
+import { isOff } from "../../sidebar/model/light.ts";
 
 export type PanelBoard = Pick<Board, "waiting" | "running" | "summary">;
 
@@ -39,8 +40,7 @@ export function panelIcon(
   gate: Events["link:gate"] | undefined,
   light: Events["link:light"] | undefined,
 ): Pick<ArgOf<"panel:state">, "face" | "waiting"> {
-  const offline =
-    gate !== "paired" || light === "unreached" || light === "other-key" || light === "ended";
+  const offline = gate !== "paired" || (light !== undefined && isOff(light));
   if (offline) return { face: "offline", waiting: 0 };
   const waiting = board.waiting.length;
   if (waiting > 0) return { face: "waiting", waiting };

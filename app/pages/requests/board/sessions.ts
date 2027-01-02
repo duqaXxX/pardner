@@ -12,6 +12,7 @@ import type { Hex } from "../../shared/reading/ids.ts";
 import { channelName, senderName } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import { isComing, isFilling, type ReadingStore } from "../../shared/reading/store.ts";
+import { unreadChannelsLine } from "../../shared/sentences.ts";
 import type { StateSources } from "../../shared/state/control.tsx";
 import { useBoardBlank } from "./blank.tsx";
 import { type Board, buildBoard, byChannel, headingLooks, rowLooks } from "./board.ts";
@@ -115,6 +116,8 @@ interface Listing {
   /** The rows of a group, `done` for the ones of `Done` shown, by channel under their headings. */
   sections(group: Group, rows: readonly Row[]): Section[];
   readonly blank: "loading" | "none" | undefined;
+  /** `unreadChannelsLine`, said by an empty board of no channel. */
+  readonly unread: string | undefined;
   /** The first pages are on their way. */
   readonly filling: boolean;
   /** A thread is on its way: the counts may lack it. */
@@ -181,6 +184,7 @@ export function useListing(
     sections,
     // No heading is drawn before the folds are read: a channel would open or shut under the pointer.
     blank: blank ?? (folded === undefined ? "loading" : undefined),
+    unread: channels.length === 0 ? unreadChannelsLine(history) : undefined,
     filling: isFilling(history, online),
     counting: isComing(history),
     asking: history.boardAsking,

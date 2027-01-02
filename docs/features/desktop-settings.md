@@ -66,9 +66,11 @@ under it. The row is read again when the window takes the focus.
 
 The question before a send is kept with your sidebar's sections, which the relay carries to your devices, the iPhone
 included. `Applies to all your devices.` stands under it, and the Mac app is the one place that changes it. The row
-is off while this Mac is not connected or has not read your settings on the connection: it then says
-`Reading your settings…`, or `Your settings from your other devices are still being read.` while some of what another
-device wrote cannot be read yet. It shows `Yes` until a choice is read. A change the app did not make says why under
+is off while this Mac is not connected or has not read your settings on the connection. With no connection it says
+`Not connected. Your settings can be changed once connected.` (also while it reads again after an attempt that
+failed); while it connects and reads, `Reading your settings…`,
+or `Your settings from your other devices are still being read.` while some of what another device wrote cannot be read
+yet. It shows `Yes` until a choice is read. A change the app did not make says why under
 the row. The sections and the shared settings travel together: when two devices change them, the change the relay
 receives last replaces the other, and the app says nothing about the one replaced.
 
@@ -93,8 +95,9 @@ To silence one device alone, use the notification settings of macOS or iOS.
 Like the [question before a send](#the-electron-apps-general-pane-sets-how-the-app-looks-whether-it-starts-at-login-and-whether-it-asks-before-a-send), the four choices
 are kept with your sidebar's sections, which the relay carries to your devices, and the Mac app is the one place that
 changes them. They take no press while this Mac is not paired, not connected or has not read your settings on the
-connection, and the pane says `Reading your settings…`, or
-`Your settings from your other devices are still being read.` under its rows. When two devices change them, the change
+connection, and under its rows the pane says `Not connected. Your settings can be changed once connected.` with no
+connection, and `Reading your settings…` or `Your settings from your other devices are still being read.` while it
+connects and reads. When two devices change them, the change
 the relay receives last stands, as on General.
 
 This Mac keeps its own copy of each choice too. It goes by the shared choice it last read, and by its own copy where
@@ -159,7 +162,8 @@ and when its window takes the focus again, so no line shows before a first notif
   pixels or more. Its centre square is kept at 256 pixels and 65,536 bytes at most: a PNG, else a JPEG; a
   transparent one a PNG at a smaller side, else a JPEG on white. Your location and the file's other metadata are
   not carried.
-- Under the pane: `Reading your profile…` or `Your profile from your other devices is still being read.` A save or
+- Under the pane: `Reading your profile…` or `Your profile from your other devices is still being read.`, and with no
+  connection `Not connected. Your profile can be changed once connected.` A save or
   a picture that fails says why. When two devices change the profile, the change the relay receives last stands.
 - A name or a picture the relay refuses for good says `Not saved.` with the reason. The field shows the one in force, and
   the same value can be saved again. The main window does not repeat a setting refused while Settings is open.

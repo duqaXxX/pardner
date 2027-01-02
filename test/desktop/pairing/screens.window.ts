@@ -306,7 +306,10 @@ test("no rule of the screens' sheets reaches the paired window", async () => {
   await paired(page);
   const talk = new Talk();
   talk.answer();
-  await tell(page, { is: "loaded" }, delivered(talk), { is: "unreached" });
+  // The relay answers before it brings the first channel, which then takes the screen; a launch with channels takes the
+  // sessions board, which has no composer.
+  await tell(page, { is: "loaded" }, { is: "settled" });
+  await tell(page, delivered(talk), { is: "unreached" });
   const field = "#pd-conversation .pd-composer-card .pd-field";
   await page.until(`document.querySelector(${literal(field)})?.children.length >= 2`);
   assert.deepEqual(

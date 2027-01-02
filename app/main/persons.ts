@@ -8,8 +8,10 @@
 import { list, object, only } from "../../src/protocol/shape.ts";
 import { serial } from "../../src/serial.ts";
 import { type AppUpdate, holds, localPerson } from "../host-interface.ts";
+import { eraseCopyKey } from "../link/copy-store.ts";
 import type { Disk } from "../link/host.ts";
 import {
+  COPY_FOLDER,
   DRAFTS_FILE,
   join,
   KEYS_FOLDER,
@@ -82,7 +84,7 @@ export interface PersonHalf {
 
 /** The set of persons over the folders of `data`: who is listed, who is in use, their links, a switch, an add and the quit. */
 export function createPersons<H extends PersonHalf>(deps: {
-  disk: Pick<Disk, "list" | "read" | "writeAtomic" | "remove" | "removeTree">;
+  disk: Pick<Disk, "list" | "read" | "writeAtomic" | "remove" | "removeTree" | "takeFolder">;
   /** The app's data folder, which is the first person's. */
   data: string;
   /** The push folder of the app group, with a folder for each device id in it: the iPhone's alone. */
@@ -254,8 +256,10 @@ export function createPersons<H extends PersonHalf>(deps: {
    */
   async function erase(person: string): Promise<void> {
     const folder = folderOf(person);
+    // The store's words, and the disk's, name no person.
+    const undeleted = () => new Error(`person ${person}: a file could not be deleted`);
     const done = (answer: { is: string }): void => {
-      if (answer.is === "failed") throw new Error(`person ${person}: a file could not be deleted`);
+      if (answer.is === "failed") throw undeleted();
     };
     // Before `push.json` goes, which names that folder (iPhone push design 11.1).
     if (deps.pushFolder !== undefined) {
@@ -264,7 +268,17 @@ export function createPersons<H extends PersonHalf>(deps: {
       if (marked === undefined) throw new Error(`person ${person}: a file could not be read`);
       if (marked.device !== undefined) done(disk.removeTree(join(deps.pushFolder, marked.device)));
     }
-    for (const name of [KEYS_FOLDER, PAIRING_FOLDER, LINK_FOLDER])
+    // The key of their copy goes before anything else of it (local copy design 9). With no folder there is no key, and
+    // taking it would make one, which a full disk refuses.
+    const copy = join(folder, COPY_FOLDER);
+    if (disk.list(copy).is !== "absent")
+      try {
+        // The folder goes a few lines down: there is nothing to keep out of backups.
+        eraseCopyKey(disk, copy, () => {});
+      } catch {
+        throw undeleted();
+      }
+    for (const name of [KEYS_FOLDER, PAIRING_FOLDER, LINK_FOLDER, COPY_FOLDER])
       done(disk.removeTree(join(folder, name)));
     for (const name of PERSON_FILES) done(disk.remove(join(folder, name)));
     if (person !== FIRST) return done(disk.removeTree(folder));

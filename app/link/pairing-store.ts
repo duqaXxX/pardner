@@ -139,6 +139,8 @@ export interface PairingState {
   /** Bot device id to its note; an entry with neither name nor description is not written. */
   bots: Record<string, BotNote>;
   removal?: PairingRemoval;
+  /** The relay removed this device and its copy is not erased yet: written as the removal is read, so that the next start erases what this run did not. Only where the relay's log may hold the device. */
+  copyOwed?: true;
   /** The stages `keys-made` of a recovery, `recovering` and `recovered` hold it, no other does. */
   recovery?: PairingRecovery;
 }
@@ -162,6 +164,7 @@ const FIELDS = [
   "seen",
   "bots",
   "removal",
+  "copyOwed",
   "recovery",
 ];
 /** The most a stored avatar holds; a larger file is no avatar of ours and is not read whole. */
@@ -323,6 +326,10 @@ function readRecovery(value: unknown): PairingRecovery {
   return { made, reset };
 }
 
+/** The stages whose device the relay's log may hold, so that "removed" means something. */
+export const removable = ({ stage }: PairingState): boolean =>
+  ["paired", "joining", "recovering", "recovered"].includes(stage);
+
 /** Which fields each stage holds: the ones it needs, and no other. */
 function fits(s: PairingState): boolean {
   const genesis = s.genesis !== undefined;
@@ -337,6 +344,7 @@ function fits(s: PairingState): boolean {
   if (s.earlier !== undefined && !recovering && s.stage !== "paired") return false;
   if (s.log !== undefined && !recovering && s.stage !== "paired") return false;
   if (s.entry !== undefined && s.stage !== "joining") return false;
+  if (s.copyOwed && !removable(s)) return false;
   switch (s.stage) {
     case "keys-made":
       if (s.intent === "recover") {
@@ -406,6 +414,8 @@ export function decodePairing(crypto: StoreHost["crypto"], data: Bytes): Pairing
   if (o.log !== undefined) state.log = readLog(o.log);
   if (o.pending !== undefined) state.pending = readEntry(o.pending, "pending entry");
   if (o.removal !== undefined) state.removal = readRemoval(o.removal);
+  if (o.copyOwed !== undefined)
+    state.copyOwed = o.copyOwed === true || refuse("a malformed mark of the copy");
   if (o.recovery !== undefined) state.recovery = readRecovery(o.recovery);
   if (!fits(state)) refuse("fields that do not belong to the stage");
   return state;

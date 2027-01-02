@@ -40,18 +40,25 @@ export function useBoardBlank({
   return pages?.boardHasMore(board.horizonChannel, channels) ? undefined : "none";
 }
 
-/** The spinner, or `No sessions yet` with `children` under it. */
+/** The spinner, or `No sessions yet` with `children` under it; `unread`, in place of those words, while the channels were never read. */
 export function BoardBlank({
   state,
+  unread,
   children,
 }: {
   state: "loading" | "none";
+  /** `unreadChannelsLine`. */
+  unread?: string | undefined;
   children?: ReactNode;
 }) {
   return (
     <div className="pd-board pd-board-blank">
       {state === "loading" ? (
         <span className="pd-spinner" role="img" aria-label="Loading sessions" />
+      ) : unread !== undefined ? (
+        <div className="pd-board-none">
+          <p>{unread}</p>
+        </div>
       ) : (
         <div className="pd-board-none">
           <Sessions size={30} />

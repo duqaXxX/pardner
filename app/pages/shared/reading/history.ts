@@ -10,7 +10,7 @@
  */
 import { reached } from "./drawn.ts";
 import { type Hex, isRecord, type Ref, readBytesId, readRef, refKey, refOfKey } from "./ids.ts";
-import type { HistoryDoor, HistoryFeed, PagingHost } from "./store.ts";
+import type { HistoryDoor, HistoryFeed, PagingHost, ReadingStore } from "./store.ts";
 import { threadState } from "./thread.ts";
 
 /** A channel's pages, or a thread's (`thread` is its key). */
@@ -649,13 +649,13 @@ export function paging(
       if (views.some(endsReading)) endPages();
     },
     loaded() {
-      // After a relay restart no reading counts as read, and none holds its first message until a floor or a page says so again.
+      // Told again when all is read again: no reading counts as read then, and none holds its first message until a floor or a page says so.
       loads++;
       read.clear();
       door.write({ done: new Set([...state().done].filter((id) => !ofView(id))) });
       if (shown !== undefined) go(shown, ROWS);
       if (thread && !state().done.has(keyOf(thread))) void older(thread);
-      // Also of a channel never shown: after a relay restart it holds what it held, and nothing else says how far that was read.
+      // Also of a channel never shown: it may hold what was read before, and nothing else says how far that was read.
       void readFloors();
       if (onBoard) boardGo();
       runDrops();
@@ -688,4 +688,23 @@ export function paging(
       startOver();
     },
   };
+}
+
+/**
+ * Waits until the screens hold the thread rooted at `root`, its page asked if they do not: one the device's copy has is there at once, with no
+ * connection too, and the others when the relay gives them. It ends too when no page can bring the thread.
+ */
+export async function threadHeld(
+  { snapshot, subscribe, pages }: ReadingStore,
+  channel: Hex,
+  root: Ref,
+): Promise<void> {
+  const held = () => snapshot().reading.channels.get(channel)?.threads.has(refKey(root)) === true;
+  if (held()) return;
+  let off = () => {};
+  const shown = new Promise<void>((resolve) => {
+    off = subscribe(() => held() && resolve());
+  });
+  await Promise.race([shown, pages?.loadThread(channel, root)]);
+  off();
 }

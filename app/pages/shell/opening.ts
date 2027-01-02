@@ -6,37 +6,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WorkState } from "../../../src/protocol/words.ts";
 import type { OutboxItem } from "../../host-interface.ts";
-import type { Reveal, RevealRequest } from "../shared/column/reveal.ts";
-import { type History, keyOf, viewOf } from "../shared/reading/history.ts";
+import { onReaderInput } from "../shared/column/reader-input.ts";
+import type { Reveal, RowRequest } from "../shared/column/reveal.ts";
+import { type History, keyOf, threadHeld, viewOf } from "../shared/reading/history.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import { realClock } from "./search/clock.ts";
 import type { MainSearch } from "./search/main.ts";
 import { columnRows, createOpening, drawnRows } from "./search/opening.ts";
 import type { Opening } from "./search/results.ts";
-import { threadWay } from "./search/thread-place.ts";
+import { threadWay } from "./search/thread-way.ts";
 import type { Shell } from "./state.ts";
-
-const LISTEN = { capture: true, passive: true } as const;
-/**
- * What gives an opening up: the reader's wheel, a key and a first press. Not `pointerdown`, which the list's own `REVEAL_INPUTS` have: the second press of a double click on a
- * result lands on the conversation the first one opened, and the run already listens. Its `pointerdown` has `detail` 0 as the first one's, its `mousedown` has 2 (measured in Electron).
- */
-const WHEEL_AND_KEY = ["wheel", "keydown"] as const;
-const FIRST_PRESS = "mousedown";
-
-/** Tells `give` of the reader's wheel, key or press until the returned call: what waits for its row gives up on it. */
-export function onReaderInput(give: () => void): () => void {
-  const pressed = (event: MouseEvent) => {
-    if (event.detail === 1) give();
-  };
-  for (const input of WHEEL_AND_KEY) addEventListener(input, give, LISTEN);
-  addEventListener(FIRST_PRESS, pressed, LISTEN);
-  return () => {
-    for (const input of WHEEL_AND_KEY) removeEventListener(input, give, LISTEN);
-    removeEventListener(FIRST_PRESS, pressed, LISTEN);
-  };
-}
 
 export function useOpening({
   search,
@@ -83,7 +63,7 @@ export function useOpening({
   /** The channel on the column, written with each commit and read by an opening that waits for pages. */
   const place = useRef<Hex>(undefined);
   const [started, setStarted] = useState<Opening>();
-  const [wanted, setWanted] = useState<RevealRequest>();
+  const [wanted, setWanted] = useState<RowRequest>();
   const controller = useMemo(
     () =>
       createOpening({
@@ -119,7 +99,7 @@ export function useOpening({
           },
         },
         thread: {
-          load: async (channel, root) => (pages ? pages.loadThread(channel, root) : false),
+          load: (channel, root) => threadHeld(reading, channel, root),
           way: (held) =>
             threadWay(reading.snapshot().reading.channels.get(held.result.channel), held),
           open: (channel, root, request, place) => {

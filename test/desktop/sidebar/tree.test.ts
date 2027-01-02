@@ -1,7 +1,7 @@
 /** The tree the sidebar draws, its open sections, rows, counts and lines. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrangementLine } from "../../../app/pages/shared/sentences.ts";
+import { arrangementLine, unreadChannelsLine } from "../../../app/pages/shared/sentences.ts";
 import {
   channelOrder,
   channelsSpaced,
@@ -200,14 +200,32 @@ test("a channel is named by its name, else by the first 4 bytes of its id", () =
 
 test("the lines say why the commands are off", () => {
   const line = (current: boolean, behind: boolean) =>
-    arrangementLine({ current, behind }, "sections");
+    arrangementLine({ current, behind }, "sections", "connected");
   assert.equal(line(false, false), "Reading your sections…");
   assert.equal(line(false, true), "Your sections from your other devices are still being read.");
   assert.equal(line(true, false), undefined);
   // The Settings window's row says the same over its own noun (#682).
-  const settings = (behind: boolean) => arrangementLine({ current: false, behind }, "settings");
+  const settings = (behind: boolean) =>
+    arrangementLine({ current: false, behind }, "settings", "connected");
   assert.equal(settings(false), "Reading your settings…");
   assert.equal(settings(true), "Your settings from your other devices are still being read.");
+});
+
+test("with no connection the lines say so, whatever is left to read", () => {
+  for (const light of ["unreached", "ended", "other-key"] as const)
+    for (const what of ["sections", "settings"] as const) {
+      const line = (current: boolean, behind: boolean) =>
+        arrangementLine({ current, behind }, what, light);
+      const off = `Not connected. Your ${what} can be changed once connected.`;
+      assert.equal(line(false, false), off, light);
+      assert.equal(line(false, true), off, light);
+      assert.equal(line(true, false), undefined, light);
+    }
+  // A connection's first read is still `reconnecting`: the light turns once it is served.
+  assert.equal(
+    arrangementLine({ current: false, behind: false }, "sections", "reconnecting"),
+    "Reading your sections…",
+  );
 });
 
 test("the sidebar shows the channel being created until the reading holds it", () => {
@@ -251,4 +269,12 @@ test("the empty window says what to do next, and nothing while either line could
     hint(true, false, false),
     "Add your bot first: in Bots, Add a bot gives the text pardner setup asks for on the bot's machine.",
   );
+});
+
+test("with no channel, it says there are none only once the relay answered", () => {
+  const line = (settled: boolean, stopped: boolean) => unreadChannelsLine({ settled, stopped });
+  assert.equal(line(false, true), "Not connected. Your channels have not been read yet.");
+  assert.equal(line(false, false), "Reading your channels…");
+  assert.equal(line(true, false), undefined, "the relay answered");
+  assert.equal(line(true, true), undefined, "answered, then the connection ended");
 });

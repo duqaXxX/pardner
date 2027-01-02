@@ -26,7 +26,6 @@ import { startReading } from "../shared/reading/store.ts";
 import { isWord } from "../shared/reading/thread.ts";
 import { held } from "../shared/store.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
-import type { ThreadPlace } from "./search/thread-place.ts";
 
 export interface LinkState {
   readonly phase: Phase;
@@ -55,6 +54,16 @@ export interface ThreadChoice {
   readonly root: string;
 }
 
+/** The message a thread's own window is opened at, whose row its list finds. */
+export interface WindowPlace {
+  /** 0, which is no message's, is the top of the list. */
+  readonly position: number;
+  /** It is a search's hit, and is marked. */
+  readonly exact: boolean;
+  /** The words searched, where it is the hit: its step opens and marks them. */
+  readonly words?: string | undefined;
+}
+
 /** The threads that have their own window (#115), as the main process tells them, and the ask for a thread's window. */
 export function startThreadWindows(host: Pick<HostApi, "onDetached" | "openWindow">) {
   const keyOf = (channel: string, thread: string) => `${channel}/${thread}`;
@@ -70,8 +79,8 @@ export function startThreadWindows(host: Pick<HostApi, "onDetached" | "openWindo
         key.startsWith(`${channel}/`) ? [key.slice(channel.length + 1)] : [],
       ),
     subscribe: state.subscribe,
-    /** Opens the thread's window, or raises the one it has, at the row `place` names. */
-    open({ channel, root }: ThreadChoice, place?: ThreadPlace): void {
+    /** Opens the thread's window, or raises the one it has, at `place`. */
+    open({ channel, root }: ThreadChoice, place?: WindowPlace): void {
       const content = { kind: "thread" as const, channel, thread: root, ...place };
       void host.openWindow({ content }).catch(() => {});
     },
@@ -130,8 +139,8 @@ export function threadChoice(windows?: ThreadWindows) {
     if (thread && windows.has(thread))
       state.put({ thread: undefined, panel: undefined, target: undefined });
   });
-  /** Whether the thread's own window was raised instead, at `place`'s row: the column is then left as it was. */
-  const choose = (thread: ThreadChoice, request?: RevealRequest, place?: ThreadPlace): boolean => {
+  /** Whether the thread's own window was raised instead, at `place`: the column is then left as it was. */
+  const choose = (thread: ThreadChoice, request?: RevealRequest, place?: WindowPlace): boolean => {
     if (windows?.has(thread)) {
       windows.open(thread, place);
       return true;

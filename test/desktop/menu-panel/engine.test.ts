@@ -37,6 +37,7 @@ function host(own: Partial<Prefs> | null = {}) {
           : (argument: unknown) => {
               if (name === "prefs")
                 return own ? Promise.resolve({ ...PREFS, ...own }) : new Promise(() => {});
+              if (name === "deliveredNotifications") return Promise.resolve([]);
               if (name === "panelState") states.push(argument as (typeof states)[number]);
               if (name === "arrange") acts.push(argument);
               if (name === "showNotification") notes.push(argument as (typeof notes)[number]);
@@ -53,6 +54,12 @@ function host(own: Partial<Prefs> | null = {}) {
     persons,
     tell: (name: string, value: unknown) => heard.get(name)?.(value),
   };
+}
+
+/** The relay's start set, empty: what comes next is live. */
+function startSet(tell: ReturnType<typeof host>["tell"]): void {
+  tell("onReading", { is: "loaded", value: { heads: new Map(), passed: new Map() } });
+  tell("onReading", { is: "settled" });
 }
 
 // Advisory vvg6, F35: the panel's link store tells its listeners as the reading store does.
@@ -151,7 +158,7 @@ test("the panel raises by the shared field over this Mac's own settings, by its 
   const panel = startPanel(stand);
   await tick();
   tell("onGate", "paired");
-  tell("onReading", { is: "loaded", value: { heads: new Map(), passed: new Map() } });
+  startSet(tell);
   const deck = new Deck();
   let told = 0;
   let asked = 0;
@@ -193,7 +200,7 @@ test("the panel tells the end of checks by the shared Checks done, under the sha
   const panel = startPanel(stand);
   await tick();
   tell("onGate", "paired");
-  tell("onReading", { is: "loaded", value: { heads: new Map(), passed: new Map() } });
+  startSet(tell);
   const deck = new ChecksDeck();
   let told = 0;
   const deliver = async () => {

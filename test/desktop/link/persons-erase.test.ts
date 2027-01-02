@@ -18,6 +18,8 @@ const THEIRS = [
   "persons/2/pairing/avatars/ab",
   "persons/2/link/link.json",
   "persons/2/link/outbox.json",
+  "persons/2/copy/key",
+  "persons/2/copy/state",
   "persons/2/prefs.json",
   "persons/2/windows.json",
   "persons/2/drafts.json",
@@ -26,7 +28,14 @@ const THEIRS = [
 /** A data folder where another person is, and the first person's own files the erase takes. */
 function twoPersons(): string {
   const data = join(tempDirSync("pardner-test-persons-"), "data");
-  for (const path of [...THEIRS, "pairing/cards.json", "pairing/avatars/ab", "link/link.json"]) {
+  const own = [
+    "pairing/cards.json",
+    "pairing/avatars/ab",
+    "link/link.json",
+    "copy/key",
+    "copy/state",
+  ];
+  for (const path of [...THEIRS, ...own]) {
     mkdirSync(dirname(join(data, path)), { recursive: true, mode: 0o700 });
     writeFileSync(join(data, path), path);
   }
@@ -40,6 +49,7 @@ const untouched = (data: string) => {
 const gone = (data: string) => {
   assert.deepEqual(readdirSync(join(data, "keys")), []);
   assert.deepEqual(readdirSync(join(data, "link")), []);
+  assert.deepEqual(readdirSync(join(data, "copy")), []);
   assert.deepEqual(readdirSync(join(data, "pairing")), []);
 };
 

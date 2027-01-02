@@ -11,6 +11,7 @@ import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
 import { stillHeld } from "../../support/heap.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
+import { batch } from "../search/rig.ts";
 
 const ALICE = 3;
 const BOT = 8;
@@ -149,9 +150,10 @@ const SESSION: Reading[] = [
     text(20, "elsewhere", OTHER),
   ),
   { is: "loaded" },
+  { is: "settled" },
   { is: "states" },
   { is: "page", value: { do: "page", page: 1, channel: filled(GENERAL, 32), done: false } },
-  { is: "found", value: { do: "found", run: 1, done: true } },
+  { is: "found", value: batch(1) },
   // An older page, then a message delivered again at its own place, opened this time.
   delivered(text(5, "five"), text(6, "six")),
   delivered(view(21, undefined, { channel: OTHER })),
@@ -191,10 +193,11 @@ async function windowOf(events: readonly Reading[]) {
   const store = startReading(link.host, { messages: true, pages: link.host });
   link.devices(DEVICES);
   for (const event of events) link.reading(event);
-  await taken(link, store, { is: "found", value: { do: "found", run: 1, done: true } });
+  await taken(link, store, { is: "found", value: batch(1) });
   const { reading, history } = store.snapshot();
-  const { loaded, stated, stopped, startEnded } = history;
-  return { reading: { ...reading, generation: 0 }, loaded, stated, stopped, startEnded };
+  const { loaded, settled, stated, current, stopped, startEnded } = history;
+  const said = { loaded, settled, stated, current, stopped, startEnded };
+  return { reading: { ...reading, generation: 0 }, ...said };
 }
 
 const logOf = (events: readonly Reading[]): ReplayLog => {
@@ -288,6 +291,22 @@ test("a `states` is replayed with its `loaded`, and not past a changed incarnati
   assert.equal((await windowOf([{ is: "reset" }, ...before])).stated, false);
   assert.equal((await windowOf(logOf(before).replay())).stated, false);
   assert.equal((await windowOf(logOf([...before, { is: "states" }]).replay())).stated, true);
+});
+
+test("a window opened while the relay's answers are on their way takes the copy's `states` as such, and the relay's after `settled`", async () => {
+  const marks = (heard: readonly Reading[]) =>
+    windowOf(logOf(heard).replay()).then(({ settled, stated, current }) => [
+      settled,
+      stated,
+      current,
+    ]);
+  const copied = [{ is: "loaded" }, { is: "states" }, { is: "loaded" }] as const;
+  assert.deepEqual(await marks(copied), [false, true, false]);
+  const settled = [...copied, { is: "settled" }] as const;
+  assert.deepEqual(await marks(settled), [true, true, false]);
+  const stated = [...settled, { is: "states" }] as const;
+  assert.deepEqual(await marks(stated), [true, true, true]);
+  assert.deepEqual(await marks([...stated, delivered(changed)]), [false, false, false]);
 });
 
 test("the replay starts with a reset and holds no `page` and no `found`", () => {

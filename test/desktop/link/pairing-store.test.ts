@@ -348,6 +348,19 @@ test("a device id belongs to a paired Mac, an earlier one to a recovery or to a 
   faultFrom({ ...s.join, earlier: device }, "an earlier device while joining");
 });
 
+test("the mark of a copy still to be erased is true or absent, where the relay's log may hold the device", () => {
+  const s = states();
+  for (const kept of [s.plain, s.recovering, s.recovered, s.joining]) {
+    const owed = { ...kept, copyOwed: true as const };
+    const read = decodePairing(nodePrimitives, Buffer.from(encodePairing(owed)));
+    assert.deepEqual(read, owed, kept.stage);
+  }
+  faultFrom({ ...s.enrolling, copyOwed: true }, "a mark while enrolling");
+  faultFrom({ ...s.enrol, copyOwed: true }, "a mark with the keys alone");
+  for (const copyOwed of [false, 1, "true", null])
+    faultFrom({ ...s.plain, copyOwed } as never, JSON.stringify(copyOwed));
+});
+
 test("the device log this Mac last read belongs to a paired Mac and to a recovery, and reads back", () => {
   const s = states();
   const log = { length: 9, last: bytes(0x4c, 32) };

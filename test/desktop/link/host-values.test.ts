@@ -1,6 +1,6 @@
 /**
  * The values of the requests on the sections, the search and the profile as the package takes them,
- * and a search's candidates as a page does (P1 design 2.7), and the shapes
+ * (P1 design 2.7), and the shapes
  * of a section's act and a profile's patch.
  */
 import assert from "node:assert/strict";
@@ -8,7 +8,6 @@ import { test } from "node:test";
 import { type ArgOf, REQUESTS } from "../../../app/host-interface.ts";
 import {
   arrangeAct,
-  hostCandidate,
   profilePatch,
   searchFilters,
   searchScope,
@@ -117,47 +116,6 @@ test("filters name only what they keep: no sender and no time is anyone, any dat
     since: 1_700_000_000_500,
   });
   assert.deepEqual(searchFilters([], 0), { since: 0 }, "zero is a time");
-});
-
-test("a candidate crosses with its ids in hex, with its thread only when it has one", () => {
-  const candidate = {
-    position: 7,
-    channel: bytes(1),
-    sender: bytes(4),
-    time: 1_700_000_000_000,
-    row: "prompt" as const,
-    name: bytes(5, 16),
-  };
-  const expected = {
-    position: 7,
-    channel,
-    sender: hex(4),
-    time: 1_700_000_000_000,
-    row: "prompt",
-    name: hex(5, 16),
-  };
-  assert.deepEqual(hostCandidate(candidate), expected);
-  assert.deepEqual(
-    hostCandidate({ ...candidate, thread: { device: bytes(4), name: bytes(5, 16) } }),
-    { ...expected, thread: root },
-  );
-  assert.deepEqual(
-    hostCandidate({
-      ...candidate,
-      thread: { device: bytes(4), name: bytes(5, 16) },
-      root: 4,
-    }),
-    { ...expected, thread: root, root: 4 },
-  );
-  assert.equal(
-    hostCandidate({ ...candidate, thread: { device: bytes(4), name: bytes(5, 16) }, root: 0 }).root,
-    0,
-    "a root at position 0 still crosses",
-  );
-  const many = Array.from({ length: 25_000 }, (_, i) =>
-    hostCandidate({ ...candidate, position: i }),
-  );
-  assert.equal(structuredClone(many).at(-1)?.position, 24_999);
 });
 
 test("a profile's patch holds the edited fields alone", () => {

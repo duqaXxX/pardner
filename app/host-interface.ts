@@ -459,13 +459,13 @@ const plainContent = union(
   }),
   // `inChannel`: leave the board and scroll the channel to the thread's message; absent, the thread opens beside
   object({ kind: word("main"), channel: id, thread: maybe(text(200)), inChannel: maybe(flag) }),
-  // A thread's own window (#115). `row`: the row of its list a search result names, `unfold`, the call whose fold hides it, `exact`,
-  // that the row holds the hit itself and is marked, and `words`, what was searched, which the step that holds the hit marks.
+  // A thread's own window (#115). `position`: the message of it that a search result or a task names, whose row the window's list
+  // finds, 0 for the top, `exact`, that it is the hit itself and is marked, and `words`, what was searched, which the step that holds
+  // the hit marks.
   object({
     kind: word("thread"),
     ...detachedThread,
-    row: maybe(text(200, 1)),
-    unfold: maybe(text(200, 1)),
+    position: maybe(int(0, 2 ** 40)),
     exact: maybe(flag),
     words: maybe(text(MAX_WORDS, 1)),
   }),
@@ -702,6 +702,8 @@ export const REQUESTS = {
   ),
   "push:leave": toLink("pushLeave", object({ leaving: flag })),
   "push:read": toLink("pushRead", object({ envelopes: list(bytes(PUSH_ENVELOPE_MAX), 4096) })),
+  // The app leaves the screen of the phone, whose main process alone asks it: what the copy of the conversation lacks is written now.
+  "copy:save": toLink("saveCopy", null),
   // The QR code of an entry's text, as PNG bytes: the main process draws it (`desktop/native/`)
   "devices:qr": toMain("deviceQr", object({ text: text(MAX_QR_TEXT, 1) })),
   // An absent name or description clears it
@@ -789,9 +791,12 @@ export const REQUESTS = {
     "drop",
     object({ channel: id, upTo: maybe(int(0, 2 ** 40)), keep: list(ref, MAX_KEPT) }),
   ),
-  "search:candidates": toLink(
-    "searchCandidates",
+  // The next batch of a run, which a `found` tells: with `older` it may be of the threads the device's copy lacks
+  "search:open": toLink(
+    "searchOpen",
     object({
+      run: runNumber,
+      query: text(MAX_TEXT, 1),
       scope: union(
         object({ is: word("everywhere") }),
         object({ is: word("channel"), channel: id }),
@@ -799,11 +804,8 @@ export const REQUESTS = {
       ),
       from: list(id, 64),
       since: maybe(int(0, 2 ** 52)),
+      older: flag,
     }),
-  ),
-  "search:open": toLink(
-    "searchOpen",
-    object({ run: runNumber, positions: list(int(0, 2 ** 31), 256) }),
   ),
   "search:stop": toLink("searchStop", object({ run: runNumber })),
 
@@ -1114,6 +1116,7 @@ export interface Results {
   "push:leave": "taken" | "left";
   /** For each envelope its notification's thread and name, in order; nothing for one that does not open. */
   "push:read": ({ channel: string; thread: string; id: string } | null)[];
+  "copy:save": undefined;
   "devices:qr": Uint8Array;
   "bots:set-note": "saved" | "not-ready" | "not-a-bot" | "not-saved";
   "bots:set-card": "saved" | "not-ready" | "not-a-bot" | "not-saved";
@@ -1134,7 +1137,6 @@ export interface Results {
   "history:page": { is: "asked"; page: number } | Why | Ended;
   "history:floor": number | null;
   "history:drop": undefined;
-  "search:candidates": { is: "candidates"; list: Candidate[]; unreadable?: number } | Why | Ended;
   "search:open": { is: "asked" } | Why | Ended;
   "search:stop": undefined;
   "setup:step": undefined;
@@ -1261,17 +1263,23 @@ export interface DraftState {
    */
   unsent?: true;
 }
-export interface Candidate {
-  channel: string;
+/** A message that says what a search looks for: what its card draws, and what opens it. */
+export interface SearchHit {
   position: number;
-  thread?: Ref;
-  /** The position of the thread's root, which the link holds as a stub: absent when it holds none. A position, never the stub's `to`. */
-  root?: number;
+  /** The sender then the name: the key a deletion names it by. */
+  key: string;
   sender: string;
-  time: number;
+  name: string;
+  channel: string;
+  /** The key of the thread's opening prompt; none for a message of the timeline. */
+  thread?: string;
   /** The row of the message (`items.ts`, `rowOf`). */
   row: RowName;
-  name: string;
+  time: number;
+  /** The words around the first match, cut to a line. */
+  snippet: string;
+  /** The message is the session's title of its thread, which no row draws: the result opens the thread from its start. */
+  title?: true;
 }
 
 // Events
@@ -1429,15 +1437,19 @@ export interface ChannelsState {
   undelivered: Record<string, OutboxItem[]>;
 }
 /**
- * What a search tells of its run, the protocol's `FoundEffect` whole: a message opened (`text`), one that could not be (`unread`), the
- * end of a batch (`done`, with the positions a refusal left in `unsearched`), or the run stopped (`stopped`). `src/` is not imported here:
- * a page may not, and a test of `host-interface.test.ts` ("a page's `Found` is the protocol's `FoundEffect`") keeps this in step with it.
+ * What a search tells of its run as a batch ends: the messages of the batch that say its words, and of the whole run so far how many items were
+ * `searched` of how many, how many messages and channels could not be, and where the next batch is, none at the run's end.
  */
-export type Found =
-  | { do: "found"; run: number; position: number; text: string; bot?: Uint8Array }
-  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened"; bot?: Uint8Array }
-  | { do: "found"; run: number; done: true; unsearched?: number }
-  | { do: "found"; run: number; stopped: true };
+export interface Found {
+  do: "found";
+  run: number;
+  hits: SearchHit[];
+  searched: number;
+  total: number;
+  unsearched: number;
+  unreadable: number;
+  left?: "copy" | "older";
+}
 
 /** What the link read, in order. The values are the protocol's own (`AppEffect` of `src/protocol`), carried whole. */
 export type Reading =
@@ -1451,8 +1463,8 @@ export type Reading =
   | { is: "coming"; value: Json }
   /** The link's `loaded` effect, carried whole where the page needs its positions. */
   | { is: "loaded"; value?: Json }
-  /** `reached` ends what an `unreached` said: a later dial got there, so reads end again. */
-  | { is: "states" | "unreached" | "reached" | "reset" };
+  /** `settled` and `states` are the link's effects. `reached` ends what an `unreached` said: a later dial got there, so reads end again. */
+  | { is: "settled" | "states" | "unreached" | "reached" | "reset" };
 
 /** Every event, by channel: the type of its payload. */
 export interface Events {
@@ -1640,7 +1652,7 @@ export const WINDOWS = {
       "channels:create channels:alone",
       "channels:own-alone-named channels:delete sections:arrange files:fetch history:page history:floor history:drop",
       "bots:card-settled",
-      "search:candidates search:open search:stop window:open dialog:open dialog:save",
+      "search:open search:stop window:open dialog:open dialog:save",
       "emoji:show prefs:set file:preview file:preview-close window:print versions:tell agent:sweep agent:swept",
       "window:content prefs:get menu:pop clipboard:write link:open window:showing-thread",
       "persons:switch persons:add persons:remove",

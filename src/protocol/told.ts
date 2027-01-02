@@ -3,7 +3,6 @@
 export class Told<T, Id> {
   #shown = new Map<string, { id: Id; value: T }>(); // as last told
   #touched = new Map<string, Id>(); // those whose value a message of this call may have changed
-  #recheck = new Map<string, Id>(); // those shown before a rewind: looked at again at the next rest
   #keyOf: (id: Id) => string;
 
   /** `keyOf` tells two ids apart. */
@@ -16,20 +15,9 @@ export class Told<T, Id> {
     this.#touched.set(this.#keyOf(id), id);
   }
 
-  /** The reading rewinds: everything shown is looked at again once the pass reaches rest. */
-  rewound(): void {
-    for (const [k, { id }] of this.#shown) this.#recheck.set(k, id);
-  }
-
-  /** The pass reached rest: the next `changes` looks at what a rewind left. */
-  rested(): void {
-    for (const [k, id] of this.#recheck) this.#touched.set(k, id);
-    this.#recheck.clear();
-  }
-
   /**
    * Once per call, each one touched whose value differs from the one told, `null` when `of` has none left. By the content `encode`
-   * gives: after a rewind the same value is read again into a new object.
+   * gives: the same value may be read again into a new object.
    */
   changes(
     of: (id: Id) => T | undefined,

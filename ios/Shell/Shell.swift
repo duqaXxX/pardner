@@ -136,6 +136,18 @@ final class Shell: @unchecked Sendable { // sound: the state below the locks is 
         submit { [self] in for host in hosts where host.kind == .main { host.call(\.returnListeners) } }
     }
 
+    /// The app went to the background: the main context has what is not yet written saved (local copy design 6), and `done` is
+    /// called once it is, at once where no main context listens. A context that ends meanwhile never calls it.
+    func left(done: @escaping @Sendable () -> Void) {
+        submit { [self] in
+            let listening = hosts.filter { $0.kind == .main && !$0.leaveListeners.isEmpty }
+            guard !listening.isEmpty else { return done() }
+            for host in listening {
+                host.call(\.leaveListeners) { values in [values.function { v, _ in done(); return v.undefined }] }
+            }
+        }
+    }
+
     /// Tells the main context what iOS says of the app's notifications (push design 4), and asks for the token once they
     /// are allowed: at each `.active`, since a person changes them in Settings and iOS says nothing of it.
     @MainActor func readNotifications() async {

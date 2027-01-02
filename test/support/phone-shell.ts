@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { decode, encode } from "../../app/codec.ts";
 import type { Read, WriteOptions } from "../../app/link/host.ts";
-import type { ToLink, ToMain } from "../../app/link-wire.ts";
+import { isToLink, type ToLink, type ToMain } from "../../app/link-wire.ts";
 import type { AppNotifications, MainHost, PageHost } from "../../app/main/host.ts";
 import { startPhoneMain } from "../../app/main/phone.ts";
 import type { Piece, Posted } from "../../app/pages/phone/host.ts";
@@ -23,11 +23,15 @@ type Call = Extract<ToLink, { is: "call" }>;
 type MainDisk = MainHost["disk"];
 export class MemoryDisk implements MainDisk {
   readonly files = new Map<string, Uint8Array>();
-  /** Every write and removal, in order. */
-  readonly did: { is: "write" | "remove"; path: string; options?: WriteOptions | undefined }[] = [];
+  /** Every write, removal and flush of a folder, in order. */
+  readonly did: {
+    is: "write" | "remove" | "flush";
+    path: string;
+    options?: WriteOptions | undefined;
+  }[] = [];
   /** A locked phone: every file that is there reads as protected. */
   locked = false;
-  /** Writes of these paths fail. */
+  /** Writes of these paths fail, and flushes of these folders. */
   readonly broken = new Set<string>();
   /** Reads and listings of these paths fail. */
   readonly unreadable = new Set<string>();
@@ -38,6 +42,15 @@ export class MemoryDisk implements MainDisk {
   json = (path: string): unknown => {
     const bytes = this.files.get(path);
     return bytes === undefined ? undefined : JSON.parse(new TextDecoder().decode(bytes));
+  };
+  takeFolder = (path: string) => {
+    const sync = () => {
+      this.did.push({ is: "flush", path });
+      return this.broken.has(path)
+        ? ({ is: "failed", code: "EIO" } as const)
+        : ({ is: "ok" } as const);
+    };
+    return { is: "ok" as const, folder: { sync, release: () => {} } };
   };
   /** A folder is one that holds a file: an empty one is not kept. */
   list = (folder: string) => {
@@ -120,6 +133,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
   const notified: ((told: AppNotifications) => void)[] = [];
   let asked = 0;
   const returned: (() => void)[] = [];
+  const left: ((done: () => void) => void)[] = [];
   /**
    * What the link answers a call with: a send and a deletion are queued, and anything else is answered `undefined`. A
    * function answers by the call's argument.
@@ -169,7 +183,8 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
       links.push(own);
       return {
         post(text, beside) {
-          const message = decode(text, beside) as ToLink;
+          const message = decode(text, beside);
+          assert.ok(isToLink(message), `the link would not take ${text}`);
           posted.push(message);
           own.posted.push(message);
           if (message.is === "init") own.data = message.data;
@@ -219,6 +234,7 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     onPresent: (listener) => void presented.push(listener),
     onNotifications: (listener) => void notified.push(listener),
     onReturn: (listener) => void returned.push(listener),
+    onLeave: (listener) => void left.push(listener),
     onReadable: (listener) => void readable.push(listener),
   };
   const say = (message: ToMain) => fromLink(encode(message), []);
@@ -308,6 +324,11 @@ export function phoneShell(disk = new MemoryDisk(), info: Partial<MainHost["info
     returned: () => {
       for (const listener of returned) listener();
     },
+    /** The app went to the background: resolves once the main context is done. */
+    leave: () =>
+      Promise.all(left.map((listener) => new Promise<void>((done) => listener(done)))).then(
+        () => {},
+      ),
   };
 }
 

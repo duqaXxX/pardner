@@ -35,6 +35,7 @@ import {
   FORM,
   GOOD,
   ID,
+  MAIN_ONLY,
   OTHER,
   OWN,
   PANEL,
@@ -140,8 +141,7 @@ const refused = (promise: Promise<unknown>, pattern: RegExp) => assert.rejects(p
 test("every request of the contract reaches its handler with a good argument, once, and the answer comes back", async () => {
   let tried = 0;
   // `setup:step` is sent by a set-up's window alone, and `start:send` by the message window: both are bound ones (below).
-  // The push requests are the main process's own: no window sends them (iPhone push design 6 and 11.1).
-  const paged = CHANNELS.filter((name) => !name.startsWith("push:"));
+  const paged = CHANNELS.filter((name) => !MAIN_ONLY.includes(name));
   for (const channel of paged.filter((name) => name !== "setup:step" && name !== "start:send")) {
     const kinds = free(channel);
     assert.ok(kinds.length > 0, `${channel} is sent by some kind with no binding`);

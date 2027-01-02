@@ -10,7 +10,7 @@ import { literal, openPage, type Page } from "../window/page-driver.ts";
 import { testPages } from "../window/pages.ts";
 import { frames } from "../window/shell.ts";
 import { waitFor } from "../window/wait.ts";
-import { arrives, foldRow, given, lineRow, list, show } from "./list-page.ts";
+import { arrives, foldRow, given, lineRow, list, messageRow, show } from "./list-page.ts";
 
 let page: Page;
 before(async () => {
@@ -68,8 +68,7 @@ function hit(fields: Record<string, unknown>, words: string) {
     fold: RECEIVED,
     ...fields,
   });
-  const at = `l${step[1]}`;
-  const target = { n: 1, request: { channel: CHANNEL_ID, root: at, unfold: at, words } };
+  const target = { n: 1, request: { channel: CHANNEL_ID, message: step[1], words } };
   return { talk, step, target };
 }
 
@@ -93,8 +92,7 @@ test("a search for words of an output opens its whole output, and the same openi
     kind: "shell",
     detail: { input: "ls", output: lines(12) },
   });
-  const at = `l${step[1]}`;
-  const request = { channel: CHANNEL_ID, root: at, unfold: at, words: "line 11" };
+  const request = { channel: CHANNEL_ID, message: step[1], words: "line 11" };
   await list(page, talk, { target: { n: 1, request } });
   await page.until("CSS.highlights.get('pd-found')?.size > 0");
   assert.deepEqual(await marked(), ["line 11"]);
@@ -116,8 +114,7 @@ test("a search for words of a preview opens its step and all of its lines", asyn
     kind: "write",
     preview: { title: "Write(a.txt)", summary: "", body, language: "" },
   });
-  const at = `l${step[1]}`;
-  const request = { channel: CHANNEL_ID, root: at, unfold: at, words: "line 8" };
+  const request = { channel: CHANNEL_ID, message: step[1], words: "line 8" };
   await list(page, talk, { target: { n: 1, request } });
   await page.until("CSS.highlights.get('pd-found')?.size > 0");
   assert.deepEqual(await marked(), ["line 8"]);
@@ -188,8 +185,7 @@ const markInView = () =>
 async function searched(title: string, fields: Record<string, unknown>, words: string) {
   const talk = new Talk();
   const step = talk.line(title, fields);
-  const at = `l${step[1]}`;
-  const request = { channel: CHANNEL_ID, root: at, unfold: at, words };
+  const request = { channel: CHANNEL_ID, message: step[1], words };
   await list(page, talk, { target: { n: 1, request } });
   await page.until("CSS.highlights.get('pd-found')?.size > 0");
   await frames(page);
@@ -307,6 +303,28 @@ test("a fold closed after a search is opened again as any other: no mark, and no
   const head = await searched("Write: /work/report.md", written(9, 8), "report.md");
   await reopenFold(head.step);
   assert.deepEqual(await marked(), [], "the head's mark is gone too");
+});
+
+test("a step closed by a click with no press before it, as VoiceOver's, is held at the top no more", async () => {
+  const talk = new Talk();
+  for (let at = 0; at < 30; at++) talk.typed(`before ${at}`);
+  const step = talk.line("Write: /work/report.md", written(9, 8));
+  for (let at = 0; at < 60; at++) talk.typed(`after ${at}`);
+  const request = { channel: CHANNEL_ID, message: step[1], words: "needle" };
+  await list(page, talk, { target: { n: 1, request } });
+  const under = () =>
+    page.eval<number>(
+      `document.querySelector(${literal(lineRow(step))}).getBoundingClientRect().top -
+        document.querySelector(".pd-list").getBoundingClientRect().top`,
+    );
+  await waitFor("the step at the top", async () => Math.abs(await under()) < 1);
+  await click(`${lineRow(step)} .pd-call-toggle`);
+  await page.until("document.querySelector('.pd-body') === null");
+  await page.eval(`void (document.querySelector(".pd-list").scrollTop = 0)`);
+  const from = talk.views.length;
+  const last = talk.typed("one more");
+  await arrives(page, talk, from, messageRow(last));
+  assert.ok((await under()) > 20, "the list is where the reader left it");
 });
 
 test("asked to go to the same row with no words, the list puts its top in view, past an old search's mark", async () => {

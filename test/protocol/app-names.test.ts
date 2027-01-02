@@ -51,10 +51,8 @@ test("a person's name body that does not open adds no touch of its own", () => {
       names: [{ row: "person", target: fill(1), name: "Alice", icon: null }],
     },
   ]);
-  // Another incarnation empties the fold, so a touch added by the body below would show: it would tell no name.
-  names.rewind();
   names.take(1, header, { ok: false, error: "open-failed" });
-  assert.deepEqual(names.told(), [], "a touch here would tell no name from the empty fold");
+  assert.deepEqual(names.told(), [], "the name read before stands");
 });
 
 test("a rename of this device keeps its push registration: the pending one first, else the one read back (push design 5)", () => {

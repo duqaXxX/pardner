@@ -182,22 +182,22 @@ async function started(windowContent: Content | null = null) {
   return { fake, shell, opened };
 }
 
-test("a chosen thread with a window of its own raises it, at a search result's row, and leaves the column as it was", async () => {
+test("a chosen thread with a window of its own raises it, at a search result's message, and leaves the column as it was", async () => {
   const { fake, shell, opened } = await started();
   fake.emit("threads:detached", set(DETACHED));
   const other = { channel: CHANNEL_ID, root: ELSEWHERE };
   assert.equal(shell.thread.choose(other), false);
   assert.equal(shell.thread.choose(own), true);
   const request = { channel: CHANNEL_ID, root: "l12" };
-  shell.thread.choose(own, request, { row: "l9", unfold: "l12", exact: true });
-  shell.thread.choose(own, request, { row: "m5", exact: false });
+  shell.thread.choose(own, request, { position: 12, exact: true, words: "ls" });
+  shell.thread.choose(own, request, { position: 5, exact: false });
   await turn();
   assert.deepEqual(shell.thread.get(), other);
   assert.equal(shell.thread.target(), undefined);
   assert.deepEqual(opened(), [
     raised,
-    { content: { ...raised.content, row: "l9", unfold: "l12", exact: true } },
-    { content: { ...raised.content, row: "m5", exact: false } },
+    { content: { ...raised.content, position: 12, exact: true, words: "ls" } },
+    { content: { ...raised.content, position: 5, exact: false } },
   ]);
   // Attached again: the column takes it.
   fake.emit("threads:detached", []);

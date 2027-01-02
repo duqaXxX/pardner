@@ -503,7 +503,7 @@ function run(steps: readonly Step[]): void {
       raised: new Set(),
       again: new Set(),
       checks: seen,
-      stated: true,
+      current: true,
     });
     old = now;
     seen = found.checks;
@@ -652,7 +652,7 @@ function toldAfter(writes: Writes): boolean {
     heads: new Map<string, number>(),
     raised: new Set<string>(),
     again: new Set<string>(),
-    stated: true,
+    current: true,
   };
   const before = deck.reading;
   const { checks } = changes(before, before, {
@@ -691,7 +691,7 @@ test("the pass leaves what it was given as it was", () => {
     raised: new Set<string>(),
     again: new Set<string>(),
     checks: NOTHING_SEEN,
-    stated: true,
+    current: true,
   };
   const found = changes(deck.reading, deck.reading, known);
   assert.equal(found.checks.heads.size, 1);
@@ -709,11 +709,11 @@ test("what was seen of a thread is forgotten once every open thread is on screen
     raised: new Set<string>(),
     again: new Set<string>(),
     checks: NOTHING_SEEN,
-    stated: true,
+    current: true,
   };
   const { checks } = changes(held, held, known);
-  const gone = (stated: boolean) =>
-    changes(held, emptyReading(), { ...known, checks, stated }).checks.heads.size;
+  const gone = (current: boolean) =>
+    changes(held, emptyReading(), { ...known, checks, current }).checks.heads.size;
   assert.equal(gone(false), 1, "the open threads are still to come");
   assert.equal(gone(true), 0);
   assert.equal(checks.heads.size, 1, "what the pass was given stays as it was");
@@ -730,7 +730,7 @@ test("a thread on screen that cannot be judged keeps what was seen of it", () =>
     raised: new Set<string>(),
     again: new Set<string>(),
     checks: NOTHING_SEEN,
-    stated: true,
+    current: true,
   };
   const { checks } = changes(held, held, known);
   const channel = held.channels.get(ONE_ID);

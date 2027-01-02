@@ -314,6 +314,8 @@ test("a log that does not hold this Mac, is refused, put back or at fault sends 
     assert.equal(shown(r).asking, true, what);
     assert.equal(shown(r).unlisted, true, what);
     assert.equal(r.load()?.stage, "joining", what);
+    assert.equal(r.load()?.copyOwed, undefined, what);
+    assert.equal(link.copyLeft, true, what); // the next try erases what this one read
     const dials = r.wire.dials.length;
     r.wire.wake(); // the knock dials again, after its delay
     assert.equal(r.wire.dials.length, dials + 1, what);

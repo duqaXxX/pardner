@@ -90,7 +90,7 @@ test("two scopes are the same when they look in the same place", () => {
 
 test("the status line says Searching… while a run is on its way, and nothing for a search that is not open", () => {
   const status = (state: SearchState) => statusWords({ state, query: "ne", scope: channel }, names);
-  for (const state of ["waiting", "listing", "running"] as const)
+  for (const state of ["waiting", "running"] as const)
     assert.equal(status(state), "Searching…", state);
   assert.equal(status("idle"), undefined);
   assert.equal(status("stopped"), STOPPED);

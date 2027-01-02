@@ -1,9 +1,9 @@
 /**
- * What the link's three stores (`keys/`, `pairing/`, `link/`) share on
+ * What the link's stores (`keys/`, `pairing/`, `link/`, `copy/`) share on
  * the disk: a folder only its owner can use, held by one process at a time, and excluded from backup
  * before anything is written in it (design 2.2 and 2.3). A backup
- * restored on another Mac would carry state bound to keys that are not there. The files of `link/`
- * and `pairing/` are read and written here too.
+ * restored on another Mac would carry state bound to keys that are not there. The files of `link/`,
+ * `pairing/` and `copy/` are read and written here too.
  *
  * The messages name no path: they reach a screen through the link's phase.
  */
@@ -11,7 +11,7 @@ import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { hexBytes } from "../../src/protocol/bytes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { isRecord } from "../../src/values.ts";
-import type { Code, Disk, Enclave, LinkHost, Read } from "./host.ts";
+import type { Code, Disk, Enclave, LinkHost, Read, WriteOptions } from "./host.ts";
 
 /** What the stores ask of the machine. */
 export type StoreHost = Pick<LinkHost, "crypto" | "disk">;
@@ -49,7 +49,7 @@ export const storeFailure = (what: string, code: Code) => new StoreError(`${what
  * files whatever is checked).
  */
 export function prepareStore(
-  disk: Disk,
+  disk: Pick<Disk, "takeFolder">,
   folder: string,
   exclude: (path: string) => void,
 ): StoreFolder {
@@ -101,7 +101,7 @@ export function bytesRead(
 ): Bytes | undefined {
   if (read.is === "ok") return read.bytes;
   if (read.is === "absent") return undefined;
-  // A phone's locked data: no file of the link's stores has the class that does this.
+  // A phone's locked data: of these stores' files, the copy's alone (`copy/`) have the class that does this.
   if (read.is === "protected") throw failure(unread, "protected");
   throw failure(read.step === "open" ? unopened : unread, read.code);
 }
@@ -122,16 +122,30 @@ export const readStoreFile = (disk: Disk, path: string, upTo?: number): Bytes | 
  * The file at `path` whole (`Disk.writeAtomic`): a failure leaves the last one written and is a
  * `StoreError`; `RenamedOnly` goes up as itself, since the new file is in place.
  */
-export function writeStoreFile(host: StoreHost, path: string, content: string | Uint8Array): void {
+export function writeStoreFile(
+  host: StoreHost,
+  path: string,
+  content: string | Uint8Array,
+  options?: WriteOptions,
+): void {
   const bytes = typeof content === "string" ? host.crypto.utf8Encode(content) : content;
-  const wrote = host.disk.writeAtomic(path, bytes as Bytes);
+  const wrote = host.disk.writeAtomic(path, bytes as Bytes, options);
   if (wrote.is === "not-flushed") throw new RenamedOnly();
   if (wrote.is === "failed")
     throw storeFailure("a file of the store cannot be written", wrote.code);
 }
 
+/** Runs `write` for a caller to which a file renamed into place is written: `RenamedOnly` says that its folder alone was not flushed. */
+export function renamedCounts(write: () => void): void {
+  try {
+    write();
+  } catch (error) {
+    if (!(error instanceof RenamedOnly)) throw error;
+  }
+}
+
 /** Removes the file at `path`; `false` when there is none. */
-export function removeStoreFile(disk: Disk, path: string): boolean {
+export function removeStoreFile(disk: Pick<Disk, "remove">, path: string): boolean {
   const removed = disk.remove(path);
   if (removed.is === "failed")
     throw storeFailure("a file of the store cannot be removed", removed.code);

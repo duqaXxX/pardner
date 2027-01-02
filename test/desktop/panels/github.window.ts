@@ -17,7 +17,7 @@ import type { Fixtures } from "../fake-host.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { count } from "../rows/page.ts";
 import { ALICE as ALICE_REF, BOT, keyOf } from "../rows/session.ts";
-import { cand, done, found, say } from "../search/rig.ts";
+import { type Ask, batch, hit } from "../search/rig.ts";
 import { contrast, LEAST_CONTRAST, readChip, THEMES } from "../window/chip-colours.ts";
 import { focusOn } from "../window/components.ts";
 import { literal, openPage, type Page } from "../window/page-driver.ts";
@@ -1272,14 +1272,10 @@ test("a search result of the channel on screen brings its conversation back, one
   page = app;
   const talk = talkWithBot();
   const [sender, name] = talk.prompt;
-  const root = { device: hexOf(sender, 32), name: hexOf(name, 16) };
+  const thread = hexOf(sender, 32) + hexOf(name, 16);
   await open(
     {
       ...blob(LIST),
-      searchCandidates: {
-        is: "candidates",
-        list: [cand(3, { channel: CHANNEL_ID, thread: root })],
-      },
       searchOpen: { is: "asked" },
       searchStop: undefined,
     },
@@ -1290,14 +1286,9 @@ test("a search result of the channel on screen brings its conversation back, one
   await focusOn(page, await barInput(page));
   await page.type("alpha");
   await waitFor("the run's batch", async () => (await calls(page, "searchOpen")).length === 1);
-  const [{ run, positions }] = (await calls(page, "searchOpen")) as [
-    { run: number; positions: number[] },
-  ];
-  await tell(
-    page,
-    ...positions.map((at) => ({ is: "found", value: found(run, at, say("alpha")) }) as const),
-    { is: "found", value: done(run) },
-  );
+  const [{ run }] = (await calls(page, "searchOpen")) as [Ask];
+  const found = hit(3, { channel: CHANNEL_ID, thread, snippet: "alpha" });
+  await tell(page, { is: "found", value: batch(run, [found]) });
   await page.until(has(".pd-search-row[data-result]"));
   await page.press("Enter");
   await page.until(has(".pd-result"));

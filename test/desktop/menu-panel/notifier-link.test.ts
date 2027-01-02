@@ -10,8 +10,11 @@ import { Hub } from "../../../app/link/hub.ts";
 import { startNotifier } from "../../../app/pages/menu-panel/model/notifier.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { readNoteId } from "../../../src/notification/note-id.ts";
+import { AppCopy } from "../../../src/protocol/app-copy.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import type { AppEffect } from "../../../src/protocol/index.ts";
+import type { AppEffect, AppLinkOptions } from "../../../src/protocol/index.ts";
+import { storedOf } from "../../protocol/app-link-world.ts";
+import { Disk } from "../../protocol/copy-rig.ts";
 import { fill } from "../../relay/world.ts";
 import { appScreens, bare, type Put, type World, world } from "../reading/whole-threads-world.ts";
 
@@ -30,7 +33,7 @@ const row = (id: string, kind: "app" | "bot"): DeviceRow => ({
 });
 
 /** An app whose link tells a hub, and the pages that hear it. */
-function chain(w: World) {
+function chain(w: World, options: Partial<AppLinkOptions> = {}) {
   const devices: DevicesState = {
     rows: [row(toHex(w.app.id), "app"), row(toHex(w.bot.id), "bot")],
     pendingEntry: false,
@@ -64,7 +67,7 @@ function chain(w: World) {
     }
     flush();
   };
-  const x = appScreens(w, { heard: (_, fx) => forward(fx) });
+  const x = appScreens(w, { options, heard: (_, fx) => forward(fx) });
   let connected = false;
 
   /** Every page takes what the hub posted to it. */
@@ -141,9 +144,10 @@ function chain(w: World) {
       x.connect(now, from);
     },
     /** Answers gets until the start set is answered, and no more. */
-    untilLoaded() {
-      while (x.owed.length && !x.link.loaded) x.answer();
-      assert.ok(x.link.loaded);
+    untilSettled() {
+      const settled = () => x.effects.some((e) => e.do === "settled");
+      while (x.owed.length && !settled()) x.answer();
+      assert.ok(settled());
     },
   };
 }
@@ -203,7 +207,7 @@ test("a request that arrives live in a thread not held yet is notified, once", a
       const c = chain(w);
       const page = await c.open();
       c.connect();
-      c.untilLoaded();
+      c.untilSettled();
       if (held) c.x.all();
       await c.settle();
       c.x.live(() => {
@@ -252,6 +256,138 @@ test("what was written before the app started is not notified, however late its 
   assert.deepEqual(page.told, []);
 });
 
+test("a launch from the copy notifies nothing of what was written while the app was closed, and then what comes", async () => {
+  const w = world();
+  const T = ended(w);
+  const U = ask(w, "at work");
+  start(w, U);
+  const disk = new Disk();
+  const copy: AppLinkOptions["copy"] = (of) => new AppCopy({ ...of, disk });
+  const before = chain(w, { copy });
+  before.connect();
+  before.x.all();
+  before.x.link.saveCopy(true);
+  const from = w.s.wire.items.length;
+
+  // With the app closed: one thread ends its work, and another asks for an approval.
+  answer(w, U);
+  say(w, U, "turn-end");
+  endWork(w, U);
+  const meanwhile = ask(w, "more", T);
+  start(w, meanwhile, T);
+  request(w, meanwhile, T);
+
+  const c = chain(w, { copy, stored: storedOf(before.x.rig.writes) });
+  const page = await c.open();
+  c.connect(0, from);
+  // A page opened again before the relay's threads are in, as after a crash of the window.
+  const late = await c.open();
+  const did = c.x.effects.map((e) => e.do);
+  assert.ok(did.indexOf("loaded") < did.indexOf("send"), "the copy's, before the relay is asked");
+  await c.settle();
+  c.x.all();
+  await c.settle();
+  assert.equal(c.x.effects.filter((e) => e.do === "loaded").length, 2);
+  assert.deepEqual([page.told, late.told], [[], []]);
+
+  c.x.live(() => {
+    const q = ask(w, "again", U);
+    start(w, q, U);
+    request(w, q, U);
+  });
+  c.x.all();
+  await c.settle();
+  assert.deepEqual([page.told, late.told], [["waiting"], ["waiting"]]);
+});
+
+for (const launched of [false, true])
+  for (const how of ["scrolling the channel back", "opening the thread"] as const)
+    for (const fresh of [false, true])
+      test(`${how} after a start ${launched ? "from the copy" : "with no copy"} tells no old end of work of a thread \`Done\`${fresh ? ", with something new in the channel" : ""}`, async () => {
+        const w = world();
+        const disk = new Disk();
+        const copy: AppLinkOptions["copy"] = (of) => new AppCopy({ ...of, disk });
+        const open = ask(w, "an open thread");
+        start(w, open);
+        const over = ask(w, "a thread that is over");
+        start(w, over);
+        answer(w, over);
+        say(w, over, "turn-end");
+        endWork(w, over);
+        w.state(0, over, "done");
+        const before = chain(w, { copy });
+        before.connect();
+        before.x.all();
+        before.x.page(0, 1_000_000);
+        before.x.all(1_000_001);
+        before.x.link.saveCopy(true);
+        const from = w.s.wire.items.length;
+        if (fresh) say(w, open, "tell");
+
+        const c = chain(w, launched ? { copy, stored: storedOf(before.x.rig.writes) } : {});
+        const page = await c.open();
+        c.connect(0, launched ? from : 0);
+        await c.settle();
+        c.x.all();
+        await c.settle();
+        assert.deepEqual(page.told, [], "the start itself");
+        c.x.page(0, 9_000_000, how === "opening the thread" ? over : undefined);
+        c.x.all(9_000_001);
+        await c.settle();
+        assert.ok(c.x.row(over), "the thread is drawn");
+        assert.deepEqual(page.told, []);
+      });
+
+for (const [what, launched, refused] of [
+  ["a start whose states the relay refuses", false, true],
+  ["a start whose open threads are still to come", false, false],
+  ["a launch from the copy of which the relay refuses all it asks", true, true],
+] as const)
+  test(`${what} notifies nothing old, and what comes live at once`, async () => {
+    const w = world();
+    const T = ended(w);
+    const U = ask(w, "at work");
+    start(w, U);
+    w.state(0, T, "active"); // the states' to ask, with no copy
+    const disk = new Disk();
+    const copy: AppLinkOptions["copy"] = (of) => new AppCopy({ ...of, disk });
+    const before = chain(w, { copy });
+    before.connect();
+    before.x.all();
+    before.x.link.saveCopy(true);
+    const from = w.s.wire.items.length;
+    // With the app closed: an approval, and a new thread that is over and not `Done`.
+    const meanwhile = ask(w, "more", U);
+    start(w, meanwhile, U);
+    request(w, meanwhile, U);
+    w.state(0, ended(w), "active");
+
+    const c = chain(w, launched ? { copy, stored: storedOf(before.x.rig.writes) } : {});
+    const page = await c.open();
+    c.connect(0, launched ? from : 0);
+    const connected = c.x.effects.length; // past the copy's own `states`
+    if (!launched) c.untilSettled();
+    for (let n = 0; refused && c.x.owed.length; n++) {
+      assert.ok(n < 100, "the refusals end");
+      c.x.answer(0, 1, 1);
+    }
+    await c.settle();
+    assert.deepEqual(page.told, []);
+
+    const q = c.x.live(() => {
+      const again = ask(w, "again", U);
+      start(w, again, U);
+      request(w, again, U);
+      return again;
+    });
+    // Of what is owed, the relay answers only what the live messages ask.
+    for (const get of [...c.x.owed])
+      if (get.positions.some((p) => p.position >= q.position)) c.x.answer(c.x.owed.indexOf(get));
+    await c.settle();
+    assert.ok(!c.x.effects.slice(connected).some((e) => e.do === "states"));
+    assert.deepEqual(page.told, ["waiting"]);
+  });
+
 test("a page opened during the start or after it notifies only what is written from then on", async () => {
   for (const when of ["during", "after"] as const) {
     const w = world();
@@ -261,7 +397,7 @@ test("a page opened during the start or after it notifies only what is written f
     request(w, waiting);
     const c = chain(w);
     c.connect();
-    c.untilLoaded();
+    c.untilSettled();
     if (when === "after") c.x.all();
     const page = await c.open();
     c.x.all();
@@ -326,7 +462,7 @@ test("after a relay restart, opening a thread closed on another Mac tells no old
     c.connect(600_000, 0);
     c.x.all(600_001);
     await c.settle();
-    assert.equal(c.x.row(U), undefined, "a Done thread is not downloaded");
+    assert.ok(c.x.row(U), "what was written meanwhile comes whole, as after any reconnect");
     c.x.page(0, 9_000_000, how === "thread" ? U : undefined);
     c.x.all(9_000_001);
     await c.settle();

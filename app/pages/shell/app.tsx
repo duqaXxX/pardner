@@ -40,6 +40,7 @@ import { keptChannels, pairingOver } from "../shared/kept-channels.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { NotDeleted, useNotDeleted } from "../shared/rows/not-deleted.ts";
+import { unreadChannelsLine } from "../shared/sentences.ts";
 import { stateView } from "../shared/state/state.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
@@ -90,6 +91,10 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   } = useSyncExternalStore(layout.subscribe, layout.get);
   // A picked repository and a fold of the sessions board go with their channel once that is deleted, and every one with the pairing.
   const erased = useReadingValue(reading, (state) => state.erased);
+  // The line alone, so that a reply that streams draws nothing here.
+  const notRead = useSyncExternalStore(reading.subscribe, () =>
+    unreadChannelsLine(reading.snapshot().history),
+  );
   const phase = link.phase.is;
   const unpaired = pairingOver(phase);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the settings may be read after the pairing is known to be over
@@ -390,6 +395,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               host={host}
               persons={persons}
               ready={ready}
+              light={link.light}
               {...(link.channels && { channels: link.channels })}
               open={openSections}
               onOpen={layout.openSections}
@@ -540,6 +546,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               ready={ready}
               hasBot={activeBots.size > 0}
               creating={creatingLine(link.channels?.creating, side.channels) !== undefined}
+              unread={notRead}
             />
           ) : (
             <Conversation

@@ -303,21 +303,26 @@ export function activeDevices(
 
 // A reader judges each message of a page against its sender's log at its place: folded once for each cut. A log only
 // grows, and a rewind brings a new array (the weak key).
-const actives = new WeakMap<readonly LoggedEntry[], Map<number, Map<string, DeviceKeys>>>();
+const foldedOnce = (fold: typeof activeDevices) => {
+  const folded = new WeakMap<readonly LoggedEntry[], Map<number, Map<string, DeviceKeys>>>();
+  return (
+    platform: Platform,
+    log: readonly LoggedEntry[],
+    length: number,
+  ): Map<string, DeviceKeys> => {
+    const cuts = folded.get(log) ?? new Map<number, Map<string, DeviceKeys>>();
+    folded.set(log, cuts);
+    const known = cuts.get(length);
+    if (known) return known;
+    const set = fold(platform, log.slice(0, length));
+    cuts.set(length, set);
+    return set;
+  };
+};
 /** `activeDevices` of the first `length` entries. */
-export function activeAt(
-  platform: Platform,
-  log: readonly LoggedEntry[],
-  length: number,
-): Map<string, DeviceKeys> {
-  const cuts = actives.get(log) ?? new Map<number, Map<string, DeviceKeys>>();
-  actives.set(log, cuts);
-  const known = cuts.get(length);
-  if (known) return known;
-  const set = activeDevices(platform, log.slice(0, length));
-  cuts.set(length, set);
-  return set;
-}
+export const activeAt = foldedOnce(activeDevices);
+/** `namedDevices` of the first `length` entries. */
+export const namedAt = foldedOnce(namedDevices);
 
 /** The log of `person` among `devices`, each a person's device log. */
 export const logOf = (devices: readonly (readonly LoggedEntry[])[], person: Bytes) =>

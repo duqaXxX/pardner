@@ -13,6 +13,7 @@ export const join = (folder: string, name: string): string =>
 export const KEYS_FOLDER = "keys";
 export const PAIRING_FOLDER = "pairing";
 export const LINK_FOLDER = "link";
+export const COPY_FOLDER = "copy";
 
 /** The files of a person's folder that the app writes itself, beside the stores': their writers and a removal name them alike. */
 export const PREFS_FILE = "prefs.json";

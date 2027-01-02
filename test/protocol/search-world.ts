@@ -11,6 +11,7 @@ import { spaceNonce } from "../../src/protocol/member-log.ts";
 import {
   decodeHeader,
   encodeHeader,
+  type MessageBody,
   type MessageHeader,
   type Reference,
   sealMessage,
@@ -60,6 +61,7 @@ export function world() {
     e: { id: Bytes; key: Bytes },
     over: Partial<MessageHeader> = {},
     content = "{}",
+    files: MessageBody["files"] = [],
   ) => {
     const n = ++counter;
     const position = s.wire.put(
@@ -81,7 +83,7 @@ export function world() {
             name: named(n),
             ...over,
           },
-          { files: [], content },
+          { files, content },
         ),
       ),
     );
@@ -120,11 +122,6 @@ export function app(w: World) {
     launch: (now = 0) => r.serve(r.connect(now, 0), now),
   };
 }
-export const EVERYWHERE = {};
-export const positionsOf = (list: unknown) => {
-  assert.ok(Array.isArray(list), `a list, not ${String(list)}`);
-  return list.map((c: { position: number }) => c.position);
-};
 
 export type App = ReturnType<typeof app>;
 export const text = (markdown: string) => JSON.stringify({ say: "say", markdown });
@@ -138,12 +135,6 @@ export const answer = (
   ...only.map((p) => w.s.wire.got(g.request, p)),
   { type: "result", request: g.request, code },
 ];
-/** Opens `positions` as `run` on `a` and returns the effects the call settled to. */
-export const open = (a: App, run: number, positions: number[], now: number): AppEffect[] => {
-  const r = a.link.searchOpen(run, positions, now);
-  assert.ok(typeof r === "object", `the batch is taken, not ${String(r)}`);
-  return a.settle(r.effects, now);
-};
 export const only = (fx: AppEffect[]): Sent<"get"> => {
   const [g, ...more] = gets(fx);
   assert.ok(g && !more.length, "one get");

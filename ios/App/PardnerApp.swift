@@ -175,6 +175,19 @@ final class AppModel {
             Task { await shell.readNotifications() }
         }
         let mine: AppLife.Phase = phase == .active ? .active : phase == .background ? .background : .inactive
+        if mine == .background { saveBeforeSuspension(shell) }
         if life.entered(mine) { shell.returned() }
+    }
+
+    /// Asks iOS for the time to write what the device's copy lacks, and gives it back once that is done or the time is over.
+    private func saveBeforeSuspension(_ shell: Shell) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end: @MainActor @Sendable () -> Void = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "save", expirationHandler: end)
+        shell.left { Task { @MainActor in end() } }
     }
 }

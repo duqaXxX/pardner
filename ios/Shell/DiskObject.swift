@@ -1,7 +1,7 @@
 import Foundation
 import JavaScriptCore
 
-/// `disk` of `LinkHost`, and the five operations of it `MainHost` has.
+/// `disk` of `LinkHost`, and the six operations of it `MainHost` has.
 enum DiskObject {
     static func make(_ values: Values, _ host: ContextHost) -> JSValue {
         let disk = Disk(flush: host.shell.seams.flush)
@@ -103,17 +103,6 @@ enum DiskObject {
                 return failed(v, failure.code, step: "write")
             } catch Disk.CreateFailure.place(let failure) {
                 return failed(v, failure.code, step: "place")
-            }
-        }
-        method("writeAt", step: "open") { v, a, host in
-            let (path, offset, bytes) = (try v.string(a[0]), try v.count(a[1]), try v.view(a[2]))
-            _ = try running(host)
-            do {
-                return v.outcome(try disk.writeAt(path, offset, bytes) ? "ok" : "past-end")
-            } catch Disk.WriteAtFailure.open(let failure) {
-                return failed(v, failure.code, step: "open")
-            } catch Disk.WriteAtFailure.write(let failure) {
-                return failed(v, failure.code, step: "write")
             }
         }
         method("remove") { v, a, host in

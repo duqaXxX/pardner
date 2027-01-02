@@ -35,10 +35,10 @@ import { isNameRow, readName } from "./profile.ts";
 import type { Reading } from "./reading.ts";
 
 /** What the sending asks of the link that holds it. */
-interface SenderLink extends Pick<PartHost, "heads" | "note" | "onAnswer" | "submit"> {
+interface SenderLink extends Pick<PartHost, "note" | "onAnswer" | "submit"> {
   platform: Platform;
   self: Bytes;
-  reading: Pick<Reading, "channel" | "isSpare"> & {
+  reading: Pick<Reading, "channel" | "isSpare" | "own"> & {
     deleted: Pick<Deleted, "covers" | "decided" | "refuses">;
   };
   outbox: Pick<Outbox, "boxes" | "covered" | "drop" | "failed" | "mark" | "put" | "touch">;
@@ -62,7 +62,6 @@ export class Sender {
   #names: SenderLink["names"];
   #keeper: SenderLink["keeper"];
   #restore: SenderLink["restore"];
-  #heads: SenderLink["heads"];
   #creations: SenderLink["creations"];
   #link: SenderLink["link"];
   #give: SenderLink["submit"];
@@ -86,7 +85,6 @@ export class Sender {
     this.#names = o.names;
     this.#keeper = o.keeper;
     this.#restore = o.restore;
-    this.#heads = o.heads;
     this.#creations = o.creations;
     this.#link = o.link;
     this.#give = o.submit;
@@ -387,15 +385,10 @@ export class Sender {
         );
     });
     // What the relay took, or what the reading holds the header of, is delivered and read back.
-    const done = this.#accepted.get(idKey(channel));
-    const lost = under.filter(
-      (i) =>
-        !this.#outbox.covered(channel, i) &&
-        !done?.has(idKey(i.name)) &&
-        !this.#heads(channel).some(
-          ({ h }) => bytesEqual(h.sender, this.#self) && bytesEqual(h.name, i.name),
-        ),
-    );
+    const done = new Set(this.#accepted.get(idKey(channel)));
+    for (const { h } of this.#reading.own((name) => under.some((i) => bytesEqual(i.name, name))))
+      if (bytesEqual(h.channel, channel)) done.add(idKey(h.name));
+    const lost = under.filter((i) => !this.#outbox.covered(channel, i) && !done.has(idKey(i.name)));
     if (lost.length) this.#outbox.drop(channel, lost);
     // The screens let a deleted channel go, so they are told it is back, once no other deletion of it holds.
     if (deletion?.scope === "channel" && !this.#reading.deleted.refuses(channel))

@@ -434,7 +434,7 @@ export function createThreadWindows(options: {
     const again = liveThread(placeKey(content));
     const have = again === undefined ? undefined : groups.hostOf(again);
     if (again !== undefined && have !== undefined) {
-      // Opened again with the row it is asked at: the page holds the old, so it is told to pull the new.
+      // Opened again with the message it is asked at: the page holds the old, so it is told to pull the new.
       pages.keep(again, content, held);
       router.deliverTo(again, "window:content-changed", undefined);
       raiseThread(have, again);

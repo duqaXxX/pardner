@@ -219,6 +219,11 @@ export class Names {
     }
   }
 
+  /** Where the messages seen count: each name at the place of its first copy. */
+  places(): Set<number> {
+    return new Set([...this.#copies.values()].map((c) => c.first));
+  }
+
   /** A message once opened. The same place is the same message, taken again: it replaces what was taken. `content` is undefined for a profile's or a sidebar's body that did not open under a key the device holds: it takes no part (design 3.1). */
   take(
     position: number,

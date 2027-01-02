@@ -979,7 +979,7 @@ const raised = async () => (await calls(page, "showNotification")) as { body: st
 /** The paired page with its start set read, so that what comes next is live. */
 const listening = async (fixtures: Fixtures) => {
   await paired(new Deck(), fixtures);
-  await tell(page, { is: "loaded" });
+  await tell(page, { is: "loaded" }, { is: "settled" });
   await frames(page);
 };
 

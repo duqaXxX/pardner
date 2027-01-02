@@ -104,6 +104,20 @@ test("every request of the link is posted as a call the wire accepts, and answer
   );
 });
 
+test("a request of the main process's own, whose type gives `null` for no argument, is one the wire accepts", (t) => {
+  const r = rig(t);
+  void r.client.link.saveCopy(FROM, null);
+  void r.client.link.leaveEntry(FROM, null);
+  const calls = r.link.calls();
+  assert.deepEqual(
+    calls.map((call) => [call.channel, isToLink(call)]),
+    [
+      ["copy:save", true],
+      ["devices:entry-leave", true],
+    ],
+  );
+});
+
 test("a fault refuses the call, with the channel and the link's word and nothing of the argument", async (t) => {
   const r = rig(t);
   const answer = r.call("pairing:enter", { text: "very-secret" }) as Promise<unknown>;
@@ -176,6 +190,7 @@ test("every request of the link has an answer for a link that is down, none of t
     "push:register": undefined,
     "push:leave": "left",
     "push:read": [],
+    "copy:save": undefined,
     "bots:set-note": "not-ready",
     "bots:set-card": "not-ready",
     "bots:card-settled": "not-ready",
@@ -195,7 +210,6 @@ test("every request of the link has an answer for a link that is down, none of t
     "history:page": ended,
     "history:floor": null,
     "history:drop": undefined,
-    "search:candidates": ended,
     "search:open": ended,
     "search:stop": undefined,
   };
@@ -368,6 +382,13 @@ test("a stop is posted once, and `stopped` ends the process with no restart", as
   assert.equal(r.link.kills, 1);
   assert.equal(r.processes.length, 1);
   assert.deepEqual(r.told, [], "no phase for a link the app stopped");
+});
+
+test("a stop before the person's folders are erased says so to the link", (t) => {
+  const r = rig(t);
+  void r.client.stop(true);
+  assert.deepEqual(r.link.posted.at(-1), { is: "stop", erasing: true });
+  assert.ok(isToLink(r.link.posted.at(-1)));
 });
 
 test("a link that does not answer its stop is killed after 5 s", async (t) => {

@@ -1,6 +1,7 @@
 /**
  * The opening of a result (design 4.4, first design 2.5): the channel's pages load down to the message, its row comes to the top of the
- * list and is marked for 1.4 s. A result of a thread loads the thread whole and opens it in the side column at the row of the hit, which the column's own list brings to its top and marks, or raises the thread's own window (#115) there;
+ * list and is marked for 1.4 s. A result of a thread opens it in the side column as soon as it is held, from the device's copy too, at the message of the hit: the column's own list finds its row, again when the whole thread comes, and
+ * brings it to its top, or the thread's own window (#115) is raised there;
  * one of a typed word's thread opens in the conversation, at the word's block. A hit the page does not draw opens at the nearest drawn row before it, with no mark. One opening runs at a time; it ends when a newer one starts,
  * when the channel on screen changes, when the search closes (U4 cr3), when the results list is shown again and when the reader scrolls, presses or types before the row lands, and what it asked of the list goes with it. No DOM here: the window gives the rows, the history and
  * the reveal.
@@ -8,14 +9,21 @@
 import type { WorkState } from "../../../../src/protocol/words.ts";
 import { MAX_WORDS, type OutboxItem } from "../../../host-interface.ts";
 import { hiddenByState } from "../../conversation/state-filter.ts";
-import type { Reveal, RevealedRow, RevealRequest } from "../../shared/column/reveal.ts";
+import {
+  type Asked,
+  type RevealedRow,
+  type RevealRequest,
+  type RowRequest,
+  TOP,
+} from "../../shared/column/reveal.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
 import { messageAt } from "../../shared/reading/derived.ts";
 import { drawnPositions, type Reach } from "../../shared/reading/drawn.ts";
 import { type Hex, type Ref, refOfKey } from "../../shared/reading/ids.ts";
+import type { WindowPlace } from "../state.ts";
 import type { Clock } from "./clock.ts";
 import type { Opening } from "./results.ts";
-import type { ThreadPlace, ThreadWay } from "./thread-place.ts";
+import type { ThreadWay } from "./thread-way.ts";
 
 /** How long the message stays marked. */
 export const MARK_MS = 1400;
@@ -66,22 +74,23 @@ export interface OpeningDeps {
   isListed(): boolean;
   /** Tells `give` of the reader's wheel, press or key until the returned function is called: the opening that waits for its row gives up on it, as `useChannelReveal` does. */
   onInput(give: () => void): () => void;
-  reveal: Pick<Reveal, "to" | "cancel">;
+  /** The conversation's list (`Reveal`). */
+  reveal: { to(request: RowRequest): void; cancel(request: RevealRequest): void };
   /** The thread of a result that lies in one. */
   thread: {
-    /** The history's `loadThread`: pages until the thread's first message is held. It cannot be cancelled. */
-    load(channel: Hex, root: Ref): Promise<boolean>;
-    /** How the thread the reading holds opens the result (`threadWay`); none when it holds no such thread. */
+    /** Waits until the reading holds the thread (`threadHeld`), or no page can bring it. It cannot be cancelled. */
+    load(channel: Hex, root: Ref): Promise<void>;
+    /** Where the thread the reading holds opens the result (`threadWay`); none when it holds no such thread. */
     way(opening: Opening): ThreadWay | undefined;
     /**
      * Opens the thread in the side column, which takes `request` for its own list. True when the thread's own window took it instead
-     * (#115), at `place`'s row.
+     * (#115), at `place`.
      */
     open(
       channel: Hex,
       key: string,
-      request: RevealRequest | undefined,
-      place: ThreadPlace | undefined,
+      request: RevealRequest,
+      place: WindowPlace,
     ): boolean | undefined;
     /** Lets `request` go if the column has not taken it. */
     cancel(request: RevealRequest): void;
@@ -123,21 +132,49 @@ function placeOf(
   return near && { key: near.key, exact: false };
 }
 
-/**
- * Marks `row` as the hit for `MARK_MS`, after which `over` is told. The call it returns takes the mark off at once: a column's opening that
- * ends, and a thread's window that goes to another row (#115).
- */
-export function markRow(row: RevealedRow, clock: Clock, over?: () => void): () => void {
+/** Marks `row` as the hit for `MARK_MS`, after which `over` is told. The call it returns takes the mark off at once. */
+function markRow(row: RevealedRow, clock: Clock, over: () => void): () => void {
   // The class taken off, put back after a layout, starts the animation again: the same result opened twice within the mark's time.
   void row.offsetWidth;
   row.classList.add(MARK_CLASS);
   const cancel = clock.after(MARK_MS, () => {
     row.classList.remove(MARK_CLASS);
-    over?.();
+    over();
   });
   return () => {
     cancel();
     row.classList.remove(MARK_CLASS);
+  };
+}
+
+/** The mark of one opening's hit, shown once: it goes to the row that takes the marked one's place meanwhile. */
+export interface Mark {
+  /** The list has `row` at its top: marked when it is `exact`, the hit's own. */
+  landed(row: RevealedRow, exact: boolean): void;
+  /** Takes the mark off for good: a column's opening that ends, and a thread's window that goes to another row (#115). */
+  off(): void;
+}
+
+/** A mark not shown yet, which `clock` takes off: `over` is then told. */
+export function createMark(clock: Clock, over?: () => void): Mark {
+  let shown = false;
+  let unmark: (() => void) | undefined;
+  return {
+    landed(row, exact) {
+      unmark?.();
+      unmark = undefined;
+      if (!exact || shown) return;
+      unmark = markRow(row, clock, () => {
+        shown = true;
+        unmark = undefined;
+        over?.();
+      });
+    },
+    off() {
+      shown = true;
+      unmark?.();
+      unmark = undefined;
+    },
   };
 }
 
@@ -150,7 +187,7 @@ interface Run {
   inColumn?: boolean;
   /** Stops listening to the reader's input. */
   unlisten?: () => void;
-  unmark?: () => void;
+  mark?: Mark;
 }
 
 export function createOpening(deps: OpeningDeps): OpeningController {
@@ -168,28 +205,25 @@ export function createOpening(deps: OpeningDeps): OpeningController {
     if (current === run) current = undefined;
     run.unlisten?.();
     if (run.request) (run.inColumn ? deps.thread.cancel : deps.reveal.cancel)(run.request);
-    run.unmark?.();
+    run.mark?.off();
   }
 
   /** The query as a request carries it: a thread's window takes no more than `MAX_WORDS` of it. */
   const searched = (run: Run): string => run.opening.query.slice(0, MAX_WORDS);
 
-  /** The request for `place`'s row of a list: told when the row lands, which marks it when it holds the hit itself. */
-  function requestFor(
-    run: Run,
-    place: { key: string; exact: boolean; unfold?: string },
-  ): RevealRequest {
+  /** What the run asks of a list beside the row: told when a row lands, which marks it when what is asked is the `hit` and the row holds it. */
+  function askedBy(run: Run, hit: boolean): Asked {
+    const mark = createMark(deps.clock, () => end(run));
+    run.mark = mark;
     return {
       channel: run.channel,
-      root: place.key,
-      ...(place.unfold !== undefined && { unfold: place.unfold }),
-      ...(place.exact && { words: searched(run) }),
-      landed: (row) => {
+      ...(hit && { words: searched(run) }),
+      landed: (row, exact) => {
         run.request = undefined;
         run.unlisten?.();
-        if (!alive(run)) return end(run);
-        if (place.exact) run.unmark = markRow(row, deps.clock, () => end(run));
-        else end(run);
+        if (!hit || !alive(run)) return end(run);
+        // A row near the hit: the run waits for the hit's own, which the whole thread may bring.
+        mark.landed(row, exact);
       },
     };
   }
@@ -207,11 +241,12 @@ export function createOpening(deps: OpeningDeps): OpeningController {
     }
     const place = own ? { key: own.key, exact: true } : placeOf(deps.rows(channel), position);
     if (!place) return end(run);
-    run.request = requestFor(run, place);
-    deps.reveal.to(run.request);
+    const request = { ...askedBy(run, place.exact), root: place.key };
+    run.request = request;
+    deps.reveal.to(request);
   }
 
-  /** Loads the thread whole and opens it where it belongs: in the side column, or for a typed word in the conversation. */
+  /** Opens the thread, once it is held, where it belongs: in the side column, or for a typed word in the conversation. */
   async function inThread(run: Run, key: string): Promise<void> {
     const root = refOfKey(key);
     if (!root) return end(run);
@@ -221,18 +256,17 @@ export function createOpening(deps: OpeningDeps): OpeningController {
     const way = deps.thread.way(run.opening);
     if (!way) return end(run);
     if (way.is === "word") return inChannel(run, way.position);
-    const row = way.place;
-    if (row) {
-      run.request = requestFor(run, {
-        key: row.unfold ?? row.row,
-        exact: row.exact,
-        ...(row.unfold !== undefined && { unfold: row.unfold }),
-      });
-      run.inColumn = true;
-    }
-    const at = row?.exact ? { ...row, words: searched(run) } : row;
-    const taken = deps.thread.open(run.channel, key, run.request, at);
-    if (taken || !row) end(run);
+    const { position, title } = run.opening.result;
+    // No row draws the title, and its message comes after the thread's first turn: the nearest row before it would open the thread in the middle.
+    const request: RevealRequest = title
+      ? { ...askedBy(run, false), root: TOP }
+      : { ...askedBy(run, true), message: position };
+    const place = title
+      ? { position: 0, exact: false }
+      : { position, exact: true, words: searched(run) };
+    run.request = request;
+    run.inColumn = true;
+    if (deps.thread.open(run.channel, key, request, place)) end(run);
   }
 
   return {

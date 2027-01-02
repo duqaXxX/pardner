@@ -47,7 +47,8 @@ export function startNotifier({ host, reading, link, prefs }: NotifierSources): 
   const settling = new Set<string>();
   // The thread of each request in `raised` or `settling`.
   const places = new Map<string, Place>();
-  // The gate: shut until the start set is answered, and again after a reset.
+  // The gate: shut until the relay has answered the start set, and again after a reset. What the device's copy shows before says nothing
+  // of what was written since it was saved. It waits for no thread of the states, which the relay may refuse.
   let gate = false;
   let generation = 0;
   // What is news (whole-threads design 4): above its thread's position in `seen`, else above its channel's in `heads`, the newest
@@ -87,7 +88,7 @@ export function startNotifier({ host, reading, link, prefs }: NotifierSources): 
   /** A request whose thread is not on screen while the states are still to come: it may be on its way, so nothing is known of it. */
   const onItsWay = (key: string) => {
     const place = places.get(key);
-    return !reading.snapshot().history.stated && !!place && !threadAt(current(), place);
+    return !reading.snapshot().history.current && !!place && !threadAt(current(), place);
   };
 
   /** A ref leaves `settling` when the bot settled it or its request is gone from the reading. */
@@ -196,22 +197,22 @@ export function startNotifier({ host, reading, link, prefs }: NotifierSources): 
       seen = new Map();
       gate = false;
     }
-    if (!gate && !history.loaded) return;
-    // At the opening nothing is live: what the start set holds is at or below `seen`.
+    if (!gate && !history.settled) return;
+    // At the opening what the start set holds is at or below `heads`, and what came live since is above.
     const opening = !gate;
     if (opening) {
       gate = true;
       adopted = false;
-      seen = newest(now);
+      seen = new Map();
       ({ heads, passed } = history);
-    } else if (history.stated && history.passed !== passed) {
+    } else if (history.current && history.passed !== passed) {
       // A new incarnation's open threads are all judged by now: what is left unjudged was closed when its pass ended.
       passed = history.passed;
       heads = new Map([...heads, ...passed]);
     }
     settle();
     // Once every open thread is on screen: before that, a thread not there says nothing of its request.
-    if (history.stated && !adopted) {
+    if (history.current && !adopted) {
       adopted = true;
       adopt();
     }
@@ -223,7 +224,7 @@ export function startNotifier({ host, reading, link, prefs }: NotifierSources): 
       // A request of `settling` that waits again: it is read open, without the reply.
       again: settling,
       checks,
-      stated: history.stated,
+      current: history.current,
     });
     checks = found.checks;
     seen = newest(now, seen);

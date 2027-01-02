@@ -9,19 +9,13 @@ import { closeWindow } from "../shared/host.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { type ReadingStore, startReading } from "../shared/reading/store.ts";
 import { held } from "../shared/store.ts";
-import { followThreadLink, type ThreadLink } from "../shell/state.ts";
+import { followThreadLink, type ThreadLink, type WindowPlace } from "../shell/state.ts";
 import { FIRST_LIGHT } from "../sidebar/model/light.ts";
 import { threadHost } from "./thread-host.ts";
 
-/** The row of the thread's list a search result names, as the content has it; `n` is one for each time the window was asked for one. */
-export interface WantedRow {
+/** The message the window was asked for, as the content has it; `n` is one for each time it was asked for one. */
+export interface Wanted extends WindowPlace {
   readonly n: number;
-  readonly row: string;
-  readonly unfold?: string | undefined;
-  /** The row holds the hit itself, and is marked. */
-  readonly exact: boolean;
-  /** What was searched, where it is the hit: its step opens and marks it. */
-  readonly words?: string | undefined;
 }
 
 export interface Subject {
@@ -71,7 +65,7 @@ export function startThreadWindow(pageHost: HostOf<"thread">) {
   followThreadLink(host, link.put);
   const view = held<{
     subject: Subject | undefined;
-    wanted: WantedRow | undefined;
+    wanted: Wanted | undefined;
     seen: boolean;
     tabbed: boolean;
     /** This page's own view id, told once at its load: what a dragged tab carries. */
@@ -85,19 +79,18 @@ export function startThreadWindow(pageHost: HostOf<"thread">) {
   const close = () => closeWindow(host);
   let asked = 0;
 
-  /** Takes what the window was opened with: the thread once, which its window keeps, and the row of each time it was asked for one. */
+  /** Takes what the window was opened with: the thread once, which its window keeps, and the message of each time it was asked for one. */
   const take = (content: Content) => {
     if (content.kind !== "thread") return;
-    const { channel, thread, row, unfold, exact, words } = content;
+    const { channel, thread, position, exact, words } = content;
     if (view.get().subject === undefined) {
       view.put({ subject: { channel, thread } });
       // Asked without waiting for the thread to be held: a window opened on an old thread holds none of it.
       reading.pages?.open({ channel, thread });
       closeWhenDeleted(reading, { channel, thread }, close);
     }
-    const at = row ?? unfold;
-    if (at !== undefined)
-      view.put({ wanted: { n: ++asked, row: at, unfold, exact: exact === true, words } });
+    if (position !== undefined)
+      view.put({ wanted: { n: ++asked, position, exact: exact === true, words } });
   };
   const pull = () => host.windowContent().catch(() => null);
   // Raised again: the content is new only when the window was asked for something.

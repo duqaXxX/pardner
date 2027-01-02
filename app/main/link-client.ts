@@ -28,8 +28,8 @@ export interface LinkClient {
   readonly link: LinkInterface;
   /** The machine woke: the link dials at once. */
   networkUp(): void;
-  /** Ends the link for good: it is asked to stop, and killed when it does not within 5 s. */
-  stop(): Promise<void>;
+  /** Ends the link for good: it is asked to stop, and killed when it does not within 5 s. `erasing`: the person's folders are erased next, so it saves no copy. */
+  stop(erasing?: boolean): Promise<void>;
   /**
    * Resolves once the last process forked has ended, which comes after `stop` has returned: until then it may still write. The
    * phone's context tells no exit after a kill, so nothing there waits for this.
@@ -80,6 +80,7 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
   "push:register": undefined,
   "push:leave": "left",
   "push:read": [],
+  "copy:save": undefined,
   "bots:set-note": "not-ready",
   "bots:set-card": "not-ready",
   "bots:card-settled": "not-ready",
@@ -99,7 +100,6 @@ export const DOWN: { readonly [C in LinkChannel]: Results[C] } = {
   "history:page": ENDED,
   "history:floor": null,
   "history:drop": undefined,
-  "search:candidates": ENDED,
   "search:open": ENDED,
   "search:stop": undefined,
 };
@@ -251,7 +251,14 @@ export function createLinkClient(deps: {
     const id = ++calls;
     return new Promise((resolve, reject) => {
       pending.set(id, { channel, resolve, reject });
-      link.postMessage({ is: "call", id, channel, window: from.id, argument });
+      // No argument is `null` in the methods' type and nothing on the wire, which refuses the other.
+      link.postMessage({
+        is: "call",
+        id,
+        channel,
+        window: from.id,
+        argument: argument ?? undefined,
+      });
     });
   }
 
@@ -266,7 +273,7 @@ export function createLinkClient(deps: {
     networkUp() {
       if (!stopping) child?.postMessage({ is: "network-up" });
     },
-    stop() {
+    stop(erasing = false) {
       stopping ??= new Promise((resolve) => {
         stopped = resolve;
         restart?.();
@@ -276,7 +283,7 @@ export function createLinkClient(deps: {
           link.kill();
           over();
         });
-        link.postMessage({ is: "stop" });
+        link.postMessage({ is: "stop", ...(erasing && { erasing }) });
       });
       return stopping;
     },

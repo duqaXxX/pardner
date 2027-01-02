@@ -16,13 +16,12 @@ import {
 import {
   A,
   ALICE,
-  cand,
+  batch,
   FakeHost,
   fakeReading,
-  found,
+  hit,
   ManualClock,
   nameOf,
-  say,
   settle,
   until,
 } from "./rig.ts";
@@ -37,7 +36,6 @@ function make() {
   const search = createSearch({
     host,
     reading,
-    clock: new ManualClock(),
     now: () => 1000,
   });
   const top = createField(search, { clock: new ManualClock() });
@@ -226,7 +224,6 @@ test("a change of the list, of the search or of an opening tells the readers, an
 
 test("a batch of the run tells the readers but leaves the snapshot, so that the window does not draw again for it", async () => {
   const { host, reading, search, results, r } = make();
-  host.list = { is: "candidates", list: [cand(3), cand(2), cand(1)] };
   let told = 0;
   results.subscribe(() => told++);
   search.start("needle", EVERYWHERE);
@@ -234,13 +231,51 @@ test("a batch of the run tells the readers but leaves the snapshot, so that the 
   await until("the first batch is asked", () => host.opens.length > 0);
   const listed = r();
   const before = told;
-  const { run, positions } = host.opens[0] as { run: number; positions: number[] };
-  for (const p of positions) reading.found(found(run, p, say(`needle ${p}`)));
+  reading.found(batch(host.opens[0]?.run ?? 0, [hit(3), hit(2), hit(1)]));
   await until("the batch shows", () => search.snapshot().results.length === 3);
   assert.ok(told > before, "its readers are told at each change of the search");
   assert.equal(r(), listed, "and the snapshot is the same object");
   results.leaveList();
   assert.notEqual(r(), listed, "a change the window shows is a new one");
+});
+
+test("the full list looks in the older threads too: the run it is asked over, and each one a filter or a refinement starts under it [local copy design 8]", async () => {
+  for (const inPanel of [false, true]) {
+    const { host, reading, search, results } = make();
+    const older = () => host.opens.map((open) => open.older);
+    search.start("needle", EVERYWHERE);
+    await settle();
+    reading.found(batch(1000, [hit(3)], { left: "older" }));
+    await settle();
+    assert.deepEqual(older(), [false], "typing looks in the device's copy alone");
+    assert.equal(search.snapshot().state, "done");
+    results.showList(inPanel);
+    await settle();
+    assert.deepEqual(older(), [false, true]);
+    assert.equal(search.snapshot().state, "running");
+    search.start("needles", EVERYWHERE);
+    await settle();
+    reading.found(batch(1001, [], { left: "older" }));
+    await settle();
+    assert.deepEqual(older().at(-1), true, "the run under the list goes on by itself");
+    assert.equal(search.snapshot().state, "running");
+  }
+});
+
+test("a run typed while the list waits behind `← Results` looks in the older threads once the list is back", async () => {
+  const { host, reading, search, results } = make();
+  search.start("needle", EVERYWHERE);
+  results.showList();
+  results.leaveList();
+  search.start("needles", EVERYWHERE);
+  await settle();
+  reading.found(batch(1001, [], { left: "older" }));
+  await settle();
+  assert.equal(search.snapshot().state, "done");
+  results.back();
+  await settle();
+  assert.equal(host.opens.at(-1)?.older, true);
+  assert.equal(search.snapshot().state, "running");
 });
 
 test("a run that starts has its own number, which the list reads to start at its top", () => {
@@ -264,20 +299,19 @@ test("the list's filters go through the field: the other field leaves and does n
   thread.onLeave = () => left++;
   thread.setChip({ is: "thread", channel: A, root: { device: ALICE, name: nameOf(4) } });
   search.start("needle", EVERYWHERE);
-  await until("the first run", () => host.lists.length === 1);
+  await until("the first run", () => host.runs.length === 1);
   results.pickFrom([ALICE]);
-  await until("the second run", () => host.lists.length === 2);
+  await until("the second run", () => host.runs.length === 2);
   assert.equal(left, 1, "starting the run is the field's, which makes the other leave");
 });
 
 test("the search of the other field takes the list away: the list's scope chip belongs to the field that owns the run", async () => {
-  const { host, search, results, r } = make();
+  const { search, results, r } = make();
   const top = createField(search, { clock: new ManualClock() });
   const thread = createField(search, { scoped: true, clock: new ManualClock() });
   top.other = thread;
   thread.other = top;
   top.showFullList = () => results.showList();
-  host.list = { is: "candidates", list: [] };
   top.setText("needle");
   top.returnPressed();
   await until("the run started", () => search.snapshot().isOpen);
@@ -320,17 +354,17 @@ test("an opening carries the query of the run, and the latest one is the one tha
 test("new filters start the run again with the same query and scope, and the ones it has start nothing", async () => {
   const { host, search, results } = make();
   search.start("needle", IN_A);
-  await until("the first run", () => host.lists.length === 1);
+  await until("the first run", () => host.runs.length === 1);
   results.listTop = 9;
   results.apply({ from: [ALICE] });
-  await until("the second run", () => host.lists.length === 2);
-  assert.deepEqual(host.lists[1], { scope: IN_A, from: [ALICE] });
+  await until("the second run", () => host.runs.length === 2);
+  assert.deepEqual(host.runs[1], { scope: IN_A, from: [ALICE] });
   assert.equal(search.snapshot().query, "needle");
   assert.equal(search.snapshot().results.length, 0);
   assert.equal(results.listTop, undefined, "the new list starts at its top");
   results.apply({ from: [ALICE] });
   await settle();
-  assert.equal(host.lists.length, 2, "the filters the run already has start nothing");
+  assert.equal(host.runs.length, 2, "the filters the run already has start nothing");
   assert.equal(
     sameSenders([ALICE, BOT], [BOT, ALICE]),
     true,
@@ -341,37 +375,37 @@ test("new filters start the run again with the same query and scope, and the one
 test("the From choice keeps the date and the Date choice keeps the senders", async () => {
   const { host, search, results } = make();
   search.start("needle", EVERYWHERE, { from: [ALICE], since: 1_000_000 });
-  await until("the first run", () => host.lists.length === 1);
+  await until("the first run", () => host.runs.length === 1);
   results.pickFrom([BOT]);
-  await until("the second run", () => host.lists.length === 2);
-  assert.deepEqual(host.lists[1], { scope: EVERYWHERE, from: [BOT], since: 1_000_000 });
+  await until("the second run", () => host.runs.length === 2);
+  assert.deepEqual(host.runs[1], { scope: EVERYWHERE, from: [BOT], since: 1_000_000 });
   results.pickDate("any");
-  await until("the third run", () => host.lists.length === 3);
-  assert.deepEqual(host.lists[2], { scope: EVERYWHERE, from: [BOT] });
+  await until("the third run", () => host.runs.length === 3);
+  assert.deepEqual(host.runs[2], { scope: EVERYWHERE, from: [BOT] });
   results.pickFrom([]);
-  await until("the fourth run", () => host.lists.length === 4);
-  assert.deepEqual(host.lists[3], { scope: EVERYWHERE, from: [] });
+  await until("the fourth run", () => host.runs.length === 4);
+  assert.deepEqual(host.runs[3], { scope: EVERYWHERE, from: [] });
 });
 
 test("picking the checked Date choice restarts nothing, however long after it was made", async () => {
   const { host, search, results } = make();
   search.start("needle", EVERYWHERE);
-  await until("the first run", () => host.lists.length === 1);
+  await until("the first run", () => host.runs.length === 1);
   const picked = 1_700_000_000_000;
   results.pickDate("week", picked);
-  await until("the week's run", () => host.lists.length === 2);
-  assert.equal(host.lists[1]?.since, picked - 7 * 86_400_000);
+  await until("the week's run", () => host.runs.length === 2);
+  assert.equal(host.runs[1]?.since, picked - 7 * 86_400_000);
   results.pickDate("week", picked + 3 * 86_400_000);
   results.pickDate("week", picked + 100);
   await settle();
   assert.equal(
-    host.lists.length,
+    host.runs.length,
     2,
     "the choice made counts from the time of the click, not from the time it was drawn",
   );
   results.pickDate("month", picked + 100);
-  await until("the month's run", () => host.lists.length === 3);
-  assert.equal(host.lists[2]?.since, picked + 100 - 30 * 86_400_000);
+  await until("the month's run", () => host.runs.length === 3);
+  assert.equal(host.runs[2]?.since, picked + 100 - 30 * 86_400_000);
 });
 
 test("the scope chip's cross widens the list to everywhere with the same filters, and the close button closes the search", async () => {

@@ -72,60 +72,94 @@ export type SenderVerdict =
 
 /** A sender never seals past this many messages in an epoch (SD 5.7). */
 export const MAX_COUNTER = 100_000;
-/** The header's bytes; a counter of 0 throws, and a `type` or a `topic` past one byte. Which header an item of the table has is the writer's and the reader's to check (`rowRule`). */
-export function encodeHeader(h: MessageHeader): Bytes {
-  if (h.counter < 1) throw new RangeError("a counter starts at 1");
-  return new Writer()
-    .b32(h.channel)
-    .u32(h.counter)
-    .b32(h.epoch)
-    .b32(h.sender)
-    .b16(h.run)
-    .b16(h.incarnation)
-    .u64(h.time)
+// The header's fields in the groups that a file of the copy writes apart (`copy-format.ts`): what the messages of one turn
+// share, which is the channel, the source and the kind, and what each message has of its own. The counter and the time sit
+// between the groups in the header.
+
+/** Writes the epoch, the sender and the run a message is from, in the header's order. */
+export const writeSource = (
+  w: Writer,
+  h: Pick<MessageHeader, "epoch" | "sender" | "run" | "incarnation">,
+): Writer => w.b32(h.epoch).b32(h.sender).b16(h.run).b16(h.incarnation);
+/** Reads what `writeSource` wrote. */
+export const readSource = (r: Reader) => ({
+  epoch: r.b32(),
+  sender: r.b32(),
+  run: r.b16(),
+  incarnation: r.b16(),
+});
+
+/** Writes what a message is and what it answers, in the header's order. */
+export const writeKind = (
+  w: Writer,
+  h: Pick<MessageHeader, "type" | "topic" | "closes" | "to" | "re" | "thread">,
+): Writer =>
+  w
     .u8(h.type)
     .u8(h.topic)
     .u8(h.closes ? 1 : 0)
-    .opt(h.to, (w, v) => w.b32(v))
+    .opt(h.to, (x, v) => x.b32(v))
     .opt(h.re, writeRef)
-    .opt(h.thread, writeRef)
-    .set(
-      h.blobs,
-      (b) => b,
-      (w, b) => w.b32(b),
-    )
-    .b16(h.name)
-    .bytes();
+    .opt(h.thread, writeRef);
+/** Reads what `writeKind` wrote. */
+export const readKind = (r: Reader) => ({
+  type: r.u8(),
+  topic: r.u8(),
+  closes: readBit(r),
+  to: r.opt((x) => x.b32()),
+  re: r.opt(readRef),
+  thread: r.opt(readRef),
+});
+
+/** Writes a message's counter; 0 throws. */
+export function writeCounter(w: Writer, counter: number): Writer {
+  if (counter < 1) throw new RangeError("a counter starts at 1");
+  return w.u32(counter);
+}
+/** Reads what `writeCounter` wrote; 0 refuses. */
+export const readCounter = (r: Reader): number => {
+  const counter = r.u32();
+  return counter < 1 ? refuse() : counter;
+};
+
+/** Writes the blobs a message names, as a set. */
+export const writeBlobs = (w: Writer, blobs: readonly Bytes[]): Writer =>
+  w.set(
+    blobs,
+    (b) => b,
+    (x, b) => x.b32(b),
+  );
+/** Reads what `writeBlobs` wrote. */
+export const readBlobs = (r: Reader): Bytes[] =>
+  r.set(
+    (x) => x.b32(),
+    (b) => b,
+  );
+
+/** The header's bytes; a counter of 0 throws, and a `type` or a `topic` past one byte. Which header an item of the table has is the writer's and the reader's to check (`rowRule`). */
+export function encodeHeader(h: MessageHeader): Bytes {
+  const w = new Writer().b32(h.channel);
+  writeSource(writeCounter(w, h.counter), h).u64(h.time);
+  return writeBlobs(writeKind(w, h), h.blobs).b16(h.name).bytes();
 }
 
-const readBit = (r: Reader): boolean => {
+/** A `u8` that is 0 or 1; any other refuses. */
+export const readBit = (r: Reader): boolean => {
   const bit = r.u8();
   return bit > 1 ? refuse() : bit === 1;
 };
 
-function readHeader(r: Reader): MessageHeader {
-  const h = {
+/** Reads what `encodeHeader` wrote, inside a structure that holds headers. */
+export function readHeader(r: Reader): MessageHeader {
+  return {
     channel: r.b32(),
-    counter: r.u32(),
-    epoch: r.b32(),
-    sender: r.b32(),
-    run: r.b16(),
-    incarnation: r.b16(),
+    counter: readCounter(r),
+    ...readSource(r),
     time: r.u64(),
-    type: r.u8(),
-    topic: r.u8(),
-    closes: readBit(r),
-    to: r.opt((x) => x.b32()),
-    re: r.opt(readRef),
-    thread: r.opt(readRef),
-    blobs: r.set(
-      (x) => x.b32(),
-      (b) => b,
-    ),
+    ...readKind(r),
+    blobs: readBlobs(r),
     name: r.b16(),
   };
-  if (h.counter < 1) refuse();
-  return h;
 }
 
 /** Reads a header; a `closes` that is neither 0 nor 1 and a counter of 0 are refused, and no `type` or `topic` is. */

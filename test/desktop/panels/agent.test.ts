@@ -902,6 +902,7 @@ function swept(
   t.after(stop);
   // The start set is answered: before it no history is read.
   r.fake.emit("link:reading", { is: "loaded", value: { do: "loaded" } as unknown as Json });
+  r.fake.emit("link:reading", { is: "settled" });
   return { link, loaded, done: () => done };
 }
 
@@ -1133,6 +1134,7 @@ function afterTheClose() {
 }
 
 const LOADED = { is: "loaded", value: { do: "loaded", heads: new Map(), passed: new Map() } };
+const SETTLED = { is: "settled" };
 const NAMED = {
   is: "arrangement",
   value: { sections: [], panels: PANELS, current: true, behind: false },
@@ -1222,8 +1224,8 @@ function started(t: TestContext) {
 // The sweep tests wait for what they assert: the reading opens its messages off the event loop, so no count of turns is enough on a busy machine.
 test("the sweep runs at the start whatever comes first, the arrangement or `loaded`", async (t) => {
   for (const order of [
-    [LOADED, NAMED],
-    [NAMED, LOADED],
+    [LOADED, SETTLED, NAMED],
+    [NAMED, LOADED, SETTLED],
   ]) {
     const r = started(t);
     await turns();
@@ -1236,12 +1238,23 @@ test("the sweep runs at the start whatever comes first, the arrangement or `load
   }
 });
 
+test("a launch from the device's copy sweeps nothing until the relay has answered", async (t) => {
+  const r = started(t);
+  await turns();
+  await r.turn("connected");
+  await r.tell(LOADED, NAMED);
+  assert.equal(r.pages(), 0, "`loaded` also comes from the copy");
+  await r.tell(SETTLED);
+  await until(() => r.done() === 1, "the sweep's end");
+  assert.equal(r.done(), 1);
+});
+
 test("a link process that ends while the sweep reads leaves the next connection to sweep", async (t) => {
   const r = started(t);
   r.silence(true);
   await turns();
   await r.turn("connected");
-  await r.tell(LOADED, NAMED);
+  await r.tell(LOADED, SETTLED, NAMED);
   await until(() => r.pages() === 1, "the first page");
   assert.equal(r.pages(), 1, "the page is on its way");
   // The light is told as the process ends; the new process then says reset and reads again.
@@ -1249,7 +1262,7 @@ test("a link process that ends while the sweep reads leaves the next connection 
   await r.tell({ is: "reset" });
   r.silence(false);
   await r.turn("connected");
-  await r.tell(LOADED, NAMED);
+  await r.tell(LOADED, SETTLED, NAMED);
   await until(() => r.done() === 1, "the sweep's end");
   assert.equal(r.done(), 1, `never swept: ${r.pages()} pages asked`);
 });
@@ -1258,7 +1271,7 @@ test("what a bot said to a request already deleted is swept, whatever its row", 
   const r = started(t);
   await turns();
   await r.turn("connected");
-  await r.tell(LOADED, NAMED);
+  await r.tell(LOADED, SETTLED, NAMED);
   await until(() => r.done() === 1, "the sweep's end");
   assert.equal(r.done(), 1);
   assert.deepEqual(

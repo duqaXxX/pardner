@@ -84,18 +84,22 @@ test("the link's driver enrols a first device, sends and reads a file, and stays
     assert.ok(Buffer.from(fetched.bytes).equals(file), "the file comes back as it was sent");
     assert.equal(await first.connection.aloneIn(channel), true);
 
-    // A page of the channel, then a search that opens the message.
+    // A page of the channel, then a search that finds the message.
     const page = await settled(() => first.connection.page(channel));
     assert.ok(page.is === "asked", page.is);
     await first.wait((e) => e.do === "page" && e.page === page.page, 0, 30);
     assert.equal(typeof (await first.connection.floor(channel)), "number");
-    const found = await first.connection.searchCandidates({ channel }, {});
-    assert.ok(found.is === "candidates", found.is);
-    const positions = found.list.map((candidate) => candidate.position);
-    assert.ok(positions.includes(view.position));
-    assert.deepEqual(await first.connection.searchOpen(1, positions), { is: "asked" });
-    await first.wait((e) => e.do === "found" && "done" in e, 0, 30);
-    assert.ok(first.events.some((e) => e.do === "found" && "text" in e));
+    const ask = { scope: { channel }, older: true };
+    const hits: [number, string][] = [];
+    for (let left: string | undefined = "copy"; left; ) {
+      const since = first.events.length;
+      assert.deepEqual(await first.connection.searchOpen(1, "HELL", ask), { is: "asked" });
+      await first.wait((e) => e.do === "found", since, 30);
+      const found = first.events.slice(since).find((e) => e.do === "found");
+      hits.push(...(found?.hits ?? []).map((h): [number, string] => [h.position, h.snippet]));
+      left = found?.left;
+    }
+    assert.deepEqual(hits, [[view.position, "hello"]]);
     await first.connection.searchStop(1);
 
     const reading = await first.connection.recoveryReading();
@@ -121,9 +125,9 @@ test("the link's driver enrols a first device, sends and reads a file, and stays
 
     // The next run is given what this one stored, and needs no secret.
     const stored = JSON.parse(readFileSync(join(d.folder, "link.json"), "utf8")) as {
-      count: number;
+      head: { n: number };
     };
-    assert.ok(stored.count > 0, "the ids read are stored");
+    assert.ok(stored.head.n > 0, "the head read is stored");
     const again = connection(where);
     again.connection.start();
     const rested = await again.wait(delivered("rest"), 0, 60);

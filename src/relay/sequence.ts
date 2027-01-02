@@ -35,7 +35,7 @@ import {
   decodeEpochEntry,
   type LoggedEpoch,
 } from "../protocol/epochs.ts";
-import { GET_MAX } from "../protocol/frames.ts";
+import { ascending, GET_MAX } from "../protocol/frames.ts";
 import { deviceId, recoveryKeyId, signedId } from "../protocol/ids.ts";
 import { ITEM } from "../protocol/kinds.ts";
 import {
@@ -332,10 +332,7 @@ export class Sequence {
   ): { code: number } | { items(): Generator<{ position: number } & Item> } {
     if (!this.active(conn)) return { code: Code.removed };
     const n = this.#journal.durable;
-    if (
-      positions.length > GET_MAX ||
-      positions.some((p, i) => p >= n || (i > 0 && p <= (positions[i - 1] as number)))
-    )
+    if (positions.length > GET_MAX || !ascending(positions) || positions.some((p) => p >= n))
       return { code: Code.refused };
     const journal = this.#journal;
     return {

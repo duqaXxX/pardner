@@ -11,17 +11,18 @@ import {
   useCallback,
   useContext,
   useId,
+  useMemo,
   useState,
 } from "react";
 import type { OpenAgent } from "../panels/agent/content.ts";
 import type { Openers } from "../panels/viewer/openers.ts";
 import { type Menus, popRowMenu } from "../shared/column/context-menu.ts";
-import type { Reveal, RevealTarget } from "../shared/column/reveal.ts";
+import type { Reveal, RevealRequest, RevealTarget } from "../shared/column/reveal.ts";
 import { Scroller } from "../shared/column/scroller.tsx";
 import { useToday } from "../shared/column/today.ts";
 import type { FileStore } from "../shared/files/store.ts";
 import { useOpened } from "../shared/markdown/fold.ts";
-import type { BotsPresence } from "../shared/presence.ts";
+import { type BotsPresence, detailsAway } from "../shared/presence.ts";
 import { boundFolder, type Channel } from "../shared/reading/channel.ts";
 import { queued } from "../shared/reading/derived.ts";
 import { type Hex, refKey } from "../shared/reading/ids.ts";
@@ -41,20 +42,21 @@ import { HeadAbove } from "../shared/rows/above.ts";
 import type { Found } from "../shared/rows/found.ts";
 import { isSystemEvent } from "../shared/rows/grouping.ts";
 import { callKey, callKeys, type Reply, stepHides } from "../shared/rows/line.ts";
+import { Note } from "../shared/rows/message.tsx";
 import { NotDeleted } from "../shared/rows/not-deleted.ts";
 import { offlineBot, removedBot, senderOf, updateNote } from "../shared/rows/sender.ts";
+import { threadPlace } from "../shared/rows/thread-place.ts";
 import {
   buildRows,
   type CallFold,
   isFoldOpen,
   isStepOpen,
   notDeletedRows,
-  rowId,
   type ThreadRow,
   toggleFold,
   toggleStep,
 } from "../shared/rows/thread-rows.ts";
-import { ReplyRow } from "./rows.tsx";
+import { Indented, ReplyRow } from "./rows.tsx";
 import "./list.css";
 
 export interface ThreadListProps {
@@ -69,8 +71,8 @@ export interface ThreadListProps {
   /** The requests to bring a row to the top, each by the row's id (`buildRows`): a `Reveal` of this list's own. */
   reveal?: Reveal | undefined;
   /**
-   * The panel's target: the fold of the call it names (`unfold`) is opened once for each `n`, so that the reveal finds the call's row
-   * drawn; with the words searched, the step that holds them opens and marks them.
+   * The panel's target, taken once for each `n`. Until the reader's own input the message it names is found again in each draw: the fold
+   * that hides it opens, so that the reveal finds its row drawn, and with the words searched the step that holds them opens and marks them.
    */
   target?: RevealTarget | undefined;
   menus: Menus;
@@ -97,27 +99,13 @@ type RepliesProps = Omit<ThreadListProps, "reading" | "channel" | "thread" | "me
   onContextMenu(event: MouseEvent): void;
 };
 
-/** The line a target's search hit is, with the words searched; none for a row that is no line, or a request with no words. */
-function hitOf(target: RevealTarget | undefined, thread: Thread) {
-  const { words, unfold, root } = target?.request ?? {};
-  if (words === undefined) return undefined;
-  const line = thread.items.find(
-    (item): item is WorkLine => item.item === "line" && rowId(item) === (unfold ?? root),
-  );
-  return line && { line, found: { line: callKey(line), words } satisfies Found };
-}
-
-/**
- * What a target opens: the call it names, which opens the fold that holds it, and the step of its hit when the closed step hides the
- * words. A hit in the head alone is marked where it stands.
- */
-const openedBy = (target: RevealTarget | undefined, thread: Thread): string[] => {
-  const hit = hitOf(target, thread);
-  return [
-    ...(target?.request.unfold === undefined ? [] : [target.request.unfold]),
-    ...(hit && stepHides(hit.line.fields, hit.found.words) ? [hit.found.line] : []),
-  ];
-};
+/** The line a request's search hit is; none for a message that is no line, or a request with no words. */
+const hitOf = ({ message, words }: RevealRequest, thread: Thread): WorkLine | undefined =>
+  message === undefined || words === undefined
+    ? undefined
+    : thread.items.find(
+        (item): item is WorkLine => item.item === "line" && item.position === message,
+      );
 
 function Replies({
   reading,
@@ -137,16 +125,18 @@ function Replies({
 }: RepliesProps) {
   const today = useToday();
   const blocks = useOpened(callKeys(thread.items));
-  const [found, setFound] = useState(() => hitOf(target, thread)?.found);
+  const [found, setFound] = useState<Found>();
   // The folds and the steps the owner has open.
-  const [folds, setFolds] = useState<ReadonlySet<string>>(() => new Set(openedBy(target, thread)));
-  // Set while drawing, so that the commit that takes the request already holds the fold open: the scroller lets a row it does not draw go.
+  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
+  // What the target asked for, until the reader's own input: the panel lets the target go once it is handed over.
+  const [aim, setAim] = useState(target?.request);
   const [opened, setOpened] = useState(target?.n);
   if (target?.n !== undefined && target.n !== opened) {
     setOpened(target.n);
-    setFound(hitOf(target, thread)?.found);
-    setFolds((now) => new Set([...now, ...openedBy(target, thread)]));
+    setAim(target.request);
+    setFound(undefined);
   }
+  const letGo = useCallback(() => setAim(undefined), []);
   // The words stay marked until the owner clicks their step's row or its fold's: what they close is then opened as any other.
   const onToggle = useCallback((fold: CallFold) => {
     setFolds((now) => toggleFold(fold, now));
@@ -164,6 +154,25 @@ function Replies({
     true,
     folds,
   );
+  const place =
+    aim?.message === undefined
+      ? undefined
+      : threadPlace(channel, thread, rows, aim.message, aim.words);
+  const hit = aim && hitOf(aim, thread);
+  const words = aim?.words;
+  // A hit in the head of a step alone is marked where it stands: the step opens when, closed, it hides the words.
+  const hides = useMemo(
+    () => hit !== undefined && words !== undefined && stepHides(hit.fields, words),
+    [hit, words],
+  );
+  const closed = [
+    ...(place?.unfold === undefined ? [] : [place.unfold]),
+    ...(hit && hides ? [callKey(hit)] : []),
+  ].filter((id) => !folds.has(id));
+  // Set while drawing, so that the commit that holds the row already has it drawn.
+  if (closed.length > 0) setFolds(new Set([...folds, ...closed]));
+  if (hit && words !== undefined && callKey(hit) !== found?.line)
+    setFound({ line: callKey(hit), words });
   const { root, bot } = thread;
   const days = dayLabels([root?.time, ...rows.map((row) => row.time)], Date.now());
   const count = rows.length > 0 ? dividerWords(replies(thread)) : undefined;
@@ -245,11 +254,14 @@ function Replies({
     );
   };
 
+  const away = detailsAway(thread, presence);
   return (
     <Scroller
       channel={channel.id}
       keys={rows.map((row) => row.id)}
       reveal={reveal}
+      aimed={aim && place && { request: aim, key: place.unfold ?? place.row, exact: place.exact }}
+      onLetGo={letGo}
       // An older page's calls can join the top fold and take its key: the next rows in view stand in for it.
       holds={3}
       kept={kept}
@@ -275,7 +287,13 @@ function Replies({
             {drawn(row)}
           </Fragment>
         ))}
-        <HeadAbove value={rows.at(-1)?.head}>{pending}</HeadAbove>
+        {away && (
+          <Indented>
+            <Note>Not connected. The details of the steps are on the relay.</Note>
+          </Indented>
+        )}
+        {/* The line is no head: what is sent under it draws its own. */}
+        <HeadAbove value={away ? undefined : rows.at(-1)?.head}>{pending}</HeadAbove>
       </div>
     </Scroller>
   );

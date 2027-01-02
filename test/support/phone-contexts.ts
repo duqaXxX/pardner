@@ -245,7 +245,6 @@ export class LinkContext {
         read: { ...failed, step: "open" },
         writeAtomic: failed,
         createExclusive: { ...failed, step: "write" },
-        writeAt: { ...failed, step: "open" },
         remove: failed,
         removeTree: failed,
       },
@@ -306,6 +305,7 @@ export class Phone {
   readonly realms: ReturnType<typeof bareContext>[] = [];
   link: LinkContext | undefined;
   readonly #returned: (() => void)[] = [];
+  readonly #left: ((done: () => void) => void)[] = [];
   #exit: (() => void) | undefined;
 
   readonly data: string;
@@ -351,6 +351,7 @@ export class Phone {
           remove: real.remove,
           list: real.list,
           removeTree: real.removeTree,
+          takeFolder: real.takeFolder,
         },
         () => false,
         {},
@@ -371,6 +372,7 @@ export class Phone {
       onPresent: () => {},
       onNotifications: () => {},
       onReturn: (listener) => void this.#returned.push(listener),
+      onLeave: (listener) => void this.#left.push(listener),
       onReadable: () => {},
     };
   }

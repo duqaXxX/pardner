@@ -8,7 +8,7 @@
  *   3. nothing is loading while nothing is asked.
  */
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
+import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { fill } from "../../relay/world.ts";
 import { random } from "../../support/random.ts";
 import {
@@ -168,11 +168,9 @@ function history(w: World, r: () => number, tidy: boolean) {
 
 interface Header {
   position: number;
+  /** The root of its thread, by its header alone: what `thread` names, else what `re` names, else itself (local copy design 3). */
+  thread: string;
   own: string;
-  links: string[];
-  root: boolean;
-  thread: string | undefined;
-  re: string | undefined;
 }
 
 export interface Options {
@@ -235,16 +233,9 @@ function one(seed: number, run: number, refuse: boolean, result: Result): void {
       const h = m.value.header;
       const c = w.channels.findIndex((ch) => toHex(ch.id) === toHex(h.channel));
       if (c < 0) continue;
-      const key = (x: Reference | undefined) => x && idOf(x);
-      const [thread, re] = [key(h.thread), key(h.re)];
-      headers[c]?.push({
-        position: decoded,
-        own: idOf({ device: h.sender, name: h.name }),
-        links: [thread, re].filter((l) => l !== undefined),
-        root: !h.thread && !h.re,
-        thread,
-        re,
-      });
+      const own = { device: h.sender, name: h.name };
+      const thread = idOf(h.thread ?? h.re ?? own);
+      headers[c]?.push({ position: decoded, thread, own: idOf(own) });
     }
     return headers;
   };
@@ -254,30 +245,14 @@ function one(seed: number, run: number, refuse: boolean, result: Result): void {
   /** A thread on the screens has every message of it up to the newest one shown. */
   const holes = (c: number): boolean => {
     const all = heads()[c] as Header[];
-    const up = new Map<string, string>();
-    const top = (key: string): string => {
-      let at = key;
-      for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
-      return at;
-    };
-    // Threads as linked by what is on the screens: a message waiting to join two of them has not joined them yet.
-    const told = all.filter((h) => x.told.has(h.position));
-    for (const h of told)
-      for (const link of h.links) if (top(link) !== top(h.own)) up.set(top(h.own), top(link));
     const newest = new Map<string, number>();
-    for (const h of told)
-      newest.set(top(h.own), Math.max(h.position, newest.get(top(h.own)) ?? -1));
-    const drawn = new Set(told.filter((h) => h.root).map((h) => top(h.own)));
-    for (const h of all) {
-      if (x.told.has(h.position)) continue;
-      const at = [h.own, ...h.links].find((l) => drawn.has(top(l)));
-      if (at === undefined || h.position > (newest.get(top(at)) as number)) continue;
-      if (!reference.holds(given, h.position)) continue;
-      // Two threads on the screens joined only by the one still on its way are whole as they were.
-      if (h.thread && h.re && top(h.thread) !== top(h.re) && x.loading(c)) continue;
-      return true;
-    }
-    return false;
+    for (const h of all) if (x.told.has(h.position)) newest.set(h.thread, h.position);
+    return all.some(
+      (h) =>
+        !x.told.has(h.position) &&
+        h.position < (newest.get(h.thread) ?? -1) &&
+        reference.holds(given, h.position),
+    );
   };
 
   const differs = (c: number): string | undefined => {

@@ -1,8 +1,8 @@
 /**
  * The request to bring a row to the top of a list of a channel (the `reveal` binding of `ChannelView`): a thread's message in the
- * conversation, which `Go to #channel` asks, or a call's row in a thread's list. `root` is
- * the row's key. It is held until a list takes it, which may be drawn only after the request; a list that does not draw the row lets it
- * be. A request is matched on its channel alone and the first list that takes it has it: two lists of one channel need a `Reveal` each.
+ * conversation, which `Go to #channel` asks, or a call's row in a thread's list. It names the row, or a message of the
+ * thread whose row the thread's list finds. It is held until a list takes it, which may be drawn only after the request; a list that does not
+ * draw the row it names lets it be. A request is matched on its channel alone and the first list that takes it has it: two lists of one channel need a `Reveal` each.
  */
 import type { Hex } from "../reading/ids.ts";
 import { listenerSet } from "../store.ts";
@@ -17,26 +17,40 @@ export interface RevealedRow {
   readonly offsetWidth: number;
 }
 
-/** A row to bring to the top of the list of `channel`: `root` is its key. */
-export interface RevealRequest {
+/** What a request says beside the row it is for, in the list of `channel`. */
+export interface Asked {
   readonly channel: Hex;
-  readonly root: string;
-  /** A thread list's call a fold hides, which is `root`: the list opens its fold with the request, so that the row is drawn. */
-  readonly unfold?: string | undefined;
-  /** The words searched, where the row holds the hit: a thread's list opens the step that holds them and marks them. */
+  /** The words searched, where a message holds them: a thread's list opens the step that holds them and marks them. */
   readonly words?: string | undefined;
-  /** Told once a list has the row at its top: not when no list drew the row. */
-  readonly landed?: ((row: RevealedRow) => void) | undefined;
+  /**
+   * Told once a list has the row at its top, and again each time another row takes its place there: not when no list drew the row. `exact`
+   * is false for the row nearest to a message that no row draws.
+   */
+  readonly landed?: ((row: RevealedRow, exact: boolean) => void) | undefined;
 }
+
+/** A row to bring to the top: `root` is its key. */
+export interface RowRequest extends Asked {
+  readonly root: string;
+  readonly message?: undefined;
+}
+
+/**
+ * A thread's message to bring to the top, by its position. Its row is the thread's list's to find, and to find again when what is drawn
+ * changes, until the reader's own input: a thread drawn from the device's copy has other rows than the whole one (local copy design 7).
+ */
+export interface MessageRequest extends Asked {
+  readonly message: number;
+  readonly root?: undefined;
+}
+
+export type RevealRequest = RowRequest | MessageRequest;
 
 /** A request for a thread's own list, as the shell holds it beside the thread it goes with: `n` is one per opening, so that a list reveals once for each. */
 export interface RevealTarget {
   readonly n: number;
   readonly request: RevealRequest;
 }
-
-/** The reader's input, which ends a reveal. Never a `scroll`, which a reveal makes itself. */
-export const REVEAL_INPUTS = ["wheel", "pointerdown", "keydown"] as const;
 
 export function createReveal() {
   let wanted: RevealRequest | undefined;

@@ -9,12 +9,13 @@
  * |---|---|---|
  * | main to link | `init { data, set, ownName?, version?, pushFolder? }` | first and once; the link answers `ready`; `pushFolder` is the iPhone's alone |
  * | main to link | `call { id, channel, window, argument }` | an argument the router passed; one `result` or `fault` per `id` |
- * | main to link | `network-up`, `stop` | `stop` is answered `stopped` |
+ * | main to link | `network-up`, `stop { erasing? }` | `stop` is answered `stopped`; `erasing` says that the person's folders are erased next |
  * | link to main | `result { id, value }`, `fault { id, why }` | `why` is a short word, never the argument |
  * | link to main | `event { event, payload, to? }` | one message per run of effects; `to` is a window id for a replay |
  */
 
 import {
+  flag,
   int,
   maybe,
   type Of,
@@ -76,7 +77,7 @@ const toLink = union(
   }),
   object({ is: word("call"), id, channel: linkChannel, window, argument: anything }),
   object({ is: word("network-up") }),
-  object({ is: word("stop") }),
+  object({ is: word("stop"), erasing: maybe(flag) }),
 );
 const toMain = union(
   object({ is: word("ready") }),

@@ -17,7 +17,7 @@ import {
 } from "../../app/host-interface.ts";
 import { createRouter, type LinkInterface, type MainHandlers } from "../../app/main/router.ts";
 import { fakeHost, hostNames, KINDS } from "./fake-host.ts";
-import { FORM, GOOD, ID, OTHER, wrongShapes } from "./good-arguments.ts";
+import { FORM, GOOD, ID, MAIN_ONLY, OTHER, wrongShapes } from "./good-arguments.ts";
 
 const CONTENT: Partial<Record<WindowKind, Content>> = {
   file: { kind: "file", channel: ID, thread: "t", bot: ID, source: { is: "path", path: "/a" } },
@@ -172,8 +172,7 @@ test("every request of the contract is answered, with a good argument, by some k
           answered.add(channel);
     }
   }
-  // The push requests are the main process's own: no window holds them.
-  const sent = Object.keys(REQUESTS).filter((channel) => !channel.startsWith("push:"));
+  const sent = Object.keys(REQUESTS).filter((channel) => !MAIN_ONLY.includes(channel));
   assert.deepEqual([...answered].sort(), sent.sort());
 });
 

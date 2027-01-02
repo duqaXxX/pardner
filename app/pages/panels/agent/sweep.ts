@@ -95,8 +95,8 @@ export function startAgentSweep({ host, reading, link, pages }: SweepDeps): () =
   function look(): void {
     const { light, devices } = link.get();
     const { reading: read, history } = reading.snapshot();
-    // Before `loaded` the link refuses every page.
-    if (light !== "connected" || !history.loaded) {
+    // Not `loaded`, which the device's copy also tells before the relay is there: a run started then can fail and wait for the next connection.
+    if (light !== "connected" || !history.settled) {
       stretch = {};
       return;
     }

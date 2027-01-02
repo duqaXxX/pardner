@@ -72,7 +72,7 @@ export interface FieldModel {
   /** The list's close button: the field empties and the search closes. */
   closeSearch(): void;
   /**
-   * The field's window went: the field empties and the search closes, so that no run goes on unseen and the cache's timer starts. `handsOver` is the other field starting a run:
+   * The field's window went: the field empties and the search closes, so that no run goes on unseen. `handsOver` is the other field starting a run:
    * whatever list is on screen may be that run's, and the field leaves it.
    */
   leave(handsOver?: boolean): void;

@@ -59,6 +59,8 @@ export interface PutOptions {
   closes?: boolean;
   /** The link's tag of a field message. */
   field?: MessageView["field"];
+  /** A step drawn from the copy alone. */
+  alone?: true;
 }
 
 /** The fields of a line as the daemon writes them; a test names what it changes. */
@@ -117,6 +119,7 @@ export class Session {
       ...(options.files && { files: options.files }),
       ...(field && { field }),
       ...(options.closes !== undefined && { closes: options.closes }),
+      ...(options.alone && { alone: true }),
     });
     this.views.push(view);
     this.state = takeViews(this.state, [view]);
@@ -142,12 +145,16 @@ export class Session {
   }
 
   /** A line with no fold words unless `fields` has them. */
-  line(title: string, fields: Record<string, unknown> = {}): Ref {
+  line(
+    title: string,
+    fields: Record<string, unknown> = {},
+    options: Pick<PutOptions, "alone"> = {},
+  ): Ref {
     return this.put(
       "line",
       BOT,
       { at: 0, ...task(title, fields) },
-      { re: this.turn, inThread: true },
+      { re: this.turn, inThread: true, ...options },
     );
   }
 
