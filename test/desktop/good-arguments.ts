@@ -24,21 +24,19 @@ export const PERSON = { address: "relay.example:7443", relayKey: "04ab", person:
 
 /** A good argument, or several where the shape is a union, for each request that takes one. */
 export const GOOD: Record<string, unknown[]> = {
-  "pairing:set-up": [{ address: PERSON.address, relayKey: "04ab", secret: "s", name: "Mac" }],
-  "pairing:retype-secret": [{ text: "s" }],
   "pairing:cancel": [{ confirmedUnreachable: true }],
-  "pairing:join": [{ address: PERSON.address, relayKey: "04ab", person: "p", name: "Mac" }],
   "pairing:recover": [PERSON],
-  "pairing:read-code": [{ text: "a code" }],
-  "share:open": [{ text: "a string" }],
+  "pairing:enter": [
+    { text: "a text", pasted: true, name: "Sam" },
+    { text: "", pasted: false },
+  ],
   "pairing:answer-devices": [{ kept: [ID] }, { kept: [] }],
   "pairing:answer-new-key": [{ make: true }],
   "pairing:give-up": [{ key: ID }],
   "pairing:change-relay": [{ address: PERSON.address }],
   "pairing:sheet-answer": [{ confirmed: true }],
   "pairing:key-answer": [{ key: "typed" }, {}],
-  "devices:inspect": [{ pairingString: "pairing" }],
-  "devices:confirm-add": [{ token: "t" }],
+  "devices:entry-add": [{ code: "0000-00000-0000" }],
   "devices:confirm-removal": [{ chosen: [ID], clicked: ID }],
   "push:register": [
     {
@@ -81,16 +79,31 @@ export const GOOD: Record<string, unknown[]> = {
         text: "do",
         files: [],
         images: [{ name: "a.png" }, { name: "b.png" }],
-        control: false,
-        open: false,
+      },
+    },
+    {
+      message: {
+        is: "control",
+        channel: ID,
+        bot: ID,
+        thread: REF,
+        do: "set",
+        folder: "/srv",
+        model: "opus",
+        effort: "high",
+        plan: true,
+        bypass: false,
+        path: "a/b.ts",
         panel: "files",
+        text: "/help",
         about: ABOUT,
+        files: [],
       },
     },
     ...[
       { type: "permission", allow: true },
-      { type: "question", answers: { q: ["a"] }, notes: { q: "n" } },
-      { type: "question", answers: { q: "a" }, notes: {} },
+      { type: "question", answers: { q: ["a"] } },
+      { type: "question", answers: { q: "a" } },
       { type: "shell", run: false },
       { type: "hold", send: true },
       { type: "terminal", go: true },
@@ -324,10 +337,6 @@ export const GOOD: Record<string, unknown[]> = {
         thread: REF,
         text: "do",
         images: [{ name: "a.png" }],
-        control: false,
-        open: false,
-        panel: "files",
-        about: ABOUT,
       },
       files: [],
     },
@@ -442,8 +451,9 @@ export function* wrongShapes(
 }
 
 const CARD_FIELDS = ["name", "description", "picture"];
-/** Where `null` is a value and no wrong shape of a request: a card's removal. */
+/** Where `null` is a value and no wrong shape of a request: a card's removal, and a `set` of no folder. */
 const NULLABLE: Record<string, string[]> = {
+  "channels:send": ["message.folder"],
   "bots:set-card": CARD_FIELDS,
   "bots:card-settled": CARD_FIELDS,
 };
@@ -489,7 +499,7 @@ export const FILE_OPEN = [
 /** A thread's note, which the main window alone sends: so it is no entry of `GOOD`, whose arguments every sender takes. */
 export const NOTE = { message: { is: "note", channel: ID, thread: REF, text: "why" } };
 
-/** A panel request's own fields, which no composer sends and the contract takes of the main and issue windows alone. */
+/** A panel request's own fields, which no composer sends and the sender check takes of the main, thread and issue windows alone. */
 export const PANEL_FIELDS = {
   sha: "ab".repeat(20),
   item: "pull",
@@ -512,12 +522,10 @@ export const OWN = { channel: ID, bot: ID };
 /** What the bound issue page sends, and the panel it names. */
 export const FORM = {
   issue: {
-    is: "prompt",
+    is: "control",
     channel: ID,
     bot: ID,
-    text: "/issue",
     files: [],
-    open: true,
     panel: "issue",
   },
 } as const;

@@ -38,7 +38,7 @@ let snapshot: SidebarSnapshot = {
   erased: new Set(),
   startEnded: true,
   names: { channels: new Map(), persons: new Map(), personIcons: new Map(), devices: new Map() },
-  arrangement: { askBeside: true, current: true, behind: false, notApplied: false },
+  arrangement: { askBeside: true, current: true, behind: false },
   generation: 0,
 };
 const listeners = new Set<() => void>();
@@ -75,9 +75,8 @@ function take(patch: Data) {
     askBeside: arrangement.askBeside,
     current: patch.current ?? arrangement.current,
     behind: patch.behind ?? arrangement.behind,
-    notApplied: patch.notApplied ?? arrangement.notApplied,
   };
-  if (patch.sections || "current" in patch || "behind" in patch || "notApplied" in patch)
+  if (patch.sections || "current" in patch || "behind" in patch)
     arrangement = { ...flags, ...(sections && { sections }) };
   if ("personName" in patch) personName = patch.personName;
   if ("personIcon" in patch) personIcon = patch.personIcon && new Uint8Array(patch.personIcon);
@@ -106,6 +105,7 @@ async function held<T>(method: string, answer: Promise<T>): Promise<T> {
 // The fake host, which the log also tells of each act asked: so that a test sees it in order with what the owner is asked.
 const logged: SidebarProps["host"] = {
   openWindow: (argument) => window.host.openWindow(argument),
+  acknowledgeUndelivered: (argument) => window.host.acknowledgeUndelivered(argument),
   popMenu: (argument) => held("popMenu", window.host.popMenu(argument)),
   switchPerson: (argument) => window.host.switchPerson(argument),
   addPerson: () => window.host.addPerson(),

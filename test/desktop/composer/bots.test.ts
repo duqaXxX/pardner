@@ -554,7 +554,11 @@ test("Return picks while the list is open, so nothing is sent; after a pick it s
   const after = context(CHANNEL_PLACE, { reading, busy: { picking: isPicking(s, env) } });
   assert.equal(canSend(after, draft(s.text, { label: s.label })), true);
   const made = plan(after, draft(s.text, { label: s.label }));
-  assert.equal(made.is === "send" && made.kind, 2, "the label is the bot, a prompt to it");
+  assert.equal(
+    made.is === "send" && made.message.is,
+    "prompt",
+    "the label is the bot, a prompt to it",
+  );
   assert.equal(made.is === "send" && made.message.is === "prompt" && made.message.bot, id(STUDIO));
 });
 

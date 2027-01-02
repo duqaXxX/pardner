@@ -11,8 +11,8 @@ import {
   readUsageWindow,
 } from "../../../app/pages/shared/reading/session-text.ts";
 import { readOwnerRequest } from "../../../src/notification/owner-request.ts";
-import { defaultsOf } from "../../../src/protocol/bot-state.ts";
-import { settingsOf } from "../../../src/protocol/fields.ts";
+import { defaultsOf, settingsOf } from "../../../src/protocol/bot-state.ts";
+import { type RowName, TABLE } from "../../../src/protocol/table.ts";
 import { random } from "../../support/random.ts";
 import { fileView, messageView } from "./fixtures.ts";
 
@@ -193,14 +193,12 @@ test("no reader throws on a good view with one field replaced by a hostile value
   const next = random(11);
   const goods = [
     messageView({
-      kind: 1,
+      row: "control-answer",
       text: {
         markdown: "x",
-        say: "notice",
         bind: { folder: "/a", state: "usable" },
         defaults: { model: "m", effort: "e", mode: "plan" },
         settings: { model: "m", effort: "e", mode: "plan", bypass: false },
-        answers: "ab".repeat(48),
       },
       files: [fileView(1, "a.png")],
       thread: [5, 6],
@@ -208,18 +206,18 @@ test("no reader throws on a good view with one field replaced by a hostile value
       to: 9,
     }),
     messageView({
-      kind: 2,
-      text: {
-        text: "go",
-        images: [{ at: 1, sha256: "a".repeat(64), name: "a.png" }],
-        control: true,
-        open: true,
-        panel: "files",
-      },
+      row: "prompt",
+      to: 9,
+      text: { text: "go", images: [{ at: 1, sha256: "a".repeat(64), name: "a.png" }] },
       files: [fileView(1, "a.png")],
     }),
     messageView({
-      kind: 8,
+      row: "control",
+      to: 9,
+      text: { do: "open", panel: "files", about: { channel: "ab".repeat(32) } },
+    }),
+    messageView({
+      row: "channel",
       text: {
         folder: "/a",
         state: "usable",
@@ -228,8 +226,9 @@ test("no reader throws on a good view with one field replaced by a hostile value
       },
     }),
     messageView({
-      kind: 9,
+      row: "request",
       text: {
+        at: 0,
         title: "t",
         request: {
           type: "setup",
@@ -241,33 +240,17 @@ test("no reader throws on a good view with one field replaced by a hostile value
       },
     }),
     messageView({
-      kind: 1,
+      row: "line",
       text: {
-        say: "task",
-        task: {
-          title: "t",
-          status: "pending",
-          preview: { title: "t", summary: "s", body: "b" },
-          fold: ["a", "b"],
-        },
+        at: 0,
+        title: "t",
+        status: "pending",
+        preview: { title: "t", summary: "s", body: "b" },
+        fold: ["a", "b"],
       },
     }),
-    messageView({
-      kind: 1,
-      text: {
-        say: "turn-end",
-        markdown: "5s",
-        usage: { at: 1, session: { percent: 1, resetsAt: null } },
-      },
-    }),
-    messageView({
-      kind: 1,
-      text: {
-        say: "turn-end",
-        markdown: "5s",
-        usage: { at: 1, session: { percent: 1, resetsAt: null } },
-      },
-    }),
+    messageView({ row: "work-done", text: { duration: "5s", usage: { at: 1, cost: 1 } } }),
+    messageView({ row: "closing", text: { texts: ["x"], cut: true } }),
   ];
   for (let i = 0; i < 3000; i++) {
     const good = structuredClone(goods[i % goods.length]) as unknown as Record<string, unknown>;
@@ -282,14 +265,13 @@ test("no reader throws on a good view with one field replaced by a hostile value
 test("a content mutated at one place of its JSON is read or skipped, never thrown", () => {
   const next = random(13);
   const content = JSON.stringify({
-    say: "task",
     markdown: "x",
-    task: {
-      title: "t",
-      status: "pending",
-      fold: ["a", "b"],
-      preview: { title: "t", summary: "s", body: "b\nc" },
-    },
+    at: 0,
+    title: "t",
+    status: "pending",
+    fold: ["a", "b"],
+    preview: { title: "t", summary: "s", body: "b\nc" },
+    texts: ["a"],
     images: [{ at: 1, sha256: "a".repeat(64), name: "a.png" }],
     text: "abc",
     usage: { at: 1, week: { percent: 1, resetsAt: null } },
@@ -302,10 +284,10 @@ test("a content mutated at one place of its JSON is read or skipped, never throw
         : content.slice(0, cut) +
           String.fromCharCode(Math.floor(next() * 0xffff)) +
           content.slice(cut + 1);
-    for (const kind of [1, 2, 5, 8, 9, 10, 11])
+    for (const row of Object.keys(TABLE) as RowName[])
       assert.doesNotThrow(
-        () => readMessage(messageView({ kind, text: mutated })),
-        `kind ${kind}, ${mutated}`,
+        () => readMessage(messageView({ row, text: mutated })),
+        `${row}, ${mutated}`,
       );
     assert.doesNotThrow(() => readOwnerRequest(mutated));
   }

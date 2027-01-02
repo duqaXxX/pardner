@@ -28,7 +28,6 @@ export function channelMenu({
   tree,
   ready,
   current,
-  faulted,
 }: {
   channel: Hex;
   tree: Tree;
@@ -36,13 +35,12 @@ export function channelMenu({
   ready: boolean;
   /** The sections are read. */
   current: boolean;
-  faulted: readonly Hex[];
 }): MenuItem[] {
   const home = homeOf(tree, channel)?.id;
   const step = (way: "up" | "down", label: string) =>
     moveStep(tree, channel, way) ? [item(MOVE_WORDS[way], label, current)] : [];
   return [
-    item("rename", "Rename…", ready && !faulted.includes(channel)),
+    item("rename", "Rename…", ready),
     item("settings", "Channel Settings…"),
     item("delete", "Delete Channel…", ready),
     {
@@ -64,14 +62,8 @@ export function channelMenu({
 }
 
 /** The entries of the channel header's `…`. */
-export const headerMenu = ({
-  ready,
-  faulted,
-}: {
-  ready: boolean;
-  faulted: boolean;
-}): MenuItem[] => [
-  item("rename", "Rename…", ready && !faulted),
+export const headerMenu = ({ ready }: { ready: boolean }): MenuItem[] => [
+  item("rename", "Rename…", ready),
   item("settings", "Channel Settings…"),
   item("delete", "Delete Channel…", ready),
 ];

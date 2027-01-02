@@ -6,13 +6,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BotReader } from "../../src/protocol/bot-reader.ts";
-import { bytesEqual } from "../../src/protocol/bytes.ts";
-import { idKey, recipientsOf } from "../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../src/protocol/epochs.ts";
+import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
+import { head, rowOf } from "../../src/protocol/items.ts";
 import { labelBytes } from "../../src/protocol/labels.ts";
 import { decodeMessage, encodeHeader, type Message } from "../../src/protocol/messages.ts";
 import { Run } from "../../src/protocol/outbox.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { openAt, Reading } from "../../src/protocol/reading.ts";
 import type { Sequence } from "../../src/relay/sequence.ts";
 import { platform } from "../relay/support.ts";
@@ -28,16 +28,7 @@ import {
   signedDeletion,
 } from "../relay/world.ts";
 import { copyKept, idList } from "../support/records.ts";
-import {
-  historySeal,
-  kinds,
-  play,
-  prompt,
-  receivingOf,
-  type Scene,
-  scene,
-  Wire,
-} from "./reading-world.ts";
+import { kinds, play, prompt, receivingOf, type Scene, scene } from "./reading-world.ts";
 
 /** A reading that has been served by `wire` and has read it to the end. */
 function read(s = scene()) {
@@ -72,18 +63,20 @@ test("a read folds the logs, gives each message at its place with the epoch key,
   assert.deepEqual(r.channels(), [s.channel]);
   // The place carries what BotReader needs: it asks for the start of a prompt of this incarnation.
   const bot = new BotReader(platform, s.bot.id, s.wire.incarnation, new Run(platform));
-  const step = bot.read(message.message, message.place, () => "gone");
+  bot.read(message.message, message.place, () => "gone");
   assert.deepEqual(
-    step.notices.map((n) => n.kind),
-    [3],
+    bot.caughtUp().notices.map((n) => rowOf(n)),
+    ["started"],
   );
 });
 
-test("the model's open(): an epoch at the logs' lengths opens the channel, a device entry after it closes it, and a new epoch opens it again", () => {
+test("the model's open(): an epoch at each member's generation opens the channel, an add leaves it open, a new generation closes it, and a new epoch opens it again", () => {
   const s = scene();
   s.epoch();
   assert.equal(read(s).r.channel(s.channel)?.open, true);
   s.entry(s.alice.add(s.log, keyed()));
+  assert.equal(read(s).r.channel(s.channel)?.open, true, "keys design 5");
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
   const closed = read(s).r.channel(s.channel);
   assert.equal(closed?.open, false);
   assert.equal(closed?.key !== undefined, true, "it still holds the key of its current epoch");
@@ -149,12 +142,15 @@ test("an item served under a kind its bytes are not of is a fault, never skipped
   }
 });
 
-test("an item of its kind that this reader cannot decode is skipped with no fault: a message of a kind a newer app or bot sends, a deletion of a newer form", () => {
+test("an item of its kind that this reader cannot decode is skipped with no fault: a message or a deletion of a newer form", () => {
   const s = scene();
   const e = s.epoch();
-  // A message whose header kind is one past what this reader knows: its bytes carry the message label and do not decode here.
-  const known = message(s.alice.first, s.channel, e, { kind: 14, name: fill(1, 16) });
-  const other = message(s.alice.first, s.channel, e, { kind: 15, name: fill(1, 16) });
+  // A message whose `closes` byte holds what this reader does not know: its bytes carry the message label and do not decode here.
+  const known = message(s.alice.first, s.channel, e, {
+    ...head("channel-name"),
+    name: fill(1, 16),
+  });
+  const other = message(s.alice.first, s.channel, e, { ...head("person"), name: fill(1, 16) });
   const header = encodeHeader((decodeMessage(known.signed) as { value: Message }).value.header);
   const otherHeader = encodeHeader(
     (decodeMessage(other.signed) as { value: Message }).value.header,
@@ -163,7 +159,7 @@ test("an item of its kind that this reader cannot decode is skipped with no faul
   const at = known.signed.findIndex((_, i) => header.every((b, j) => known.signed[i + j] === b));
   assert.ok(off >= 0 && at >= 0);
   const newer = known.signed.slice();
-  newer[at + off] = 99;
+  newer[at + off + 1] = 2; // the byte after `topic`, where the two headers differ
   assert.equal(decodeMessage(newer).ok, false, "the bytes do not decode as a message here");
   s.wire.put(4, signedBy(s.alice.first, newer));
   // A deletion's label, then bytes no deletion of today holds.
@@ -181,6 +177,65 @@ test("an item of its kind that this reader cannot decode is skipped with no faul
   assert.equal(r.kept.ids.length, s.wire.items.length, "both are kept as read");
 });
 
+test("messages rule 7: an unknown signed entry stops a device, with nothing stored as a fault: a device, a member or an epoch entry of a newer form [model]", () => {
+  /** `signed` with the byte of its kind, at `at` past its label, one this version does not know. */
+  const otherKind = (label: "device-entry" | "member-entry", signed: Uint8Array, at: number) => {
+    const bytes = signed.slice();
+    bytes[labelBytes(label).length + at] = 9;
+    return bytes;
+  };
+  // Past the label: the person or the channel (1 + 32), the sequence number (8), the entry before (1 + 32).
+  const KIND_AT = 33 + 8 + 33;
+  const cases: [string, (s: Scene) => number][] = [
+    [
+      "a device entry of a new kind",
+      (s) => {
+        const removal = s.alice.remove(s.log, s.bot).signed;
+        const bytes = otherKind("device-entry", removal, KIND_AT);
+        return s.wire.put(1, signedBy(s.alice.first, bytes));
+      },
+    ],
+    [
+      "a member entry of a new kind",
+      (s) => {
+        const add = { kind: "add", person: fill(9), role: "member" };
+        const made = memberEntry(s.alice, s.members, add).signed;
+        const bytes = otherKind("member-entry", made, KIND_AT);
+        return s.wire.put(2, signedBy(s.alice.first, bytes));
+      },
+    ],
+    [
+      "an epoch entry with a field more",
+      (s) => {
+        s.epoch();
+        const made = s.wire.items.pop();
+        assert.ok(made?.kind === 3);
+        return s.wire.put(3, signedBy(s.alice.first, new Uint8Array([...made.signed, 0])));
+      },
+    ],
+  ];
+  for (const [what, place] of cases) {
+    const s = scene();
+    const at = place(s);
+    s.entry(s.alice.add(s.log, keyed())); // after it: not reached
+    const r = new Reading(s.who);
+    const outs = play(r, [s.wire.served(), ...s.wire.read()]);
+    assert.deepEqual(kinds(outs), ["incarnation", "read", "update-needed"], what);
+    assert.equal(r.state, "update-needed", what);
+    assert.equal(r.sendable, false, what);
+    assert.equal(r.kept.putBack, false, what);
+    // Nothing of the entry is held, so a version that reads it goes on from here.
+    assert.deepEqual([r.cursor, r.kept.ids.length, r.kept.items.length], [at, at, at], what);
+    assert.equal(r.kept.head, undefined, what);
+    // The next connection meets the same entry and stops the same way, still with no fault.
+    r.dropped();
+    assert.equal(r.state, "update-needed", what);
+    const again = play(r, [s.wire.served(), ...s.wire.read(at)]);
+    assert.deepEqual(again.at(-1), { do: "update-needed" }, what);
+    assert.ok(!again.some((o) => o.do === "fault"), what);
+  }
+});
+
 test("a device log of another person, a bad entry, and an epoch entry no log supports each stop the reading with a fault", () => {
   const stranger = person();
   const s = scene();
@@ -192,7 +247,7 @@ test("a device log of another person, a bad entry, and an epoch entry no log sup
   assert.equal(read(second).r.state, "fault");
   const t = scene();
   const forged = t.alice.add(t.log, keyed());
-  t.wire.put(1, { signed: forged.signed, sig: new Uint8Array(64) });
+  t.wire.put(1, { signed: forged.signed, sig: new Uint8Array(3309) });
   assert.equal(read(t).r.state, "fault");
   const u = scene();
   const e = u.epoch();
@@ -217,7 +272,7 @@ test("an item at a position where the device holds another, or a relay that ends
   s.wire.put(4, prompt(s, { id: s.epochs.at(-1)?.id as Uint8Array, key: fill(1) }, fill(8, 16)));
   const r = new Reading(s.who, stored);
   const outs = play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.deepEqual(outs.at(-1), { do: "give-back", head: head.head, sig: head.sig });
+  assert.deepEqual(outs.at(-1), { do: "give-back", head: head.head, mark: head.mark });
   assert.equal(r.state, "giving-back");
   assert.equal(r.sendable, false);
   assert.deepEqual(r.gaveBack(11), [{ do: "put-back" }]);
@@ -294,25 +349,16 @@ test("a result 0 means the relay holds the head: the difference lies past it and
   assert.deepEqual(gone.at(-1), { do: "put-back" }, "L9: no head, no proof");
 });
 
-test("a device gives back only the head the relay signed: a head with a signature the relay did not make, or under another key, is never kept [model]", () => {
+test("a device keeps a head's mark as the relay gave it, checking the length and the running hash alone [model]", () => {
   const s = scene();
-  const forged = s.wire.head();
+  s.epoch();
+  // The mark is the relay's to check (keys design 6): any 32 bytes are kept, and given back as they came.
   const r = new Reading(s.who);
-  const outs = play(r, [
-    s.wire.served(),
-    ...s.wire.read().slice(0, -1),
-    { ...forged, sig: new Uint8Array(64).fill(9) },
-  ]);
-  assert.deepEqual(outs.at(-1), { do: "fault", why: "a head the relay did not sign" });
-  assert.equal(r.kept.head, undefined);
-  // Under a key of a stranger's own.
-  const stranger = new Wire();
-  stranger.items = s.wire.items;
-  const t = new Reading(s.who);
-  play(t, [s.wire.served(), ...stranger.read()]);
-  assert.equal(t.kept.head, undefined);
-  assert.equal(t.state, "fault");
-  // A head the relay signed whose running hash is not the one of the items it gave.
+  const made = { ...s.wire.head(), mark: new Uint8Array(32).fill(9) };
+  play(r, [s.wire.served(), ...s.wire.read().slice(0, -1), made]);
+  assert.equal(r.state, "rest");
+  assert.deepEqual(r.kept.head?.mark, made.mark);
+  // A head whose running hash is not the one of the items it gave is a fault, whatever its mark.
   const u = new Reading(s.who);
   const frames = s.wire.read();
   const lie = s.wire.head(s.wire.items.length, new Uint8Array(32).fill(5));
@@ -414,7 +460,7 @@ test("RD 6.3, M3: a push is taken as a read's answer is: its items go in order, 
   assert.equal(r.kept.head?.head.n, s.wire.items.length);
 });
 
-test("RD 6.3, M3: while a push is read the device is not at rest, and seals come before the items of a push [model]", () => {
+test("RD 6.3, M3: while a push is read the device is not at rest [model]", () => {
   const s = scene();
   const epoch = s.epoch();
   const r = read(s).r;
@@ -505,36 +551,6 @@ test("RD 6.3, M3: a device removed in a round is pushed removed, not the message
   assert.deepEqual(kinds(outs), ["give-back"]);
   assert.equal(r.cursor, s.wire.items.length - 1, "the message was not taken");
   assert.deepEqual(r.gaveBack(0), [{ do: "refused", reason: 1 }]);
-});
-
-test("a key reaches the device by a history seal that comes before the epoch's entry; none when it fails the commitment and no seal is given", () => {
-  const s = scene();
-  // Every seal in the entry is of another key: it fails the commitment, whoever opens it.
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((r) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, r.id, r.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals });
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  const without = new Reading(s.who);
-  play(without, [s.wire.served(), ...s.wire.read()]);
-  assert.equal(without.channel(s.channel)?.key, undefined, "its own seal fails the commitment");
-  s.wire.seals = [historySeal(held, s.alice.first, s.bot, epoch.key)];
-  const r = new Reading(s.who);
-  play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.deepEqual(
-    r.channel(s.channel)?.key,
-    epoch.key,
-    "the seals come before the items, and wait for the log",
-  );
-  // A seal made for another device opens nothing for this one.
-  s.wire.seals = [historySeal(held, s.alice.first, keyed("bot"), epoch.key)];
-  const t = new Reading(s.who);
-  play(t, [s.wire.served(), ...s.wire.read()]);
-  assert.equal(t.channel(s.channel)?.key, undefined);
 });
 
 /** An epoch entry of the scene's channel signed by `device`, at the heads the scene's logs have now, not put on the wire. */
@@ -646,84 +662,16 @@ test("nothing is taken before served or after the connection dropped", () => {
   assert.deepEqual(play(r, s.wire.push(s.wire.items.length - 1)), []);
 });
 
-test("a seal list before served opens no key: nothing of a read is taken until the relay answered the proof", () => {
-  const s = scene();
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals }); // its own seals fail the commitment: only a history seal opens it
-  const r = new Reading(s.who);
-  play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.equal(r.channel(s.channel)?.key, undefined, "no key yet");
-  r.dropped();
-  const history = historySeal(s.epochs.at(-1) as never, s.alice.first, s.bot, epoch.key);
-  assert.deepEqual(play(r, [{ type: "seals", items: [history] }]), []);
-  assert.equal(r.channel(s.channel)?.key, undefined, "a seal before served is not used");
-  play(r, [
-    s.wire.served(),
-    { type: "position", from: 0, incarnation: s.wire.incarnation },
-    { type: "seals", items: [history] },
-  ]);
-  assert.deepEqual(r.channel(s.channel)?.key, epoch.key, "after served it is");
-});
-
-test("a head the relay did not sign, before served, is no fault, and nothing of it is taken", () => {
+test("a head that does not hold, before served, is no fault, and nothing of it is taken", () => {
   const s = scene();
   const r = new Reading(s.who);
-  const bad = { ...s.wire.head(), sig: fill(1, 64) };
+  const bad = s.wire.head(undefined, fill(1));
   assert.deepEqual(play(r, [bad]), []);
   assert.notEqual(r.state, "fault");
   assert.ok(
     kinds(play(r, [s.wire.served(), ...s.wire.read()])).includes("rest"),
     "the read that follows rests",
   );
-});
-
-test("a history seal of an earlier read is not kept for a later one: a new read has the relay's list as it stands", () => {
-  const s = scene();
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals });
-  s.wire.seals = [historySeal(s.epochs.at(-1) as never, s.alice.first, s.bot, epoch.key)];
-  const r = new Reading(s.who);
-  play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.deepEqual(r.channel(s.channel)?.key, epoch.key);
-  r.dropped();
-  s.wire.incarnation = fill(9, 16);
-  s.wire.seals = [];
-  play(r, [s.wire.served(), ...s.wire.read(0)]);
-  assert.equal(r.channel(s.channel)?.key, undefined, "the stale seal is gone");
-});
-
-test("a history seal whose maker no log names is gone once the read rests: the log growing later does not revive it", () => {
-  const s = scene();
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals }); // its own seals fail the commitment: only a history seal opens it
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  // Another person's device: the relay serves every kept seal to every active device.
-  const stranger = keyed("bot");
-  s.wire.seals = [historySeal(held, stranger, s.bot, epoch.key)];
-  const r = new Reading(s.who);
-  play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.equal(r.state, "rest");
-  assert.equal(r.channel(s.channel)?.key, undefined, "no log names its maker");
-  const before = s.wire.items.length;
-  s.entry(s.alice.add(s.log, stranger)); // its maker is named after rest
-  play(r, s.wire.push(before));
-  assert.equal(r.channel(s.channel)?.key, undefined, "the seal was dropped at rest, not kept");
 });
 
 test("a refusal's give-back that ends with no answer through dropped() is owed at the next refusal", () => {
@@ -736,29 +684,57 @@ test("a refusal's give-back that ends with no answer through dropped() is owed a
   assert.deepEqual(kinds(r.take({ type: "refused", reason: 2 })), ["give-back"]);
 });
 
-test("openAt: the epoch's device heads are the log's length and no member-set change follows its member head (design 3.4) [model]", () => {
-  const epoch = (memberHead: number, ...devices: number[]) =>
+test("openAt: the epoch names each member's current generation and no member-set change follows its member head (keys design 5) [model]", () => {
+  // A person's log as `openAt` reads it: the genesis, whose id names the person and its first generation, then the entries given.
+  const log = (person: Bytes, ...entries: ["add" | "renew", Bytes][]) =>
+    [["genesis", person] as const, ...entries].map(([kind, id]) => ({
+      id,
+      entry: { kind, ...(kind !== "add" && { reading: { key: id } }) },
+    })) as unknown as LoggedEntry[];
+  const [alice, bob, next] = [fill(2), fill(3), fill(4)];
+  const epoch = (memberHead: number, ...seals: [Bytes, Bytes][]) =>
     ({
       id: fill(1),
       entry: {
         memberHead: { length: memberHead },
-        deviceHeads: devices.map((length) => ({ length })),
+        seals: seals.map(([person, generation]) => ({ person, generation })),
       },
     }) as never;
   const members = (...changes: boolean[]) =>
     changes.map((changesMembers) => ({ changesMembers })) as never;
-  assert.equal(openAt(undefined, members(false), 3), false, "no epoch");
-  assert.equal(openAt(epoch(1, 3), members(false), 3), true);
-  assert.equal(openAt(epoch(1, 2), members(false), 3), false, "a device entry after the heads");
-  assert.equal(openAt(epoch(1, 3, 2), members(false), 3), false, "one member's head behind");
-  assert.equal(openAt(epoch(1, 3), members(false, false), 3), true, "a change that adds no member");
+  const one = [log(alice)];
+  assert.equal(openAt(undefined, members(false), one), false, "no epoch");
+  assert.equal(openAt(epoch(1, [alice, alice]), members(false), one), true);
   assert.equal(
-    openAt(epoch(1, 3), members(false, true), 3),
+    openAt(epoch(1, [alice, alice]), members(false), [log(alice, ["add", next])]),
+    true,
+    "a device added since",
+  );
+  assert.equal(
+    openAt(epoch(1, [alice, alice]), members(false), [log(alice, ["renew", next])]),
+    false,
+    "a new generation since",
+  );
+  assert.equal(
+    openAt(epoch(1, [alice, alice], [bob, bob]), members(false), [
+      ...one,
+      log(bob, ["renew", next]),
+    ]),
+    false,
+    "one member's generation behind",
+  );
+  assert.equal(
+    openAt(epoch(1, [alice, alice]), members(false, false), one),
+    true,
+    "a change that adds no member",
+  );
+  assert.equal(
+    openAt(epoch(1, [alice, alice]), members(false, true), one),
     false,
     "a change of the member set after the head",
   );
   assert.equal(
-    openAt(epoch(2, 3), members(false, true), 3),
+    openAt(epoch(2, [alice, alice]), members(false, true), one),
     true,
     "a change the epoch already counted",
   );
@@ -784,9 +760,10 @@ test("a second identity of the reading, a recovery key, opens an epoch by its se
   assert.deepEqual(r.channel(s.channel)?.key, epoch.key);
   const [state] = r.epochStates();
   assert.equal(state?.open, true);
-  assert.equal(state?.sealedTo.length, recipientsOf(platform, s.log).length);
-  assert.ok(
-    state?.sealedTo.some((id) => bytesEqual(id, identity.id)),
+  // The generation it is sealed to is the genesis's: the bot got its secret from the `add`, which is none of this list.
+  assert.deepEqual(
+    state?.sealedTo.map(idKey).sort(),
+    [s.alice.first.id, identity.id].map(idKey).sort(),
     "its entry names the recovery key",
   );
 });
@@ -811,36 +788,6 @@ test("a recovery key held after the read opens the epochs it was sealed in; a se
   assert.equal(r.epochStates()[0]?.open, true);
 });
 
-test("a history seal to a recovery key opens an epoch that its entry sealed to none the device holds", () => {
-  const s = scene();
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, s.log).map((x) => {
-    const sealed = sealEpochKey(platform, s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = s.epoch({ seals });
-  const held = s.epochs.at(-1);
-  assert.ok(held);
-  const { who, identity } = recovering(s);
-  const next = keyed();
-  s.wire.seals = [historySeal(held, s.alice.first, { ...next, id: next.recoveryId }, epoch.key)];
-  const r = new Reading({
-    ...who,
-    recoveries: [{ id: next.recoveryId, receiving: receivingOf(next) }],
-  });
-  play(r, [s.wire.served(), ...s.wire.read()]);
-  assert.deepEqual(r.channel(s.channel)?.key, epoch.key);
-  assert.deepEqual(
-    r.epochStates()[0]?.sealedTo.at(-1),
-    next.recoveryId,
-    "the history seal counts as a seal to it",
-  );
-  const without = new Reading({ ...who, recoveries: [identity] });
-  play(without, [s.wire.served(), ...s.wire.read()]);
-  assert.equal(without.channel(s.channel)?.key, undefined);
-});
-
 test("bot lights 3.4: a present of a served reading is the set as the relay gave it, and changes nothing the reading holds", () => {
   const { r } = read();
   const [cursor, head, state] = [r.cursor, r.kept.head, r.state];
@@ -863,12 +810,21 @@ test("relay version 6: an about-is of a served reading is the version as the rel
   assert.equal(r.state, state, "still at rest");
 });
 
+/** An item that faults the reading: bytes that do not open with its kind's label. */
+const NOT_ITS_KIND = {
+  type: "item",
+  position: 0,
+  kind: 1,
+  signed: fill(1, 40),
+  sig: fill(2, 64),
+} as const;
+
 test("relay version 6: an about-is before the relay served the connection, or after a fault, is no output", () => {
   const s = scene();
   assert.deepEqual(new Reading(s.who).take({ type: "about-is", version: "0.17.0" }), []);
   const t = scene();
   const faulted = new Reading(t.who);
-  play(faulted, [t.wire.served(), { type: "head", n: 1, chain: fill(1), sig: fill(1, 64) }]);
+  play(faulted, [t.wire.served(), NOT_ITS_KIND]);
   assert.deepEqual(faulted.take({ type: "about-is", version: "0.17.0" }), []);
 });
 
@@ -883,7 +839,7 @@ test("#705: a min-app-is of a served reading is the minimum as the relay gave it
   assert.deepEqual(new Reading(scene().who).take(frame), []);
   const t = scene();
   const faulted = new Reading(t.who);
-  play(faulted, [t.wire.served(), { type: "head", n: 1, chain: fill(1), sig: fill(1, 64) }]);
+  play(faulted, [t.wire.served(), NOT_ITS_KIND]);
   assert.deepEqual(faulted.take(frame), []);
 });
 
@@ -893,7 +849,7 @@ test("bot lights 3.4: a present before the relay served the connection, or after
   assert.deepEqual(r.take({ type: "present", bots: [fill(0x31)] }), [], "before served");
   const t = scene();
   const faulted = new Reading(t.who);
-  play(faulted, [t.wire.served(), { type: "head", n: 1, chain: fill(1), sig: fill(1, 64) }]);
+  play(faulted, [t.wire.served(), NOT_ITS_KIND]);
   assert.equal(faulted.state, "fault");
   assert.deepEqual(faulted.take({ type: "present", bots: [] }), [], "a final state takes nothing");
 });
@@ -906,7 +862,7 @@ test("a remove, and a reset that drops devices, emit `removed` with the devices 
   const epoch = s.epoch();
   s.wire.put(4, prompt(s, epoch, fill(6, 16), 1));
   const removeAt = s.entry(s.alice.remove(s.log, x));
-  s.wire.put(4, prompt(s, epoch, fill(7, 16), 2));
+  s.wire.put(4, prompt(s, s.epoch(), fill(7, 16), 2)); // the removal closed the first epoch
   const next = keyed("app");
   const resetAt = s.entry(
     s.alice.entry(
@@ -944,4 +900,118 @@ test("an entry that removes no device emits no `removed`, and a reading that sta
       [{ do: "removed", devices: [x.id], position: at }],
       "every pass from position 0 says it",
     );
+});
+
+/** The scene's platform, whose key store fails at its first `times` opens, as a Secure Enclave that does not answer. */
+function faulting(times: number) {
+  const counted = { opens: 0 };
+  const on: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) => {
+      if (++counted.opens <= times) throw new Error("the key store failed");
+      return platform.hpkeOpen(...a);
+    },
+  });
+  return { on, counted };
+}
+
+test("keys design 3: a start with no message asks for one seal, whatever the generations the log holds", () => {
+  const s = scene();
+  for (let i = 0; i < 9; i++) s.entry(s.alice.entry(s.log, { kind: "renew" }));
+  const { on, counted } = faulting(0);
+  const r = new Reading({ ...s.who, platform: on });
+  play(r, [s.wire.served(), ...s.wire.read()]);
+  assert.equal(r.state, "rest");
+  assert.equal(counted.opens, 1);
+  assert.equal(r.secrets.size, 10);
+});
+
+test("keys design 3: a key store that fails leaves the secrets not learned, faults nothing, and is asked again at the next rest", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  const { on, counted } = faulting(1);
+  const r = new Reading({ ...s.who, platform: on });
+  const outs = play(r, [s.wire.served(), ...s.wire.read()]);
+  assert.deepEqual(kinds(outs), ["incarnation", "read", "rest"]);
+  assert.equal(r.cursor, s.wire.items.length, "every entry folded is a position read");
+  assert.equal(r.unlearned, true);
+  assert.equal(r.secret, undefined);
+  assert.equal(r.channel(s.channel)?.key, undefined);
+  assert.equal(counted.opens, 1, "not asked again before the next rest");
+  // A head pushed with nothing new is a rest too.
+  play(r, [s.wire.head()]);
+  assert.equal(r.unlearned, false);
+  assert.deepEqual(r.channel(s.channel)?.key, epoch.key);
+  assert.ok(r.secret);
+});
+
+test("keys design 3: a key store that fails under a message keeps its place, and the rest of that read learns the key", () => {
+  const s = scene();
+  const epoch = s.epoch();
+  s.wire.put(4, prompt(s, epoch));
+  const { on } = faulting(1);
+  const r = new Reading({ ...s.who, platform: on });
+  const outs = play(r, [s.wire.served(), ...s.wire.read()]);
+  const message = outs.find((o) => o.do === "message");
+  assert.ok(message?.do === "message");
+  assert.equal(message.place.key, undefined);
+  assert.equal(r.state, "rest");
+  assert.equal(r.cursor, s.wire.items.length);
+  assert.deepEqual(r.channel(s.channel)?.key, epoch.key);
+});
+
+// Keys design 5, the model's "a message is written under the generation its epoch names": an honest relay places none after the
+// entry that made the next generation, so one there is a relay at fault's, in a whole read too.
+const given = (outs: ReturnType<typeof play>) =>
+  outs.flatMap((o) => (o.do === "message" ? [o] : []));
+/** What alice's first app is given of `s`'s wire, read to the end. */
+const appGiven = (s: Scene) => {
+  const who = { ...s.who, self: s.alice.first.id, receiving: receivingOf(s.alice.first) };
+  const r = new Reading(who);
+  const outs = play(r, [s.wire.served(), ...s.wire.read()]);
+  assert.equal(r.state, "rest");
+  return given(outs);
+};
+/** What a bot starts or says of the messages its reading of `s`'s wire gives. */
+const botNotices = (s: Scene) => {
+  const bot = new BotReader(platform, s.bot.id, s.wire.incarnation, new Run(platform));
+  for (const o of given(read(s).outs)) bot.read(o.message, o.place, () => "gone");
+  return bot.caughtUp().notices.map((n) => rowOf(n));
+};
+/** A scene whose first epoch a new generation closed, with a prompt under it placed after. */
+const promptAfterClose = () => {
+  const s = scene();
+  const old = s.epoch();
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
+  s.wire.put(4, prompt(s, old));
+  return s;
+};
+
+test("keys design 5: a prompt placed under a closed epoch by a device still active is shown by no app [model]", () => {
+  assert.deepEqual(appGiven(promptAfterClose()), []);
+});
+
+test("keys design 5: a prompt placed under a closed epoch is not run by the bot [model]", () => {
+  const s = promptAfterClose();
+  assert.deepEqual(given(read(s).outs), []);
+  assert.deepEqual(botNotices(s), []);
+});
+
+test("keys design 5: a removed device's message placed after its removal, under the epoch the removal closed, is given to nobody [model]", () => {
+  const s = scene();
+  const phone = keyed("app");
+  s.entry(s.alice.add(s.log, phone));
+  const old = s.epoch();
+  s.entry(s.alice.remove(s.log, phone));
+  s.wire.put(4, message(phone, s.channel, old, { name: fill(8, 16) }));
+  const { r, outs } = read(s); // the bot's reading
+  assert.equal(r.state, "rest");
+  assert.deepEqual(given(outs), []);
+});
+
+test("keys design 5: a prompt placed before the new generation is still shown and run, in a whole read [model]", () => {
+  const s = scene();
+  s.wire.put(4, prompt(s, s.epoch()));
+  s.entry(s.alice.entry(s.log, { kind: "renew" }));
+  assert.equal(appGiven(s).length, 1);
+  assert.deepEqual(botNotices(s), ["started"]);
 });

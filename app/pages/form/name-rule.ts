@@ -3,9 +3,9 @@
  * ASCII (`a-z 0-9 - _`, 1 to `MAX_CHANNEL_NAME`). The field changes what is typed or pasted: uppercase to lowercase, a space
  * or a run of spaces to one `-`, an accented letter to its base letter, any other character is not inserted
  * and the line says what is allowed, and a paste is cut at that length with a notice. The protocol checks the same
- * rule for kind 14.
+ * rule for a channel's name.
  */
-import { MAX_CHANNEL_NAME } from "../../../src/protocol/profile.ts";
+import { MAX_CHANNEL_NAME } from "../../../src/protocol/profile-rules.ts";
 
 const NOT_ALLOWED = "Only a to z, 0 to 9, - and _ are allowed in a channel name.";
 const CUT = `A channel name has at most ${MAX_CHANNEL_NAME} characters: the rest was cut.`;

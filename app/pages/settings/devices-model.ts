@@ -1,26 +1,23 @@
 /**
  * The state of the Devices and Bots panes, one for both (P9 design 4.5): the device
- * list, the page open over it, the pairing string and what the link said of it, the QR code of the values
- * an iPhone scans (iPhone app design, M8), and the devices ticked for a removal. The link decides; this holds what the page needs between two of its states.
+ * list, the page open over it, the text that lets a device or a bot in with its QR code and the code typed
+ * (entry design 6), and the devices ticked for a removal. The link decides; this holds what the page needs between two of its states.
  *
- * An answer applies to the form or the confirmation it was asked on: typing or leaving the page drops it, a
- * change of pane does not. While one is awaited no other page opens, so a refusal has its page to be read on.
- * An add or a removal that was asked stands whatever the page shows meanwhile.
+ * An answer applies to the page or the confirmation it was asked on: leaving it drops the answer. Leaving the
+ * add page, by its button, another pane or the window's close, also drops its text; a removal's confirmation
+ * stays over a change of pane. While an add or a removal is awaited no other page opens, and what was asked
+ * stands whatever the page shows meanwhile.
  */
+import { readEntryCode } from "../../../src/protocol/symbols.ts";
 import type { ArgOf, DeviceRow, DevicesState, Results } from "../../host-interface.ts";
-import { writeJoinCode } from "../../join-code.ts";
 import { FAILED } from "../shared/sentences.ts";
 import { held } from "../shared/store.ts";
-import { choices, type Refusal, refusalLine, removalLine } from "./devices-words.ts";
+import { choices, refusalLine, removalLine } from "./devices-words.ts";
 
 /** The pane a page was opened from: Devices and Bots each show their own and never the other's. */
 export type DevicePane = "Devices" | "Bots";
 export type Page = "list" | "add" | "remove";
-export type Candidate = Extract<Results["devices:inspect"], { is: "candidate" }>;
-export type Handoff = NonNullable<Results["devices:handoff"]>;
 
-/** The longest string `devices:inspect` takes. */
-const MOST = 4096;
 const NONE: DevicesState = {
   rows: [],
   pendingEntry: false,
@@ -35,14 +32,13 @@ export interface DevicesPaneState {
   readonly devices: DevicesState;
   readonly page: Page;
   readonly owner: DevicePane;
-  readonly handoff?: Handoff | undefined;
-  /** The PNG of the hand-over's join code, with the text it was drawn from: the Devices add page's. */
-  readonly qr?: { readonly text: string; readonly png: Uint8Array } | undefined;
-  readonly pasted: string;
-  readonly candidate?: Candidate | undefined;
-  readonly refusal?: Refusal | undefined;
-  /** The string in the field is being read. */
-  readonly checking: boolean;
+  /** The add page's text, which the link gives once, and its QR code, the Devices page's alone. */
+  readonly text?: string | undefined;
+  readonly qr?: Uint8Array | undefined;
+  /** What is typed in the field for the code. */
+  readonly code: string;
+  /** Why the text or the add was not taken. */
+  readonly refusal?: string | undefined;
   /** An add is asked and not answered: it outlives the page it was asked on. */
   readonly addAsked: boolean;
   /** The same for a removal. */
@@ -56,18 +52,19 @@ export interface DevicesPaneState {
 }
 
 export interface DevicesCalls {
-  inspect(pairingString: string): Promise<Results["devices:inspect"]>;
-  confirmAdd(token: string): Promise<Results["devices:confirm-add"]>;
   confirmRemoval(
     request: ArgOf<"devices:confirm-removal">,
   ): Promise<Results["devices:confirm-removal"]>;
-  handoff(): Promise<Results["devices:handoff"]>;
   qr(text: string): Promise<Results["devices:qr"]>;
+  /** The page that lets a device or a bot in (entry design 6). */
+  openEntry(): Promise<Results["devices:entry-open"]>;
+  addEntry(code: string): Promise<Results["devices:entry-add"]>;
+  leaveEntry(): Promise<Results["devices:entry-leave"]>;
 }
 
-/** The text of the QR code of a hand-over. */
-const codeOf = ({ relayAddress, relayKey, person }: Handoff): string =>
-  writeJoinCode({ address: relayAddress, relayKey, person });
+/** The add page's step: the link's; with none, `open` while the text is awaited and `ended` once one is held. */
+export const stepOf = ({ devices, text }: Pick<DevicesPaneState, "devices" | "text">) =>
+  devices.entry?.step ?? (text === undefined ? "open" : "ended");
 
 /** The page `pane` shows: the one it opened, else its list. */
 export const pageIn = (state: DevicesPaneState, pane: DevicePane): Page =>
@@ -77,8 +74,7 @@ export const pageIn = (state: DevicesPaneState, pane: DevicePane): Page =>
 export const ready = (devices: DevicesState): boolean => devices.rows.length > 0;
 
 /** Nothing opens while an answer is awaited. */
-const working = ({ checking, addAsked, removalAsked }: DevicesPaneState): boolean =>
-  checking || addAsked || removalAsked;
+const working = ({ addAsked, removalAsked }: DevicesPaneState): boolean => addAsked || removalAsked;
 
 /** Whether an add page may open now. */
 export const canAdd = (state: DevicesPaneState): boolean =>
@@ -92,6 +88,10 @@ export const canRemove = (state: DevicesPaneState, row: DeviceRow): boolean =>
   row.active &&
   !row.isThisMac;
 
+/** Whether `Add` is on: the typed text reads as a code, and no add is asked. */
+export const canSend = ({ code, addAsked }: DevicesPaneState): boolean =>
+  !addAsked && readEntryCode(code) !== undefined;
+
 /** Whether the confirmation's button is on. */
 export const canConfirm = ({ devices, removalAsked, chosen }: DevicesPaneState): boolean =>
   chosen.size > 0 && devices.removing.length === 0 && !removalAsked;
@@ -102,54 +102,50 @@ export function createDevicesModel(calls: DevicesCalls) {
     devices: NONE,
     page: "list",
     owner: "Devices",
-    pasted: "",
-    checking: false,
+    code: "",
     addAsked: false,
     removalAsked: false,
     chosen: new Set(),
   });
-  // Which form or confirmation is shown: an answer asked on an earlier one is dropped.
+  // Which text or confirmation is shown: an answer asked on an earlier one is dropped.
   let turn = 0;
 
-  /** The list, with nothing half made. */
+  /** The list, with nothing half made. An add page that is left drops its text. */
   function clear(): void {
+    if (store.get().page === "add") void calls.leaveEntry().catch(() => {});
     turn++;
     store.put({
       page: "list",
-      pasted: "",
-      candidate: undefined,
+      text: undefined,
+      qr: undefined,
+      code: "",
       refusal: undefined,
-      checking: false,
       chosen: new Set(),
       clicked: undefined,
       problem: undefined,
     });
   }
 
-  function askHandoff(): void {
-    void calls.handoff().then(
-      (handoff) => {
-        store.put({ handoff: handoff ?? undefined });
-        askQr();
+  /** A new text for the add page: the link keeps one, so the one before ends. */
+  function renew(): void {
+    const mine = ++turn;
+    store.put({ text: undefined, qr: undefined, code: "", refusal: undefined });
+    void calls.openEntry().then(
+      ({ text, refused }) => {
+        if (mine !== turn) return;
+        store.put({ text, refusal: refused && refusalLine(refused) });
+        // A bot's machine scans nothing.
+        if (text === undefined || store.get().owner !== "Devices") return;
+        void calls.qr(text).then(
+          (qr) => {
+            if (mine === turn) store.put({ qr });
+          },
+          () => {}, // the text is on the page, with `Copy`
+        );
       },
-      () => {},
-    );
-  }
-
-  /** The QR code of the values held, for the Devices pane alone: a bot's machine scans nothing. */
-  function askQr(): void {
-    const { handoff, owner, qr } = store.get();
-    const text = handoff && codeOf(handoff);
-    if (qr !== undefined && qr.text !== text) store.put({ qr: undefined });
-    if (text === undefined || owner !== "Devices" || qr?.text === text) return;
-    void calls.qr(text).then(
-      (png) => {
-        // The values may have changed or gone meanwhile: the code is theirs or nobody's.
-        const current = store.get().handoff;
-        if (current && codeOf(current) === text) store.put({ qr: { text, png } });
+      () => {
+        if (mine === turn) store.put({ refusal: FAILED });
       },
-      // Not drawn: the three values are on the page, each with `Copy`.
-      () => {},
     );
   }
 
@@ -164,64 +160,42 @@ export function createDevicesModel(calls: DevicesCalls) {
       const gone = choices(before.devices).some((row) => !offered.has(row.id));
       const chosen = new Set([...before.chosen].filter((id) => offered.has(id)));
       store.put({ devices, chosen });
+      // A line about the text or an add is the step's it was said at.
+      if (stepOf(store.get()) !== stepOf(before)) store.put({ refusal: undefined });
       if (before.page === "remove" && gone && chosen.size === 0) clear();
     },
 
-    /** The pane is shown: an add page left open asks its values again, the relay's address may have changed. */
-    enter(pane: DevicePane): void {
-      if (pageIn(store.get(), pane) === "add") askHandoff();
-    },
     back: clear,
+    /** Another pane, or the window closes: the add page does not stay. */
+    leave(): void {
+      if (store.get().page === "add") clear();
+    },
+    renew,
 
     showAdd(pane: DevicePane): void {
       if (!canAdd(store.get())) return;
       clear();
       store.put({ page: "add", owner: pane });
-      askHandoff();
+      renew();
     },
-    /** Typing takes back the refusal and the candidate: a confirmation belongs to the string it was made for. */
-    type(pasted: string): void {
-      turn++;
-      store.put({ pasted, candidate: undefined, refusal: undefined, checking: false });
+    /** Typing in the code's field takes back its line. */
+    type(code: string): void {
+      store.put({ code, refusal: undefined });
     },
-    check(): void {
-      const { page, pasted, checking, addAsked } = store.get();
-      if (page !== "add" || pasted === "" || checking || addAsked) return;
-      const text = pasted.trim();
-      const mine = ++turn;
-      store.put({ candidate: undefined, refusal: undefined });
-      if (text === "" || text.length > MOST) {
-        store.put({ refusal: refusalLine({ is: "not-a-pairing-string" }) });
-        return;
-      }
-      store.put({ checking: true });
-      void calls.inspect(text).then(
-        (answer) => {
-          if (mine !== turn) return;
-          if (answer.is === "candidate") store.put({ checking: false, candidate: answer });
-          else store.put({ checking: false, refusal: refusalLine(answer.refusal) });
-        },
-        () => {
-          if (mine === turn)
-            store.put({ checking: false, refusal: { line: FAILED, field: false } });
-        },
-      );
-    },
-    confirmAdd(): void {
-      const { candidate, addAsked } = store.get();
-      if (candidate === undefined || addAsked) return;
+    add(): void {
+      const state = store.get();
+      const { code, devices } = state;
+      if (devices.entry?.step !== "asked" || !canSend(state)) return;
       const mine = turn;
       store.put({ addAsked: true, refusal: undefined });
-      const done = (refusal: Refusal | undefined) => {
+      const done = (refusal: string | undefined) => {
         store.put({ addAsked: false });
-        if (mine !== turn) return;
-        // Taken: the list shows the pending add, which the link's state names.
-        if (refusal === undefined) clear();
-        else store.put({ refusal });
+        // The line is the code's it was asked with.
+        if (mine === turn && store.get().code === code) store.put({ refusal });
       };
-      void calls.confirmAdd(candidate.token).then(
+      void calls.addEntry(code).then(
         ({ refused }) => done(refused && refusalLine(refused)),
-        () => done({ line: FAILED, field: false }),
+        () => done(FAILED),
       );
     },
 

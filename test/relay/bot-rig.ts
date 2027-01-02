@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { toHex } from "../../src/chat/relay/hex.ts";
-import { loadPairing } from "../../src/chat/relay/pairing.ts";
+import { rowOf } from "../../src/protocol/items.ts";
 import type { MessageHeader } from "../../src/protocol/messages.ts";
+import type { RowName } from "../../src/protocol/table.ts";
 import { hex, type rig } from "../chat/relay/relay-rig.ts";
 import { tempDirSync } from "../support/temp.ts";
 
@@ -37,16 +37,9 @@ export function world(r: Pick<Rig, "dir" | "port">) {
     mkdirSync(join(root, name));
     return join(root, name);
   };
-  const pairing = loadPairing(r.dir);
   writeFileSync(
     join(r.dir, ".env"),
-    [
-      "PARDNER_AGENT=plain",
-      `ALLOWED_ROOT=${root}`,
-      `RELAY_ADDRESS=127.0.0.1:${r.port}`,
-      `RELAY_KEY=${toHex(pairing.relay)}`,
-      `RELAY_OWNER=${toHex(pairing.person)}`,
-    ].join("\n"),
+    ["PARDNER_AGENT=plain", `ALLOWED_ROOT=${root}`, `RELAY_ADDRESS=127.0.0.1:${r.port}`].join("\n"),
   );
   chmodSync(join(r.dir, ".env"), 0o600);
   return { base, home, folder };
@@ -92,8 +85,10 @@ export type Daemon = ReturnType<typeof daemon>;
 
 /** The owner's device: sends prompts and reads what the bot wrote. */
 export function owner(r: Rig, send: Rig["send"] = r.send) {
-  const bodies = async (kind: number) =>
-    (await r.held()).messages.filter((m) => m.kind === kind) as Held[];
+  const held = async () => (await r.held()).messages as Held[];
+  const bodies = async (...rows: RowName[]) =>
+    (await held()).filter((m) => rows.includes(rowOf(m) as RowName));
+  const of = (m: { re?: { name: Uint8Array } }) => hex(m.re?.name ?? new Uint8Array());
   const self = {
     /** Sends `text`, in `thread` when given; the prompt's name in hex. */
     async says(text: string, thread?: string) {
@@ -104,10 +99,20 @@ export function owner(r: Rig, send: Rig["send"] = r.send) {
       return { name, thread: thread ?? hex(r.alice.first.id) + name };
     },
     bodies,
-    /** Every body of `kind`, opened. */
-    async opened(kind: number) {
-      return (await bodies(kind)).map((m) => ({ header: m, body: r.body(m) }));
+    /**
+     * Every item of `rows`, opened, each with the prompt its turn answers: a turn's start names the prompt,
+     * and what the turn writes names the start.
+     */
+    async opened(...rows: RowName[]) {
+      const prompts = new Map((await bodies("started")).map((m) => [hex(m.name), of(m)]));
+      return (await bodies(...rows)).map((m) => ({
+        header: m,
+        body: r.body(m),
+        prompt: prompts.get(of(m)),
+      }));
     },
+    /** The items that closed a turn. */
+    closed: () => self.opened("closing", "ended", "control-answer"),
   };
   return self;
 }

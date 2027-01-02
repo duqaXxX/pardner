@@ -20,12 +20,14 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 3,
+          "topic": 10,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
           "files": [],
-          "text": "{\"text\":\"/files\",\"open\":true,\"panel\":\"later\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}"
+          "text": "{\"panel\":\"later\",\"about\":{\"channel\":\"abababababababababababababababababababababababababababababababab\"}}"
         }
       ]
     }

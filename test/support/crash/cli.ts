@@ -1,7 +1,7 @@
 /**
  * The crash images by hand (crash images design 7.2): `node test/support/crash/cli.ts <workload|folder|cases|init>
  * [--config <name>] [--parallel N] [--level 1]`. A workload is a script file, a folder of them (searched down), `init` or `cases`
- * (init and the six cases of 4.1, each with its record check); `--level 1` adds design 5.5's images of each image's own
+ * (init and the five cases of 4.1, each with its record check); `--level 1` adds design 5.5's images of each image's own
  * start. Prints design 5.4's report and a line per workload;
  * exits 1 on a finding under M or M with A3, a failure of a workload or an image no check could probe. A finding
  * only under M without A2 or M with the split rename is RD 11's dependency (design 3.2): reported, never a failure.

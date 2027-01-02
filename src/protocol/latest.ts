@@ -4,8 +4,10 @@
  */
 
 import { idKey } from "./device-log.ts";
+import { rowOf } from "./items.ts";
 import type { MessageHeader } from "./messages.ts";
 import type { Bytes } from "./platform.ts";
+import type { RowName } from "./table.ts";
 
 /** A name's first copy: its place, and its value if that copy reads. */
 interface Place<T> {
@@ -19,35 +21,35 @@ export interface LatestOptions {
 }
 
 /**
- * The newest message of `kind` that reads, by sender. The caller hands in every message it accepted
+ * The newest message of the row `row` that reads, by sender. The caller hands in every message it accepted
  * (SD 5.6) and opened, in any order, with its position in the relay's sequence. Copies of one name
  * count once, at the place of the first, which counts only if its content reads; a message with files
  * is read as none; the latest place wins, whatever arrived last. Positions of two incarnations are no
  * one order: a caller builds a new one when the reading starts again from the start.
  */
 export class Latest<T> {
-  readonly #kind: number;
+  readonly #row: RowName;
   readonly #read: (content: string) => T | undefined;
   readonly #inOrder: boolean;
   #senders = new Map<string, Map<string, Place<T>>>(); // by sender, then by name
   #newest = new Map<string, Place<T>>(); // by sender, in order alone: the one place that keeps its value
 
   constructor(
-    kind: number,
+    row: RowName,
     read: (content: string) => T | undefined,
     { inOrder = false }: LatestOptions = {},
   ) {
-    this.#kind = kind;
+    this.#row = row;
     this.#read = read;
     this.#inOrder = inOrder;
   }
 
   take(
     position: number,
-    h: Pick<MessageHeader, "kind" | "sender" | "name" | "blobs">,
+    h: Pick<MessageHeader, "type" | "topic" | "closes" | "to" | "sender" | "name" | "blobs">,
     content: string,
   ): void {
-    if (h.kind !== this.#kind) return;
+    if (rowOf(h) !== this.#row) return;
     const names = this.#senders.get(idKey(h.sender)) ?? new Map();
     this.#senders.set(idKey(h.sender), names);
     const had = names.get(idKey(h.name));

@@ -2,8 +2,6 @@
  * What the page folds of a case: every step taken with the page's reading model (`reading.ts`, over `channel.ts` and `thread.ts`), one state after
  * each step. The route of a message is the model's own; nothing here decides where a message goes.
  */
-import { createHash } from "node:crypto";
-import { fromHex, type Hex, isRecord, toHex } from "../../../../app/pages/shared/reading/ids.ts";
 import {
   emptyReading,
   type ReadingState,
@@ -21,30 +19,6 @@ import {
 import type { Thread } from "../../../../app/pages/shared/reading/thread.ts";
 import { fromJson, type Step } from "./world.ts";
 
-/** The name of the bot's answer to a prompt, as `answerName` of `src/protocol/messages.ts` writes it; `answer-name.ts` is checked against it. */
-export function answerNameOf(prompt: { device: string; name: string }): string {
-  const label = Buffer.from("blind-relay/1 answer-name");
-  const input = Buffer.concat([
-    Buffer.from([label.length]),
-    label,
-    fromHex(prompt.device),
-    fromHex(prompt.name),
-  ]);
-  return createHash("sha256").update(input).digest().subarray(0, 16).toString("hex");
-}
-
-/** The answer name of each prompt among `views`, by the prompt's key: what the store's queue computes before it folds a batch. */
-export function answerNamesOf(views: readonly unknown[]): Map<string, Hex> {
-  const names = new Map<string, Hex>();
-  for (const view of views) {
-    if (!isRecord(view) || view.kind !== 2) continue;
-    if (!(view.sender instanceof Uint8Array) || !(view.name instanceof Uint8Array)) continue;
-    const prompt = { device: toHex(view.sender), name: toHex(view.name) };
-    names.set(prompt.device + prompt.name, answerNameOf(prompt));
-  }
-  return names;
-}
-
 /** The effect of a step, by the function of the model that takes it. */
 const EVENTS = {
   names: takeNames,
@@ -58,8 +32,7 @@ const EVENTS = {
 /** One step of a case taken by the model: the state it gives. */
 export function take(state: ReadingState, step: Step): ReadingState {
   if ("views" in step) {
-    const views = step.views.map(fromJson);
-    return takeViews(state, views, answerNamesOf(views));
+    return takeViews(state, step.views.map(fromJson));
   }
   if ("own" in step) return setOwn(state, new Set(step.own), new Set(step.ownBots));
   if ("event" in step) return EVENTS[step.event](state, fromJson(step.value));

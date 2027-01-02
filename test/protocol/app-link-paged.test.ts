@@ -5,23 +5,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { encodeState } from "../../src/protocol/bot-state.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { recipientsOf } from "../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../src/protocol/epochs.ts";
-import {
-  type FieldSlot,
-  fieldDraft,
-  fieldName,
-  fieldSlot,
-  type WorkState,
-} from "../../src/protocol/fields.ts";
+import { type FieldSlot, fieldDraft, fieldSlot } from "../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { signedId } from "../../src/protocol/ids.ts";
 import type { AppEffect, AppPersist, MessageView, Stored } from "../../src/protocol/index.ts";
+import { head, rowOf, writeItem } from "../../src/protocol/items.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
 import {
-  answerName,
   decodeMessage,
   type MessageHeader,
   messageChecker,
@@ -29,20 +20,21 @@ import {
   sealMessage,
 } from "../../src/protocol/messages.ts";
 import { threadsOf } from "../../src/protocol/paging.ts";
+import type { RowName } from "../../src/protocol/table.ts";
+import type { WorkState } from "../../src/protocol/words.ts";
 
 /** How many replies a thread of these tests holds: more than one screen of it. */
 const MANY = 10;
 
-import { KIND_PROFILE, KIND_STATE } from "../../src/protocol/kinds.ts";
-import type { Bytes } from "../../src/protocol/platform.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { encodeName, encodeProfile } from "../../src/protocol/profile.ts";
 import { Reading, type Stub } from "../../src/protocol/reading.ts";
 import type { KeptItem } from "../../src/protocol/records.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, keyed, message, signedBy, signedDeletion } from "../relay/world.ts";
+import { fill, type Keyed, keyed, message, sentBy, signedDeletion } from "../relay/world.ts";
 import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
-import { rig } from "./app-link-rig.ts";
-import { addChannel, historySeal, scene } from "./reading-world.ts";
+import { gate, rig } from "./app-link-rig.ts";
+import { addChannel, lateEpoch, lateGap, scene, wrongSeal } from "./reading-world.ts";
 
 type Sent<T extends Frame["type"]> = Extract<Frame, { type: T }>;
 const sentFrames = (fx: AppEffect[]): Frame[] =>
@@ -97,17 +89,18 @@ function world(second?: Keyed) {
     return { position, ref: { device: from.id, name: named(n) } satisfies Reference };
   };
   const say = (over: Partial<MessageHeader> = {}, files: Bytes[] = []) =>
-    put(s.alice.first, s.channel, epoch, { kind: 1, ...over }, files);
-  const prompt = (over: Partial<MessageHeader> = {}) => say({ kind: 2, to: s.bot.id, ...over });
-  const bot = (kind: number, over: Partial<MessageHeader> = {}) =>
-    put(s.bot, s.channel, epoch, { kind, ...over });
+    put(s.alice.first, s.channel, epoch, { ...head("text"), ...over }, files);
+  const prompt = (over: Partial<MessageHeader> = {}) =>
+    say({ ...head("prompt"), to: s.bot.id, ...over });
+  const bot = (row: RowName, over: Partial<MessageHeader> = {}) =>
+    put(s.bot, s.channel, epoch, { ...head(row), ...over });
   /** A message of the bot's with a content of its own, in the space or the channel. */
-  const sealed = (inHome: boolean, kind: number, content: string) => {
+  const sealed = (inHome: boolean, row: RowName, content: string) => {
     const n = ++counter;
     const [channel, e] = inHome ? [home.id, homeEpoch] : [s.channel, epoch];
     return s.wire.put(
       4,
-      signedBy(
+      sentBy(
         s.bot,
         sealMessage(
           platform,
@@ -120,7 +113,7 @@ function world(second?: Keyed) {
             run: fill(4, 16),
             incarnation: s.wire.incarnation,
             time: 1_700_000_000_000,
-            kind,
+            ...head(row),
             name: named(n),
           },
           { files: [], content },
@@ -128,15 +121,15 @@ function world(second?: Keyed) {
       ),
     );
   };
-  const inSpace = (kind: number, content: string) => sealed(true, kind, content);
-  const state = (content: string) => sealed(false, KIND_STATE, content);
+  const inSpace = (row: RowName, content: string) => sealed(true, row, content);
+  const state = (content: string) => sealed(false, "channel", content);
   return { s, epoch, home, say, prompt, bot, inSpace, state, put };
 }
 type World = ReturnType<typeof world>;
 
 /** The content of a bot's state that names the threads rooted at `roots` working. */
 const working = (...roots: Reference[]) =>
-  encodeState({
+  writeItem("channel", {
     folder: "/work/a",
     state: "usable",
     defaults: { model: "m", effort: "high", mode: "normal" },
@@ -155,7 +148,7 @@ const decodedName = (w: World, at: number): Bytes => {
 /** A `state` field of `by`'s in the thread rooted at `root`, sealed with its value, or with a content this app does not know. */
 let states = 4000;
 function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { raw: string }) {
-  const draft = fieldDraft(platform, by.id, root, {
+  const draft = fieldDraft(root, {
     slot: "state",
     state: typeof value === "string" ? value : "active",
   });
@@ -163,7 +156,7 @@ function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { r
   const n = ++states;
   const position = w.s.wire.put(
     4,
-    signedBy(
+    sentBy(
       by,
       sealMessage(
         platform,
@@ -176,10 +169,9 @@ function stateField(w: World, by: Keyed, root: Reference, value: WorkState | { r
           run: fill(4, 16),
           incarnation: w.s.wire.incarnation,
           time: 1_700_000_000_000,
-          kind: 11,
+          ...head("state"),
           name: named(n),
           thread: root,
-          re: draft.value.re as Reference,
         },
         { files: [], content: typeof value === "string" ? draft.value.content : value.raw },
       ),
@@ -195,8 +187,8 @@ const closed = (w: World, root: Reference) => stateField(w, w.s.alice.first, roo
  * V2). Two messages of the channel's pages, and the state, which the start asks.
  */
 function finished(w: World, files: Bytes[] = []) {
-  const root = w.say({ kind: 2, to: w.s.bot.id }, files);
-  const answer = w.bot(5, { re: root.ref, thread: root.ref });
+  const root = w.say({ ...head("prompt"), to: w.s.bot.id }, files);
+  const answer = w.bot("not-run", { re: root.ref, thread: root.ref });
   const state = closed(w, root.ref);
   return { ...root, answer, state };
 }
@@ -205,8 +197,8 @@ const messages = (refs: Reference[]) =>
   refs.filter((r) => (r.name[0] as number) * 256 + (r.name[1] as number) < 4000);
 
 /** The app link of `w` and its relay's side: the `get`s are left to the test, `serve` answers them as the relay does. */
-function app(w: World, over: Parameters<typeof rig>[1] = {}) {
-  const r = rig(w.s, over, w.s.alice.first);
+function app(w: World, over: Parameters<typeof rig>[1] = {}, on?: Platform) {
+  const r = rig(w.s, over, w.s.alice.first, on);
   r.answering(false);
   return {
     ...r,
@@ -237,6 +229,36 @@ test("the start set holds the thread open by its stubs whole and nothing else, a
     at(done, "loaded") > done.findIndex((e) => e.do === "deliver" && e.out.do === "message"),
   );
   assert.equal(a.link.loaded, true);
+});
+
+test("an item its writer may not send holds no thread open and opens none: a piece that says it closes, a prompt a bot wrote (messages design 8)", () => {
+  const w = world();
+  const open = w.prompt();
+  const start = w.bot("started", { re: open.ref, thread: open.ref });
+  const piece = w.bot("piece", { re: start.ref, thread: open.ref, closes: true });
+  w.bot("prompt", { to: w.s.bot.id }); // no app wrote it: it roots no thread
+  for (let i = 0; i < 150; i++) w.say();
+  const a = app(w);
+  assert.deepEqual(asked(a.start()), [open.position, start.position, piece.position]);
+});
+
+test("the start set asks a thread rooted at the start of a turn no prompt opened: its open request is there to answer (messages design 6)", () => {
+  const w = world();
+  const start = w.bot("started");
+  const request = w.bot("request", { re: start.ref, thread: start.ref });
+  const over = w.bot("started");
+  w.bot("closing", { re: over.ref, thread: over.ref });
+  for (let i = 0; i < 150; i++) w.say();
+  const a = app(w);
+  assert.deepEqual(asked(a.start()), [start.position, request.position]);
+});
+
+test("the start set asks the newest channel name an app wrote: one a bot wrote after it hides nothing (messages design 8, case 14)", () => {
+  const w = world();
+  const named = rename(w, "docs");
+  w.bot("channel-name");
+  const a = app(w);
+  assert.deepEqual(asked(a.start()), [named]);
 });
 
 test("the rest duties wait for loaded: the sections' recheck and the device list are told once the start set is answered, not at the light rest [model L10]", () => {
@@ -285,10 +307,11 @@ test("a start set of more than 256 positions goes in gets of at most 256 and loa
 test("a thread whose prompt a bot answered is not asked, and a request nobody edited is: only the stubs decide [model L5]", () => {
   const w = world();
   const done = w.prompt();
-  w.bot(5, { re: done.ref, thread: done.ref });
+  w.bot("not-run", { re: done.ref, thread: done.ref });
   const waits = w.prompt();
-  w.bot(5, { re: waits.ref, thread: waits.ref });
-  const request = w.bot(9, { re: waits.ref, thread: waits.ref });
+  w.bot("not-run", { re: waits.ref, thread: waits.ref });
+  const turn = { device: w.s.bot.id, name: fill(71, 16) };
+  const request = w.bot("request", { re: turn, thread: waits.ref });
   for (let i = 0; i < 5; i++) w.say();
   const a = app(w);
   const fx = a.start();
@@ -298,11 +321,11 @@ test("a thread whose prompt a bot answered is not asked, and a request nobody ed
 
 test("two messages of one bot with one name do not stop the start set: the thread is asked and loaded follows [advisory vvg6 F5]", () => {
   const w = world();
-  const own = w.bot(1);
+  const own = w.bot("text");
   const name = fill(77, 16);
-  w.bot(1, { name }); // no `to`
-  w.bot(11, { name, to: w.s.bot.id, re: own.ref }); // the same name, with a `to`, no thread
-  const request = w.bot(9, {
+  w.bot("text", { name }); // no `to`
+  w.bot("change", { name, to: w.s.bot.id, re: own.ref }); // the same name, with a `to`, no thread
+  const request = w.bot("request", {
     re: { device: w.s.alice.first.id, name: fill(78, 16) },
     thread: { device: w.s.bot.id, name },
   });
@@ -347,7 +370,6 @@ test("loaded does not wait for a got tombstone's judgement, which the next head 
     0,
   );
   assert.equal(has(out, "loaded"), true, "loaded, with the tombstone not judged yet");
-  assert.equal(has(out, "channel-fault"), false);
   assert.equal(views(out).length, 0);
 });
 
@@ -374,7 +396,7 @@ test("a prompt of the outbox read back from its stub clears the outbox, and noth
   first.launch();
   const sent = first.link.send(
     w.s.channel,
-    { kind: 1, content: JSON.stringify({ text: "hi" }) },
+    { ...head("text"), content: JSON.stringify({ text: "hi" }) },
     10,
   );
   assert.ok(typeof sent === "object");
@@ -414,7 +436,7 @@ test("a prompt of the outbox read back from its stub clears the outbox, and noth
 
 test("a relay restart asks again what the screens hold, silently: nothing is delivered twice, and no profile, name or section is told gone before loaded [model L6, L10]", () => {
   const w = world();
-  w.inSpace(KIND_PROFILE, encodeProfile({ name: "mini" }));
+  w.inSpace("profile", encodeProfile({ name: "mini" }));
   const open = w.prompt();
   w.say();
   const a = app(w);
@@ -553,7 +575,7 @@ test("a page is refused before loaded, for the space and for a channel nobody re
 test("a page cut between a prompt and its answer holds the prompt: the answer is never a channel line without it [model L12]", () => {
   const w = world();
   const p = w.prompt();
-  w.bot(5, { re: p.ref, thread: p.ref });
+  w.bot("not-run", { re: p.ref, thread: p.ref });
   const state = closed(w, p.ref);
   const last = Array.from({ length: 99 }, () => w.say());
   const a = app(w);
@@ -626,7 +648,11 @@ test("a connection dropped with a page in flight keeps the page: the next rest a
 test("a page's get and an outbox submit in flight are answered each by its own request [U1 ledger row 6]", () => {
   const { w, a, ask } = paged(120);
   const first = ask(1);
-  const sent = a.link.send(w.s.channel, { kind: 1, content: JSON.stringify({ text: "hi" }) }, 2);
+  const sent = a.link.send(
+    w.s.channel,
+    { ...head("text"), content: JSON.stringify({ text: "hi" }) },
+    2,
+  );
   assert.ok(typeof sent === "object");
   const fx = a.settle(sent.effects, 2);
   const submit = sentFrames(fx).find((f): f is Sent<"submit"> => f.type === "submit");
@@ -666,12 +692,14 @@ test("a live message of a thread the screens do not hold asks the whole thread, 
 });
 
 test("a state that names a thread working has it fetched whole once the state is read; a bot out of the log, a root of another bot and the state before an unreadable newest are decided by the stubs and the log [model L15]", () => {
-  const second = keyed();
+  const second = keyed("bot");
   const w = world(second);
   const root = w.prompt();
-  w.bot(5, { re: root.ref, thread: root.ref }); // answered: open by no prompt
-  const other = w.say({ kind: 2, to: second.id }); // a root of another bot, answered by it
-  w.put(second, w.s.channel, w.epoch, { kind: 5, re: other.ref, thread: other.ref });
+  w.bot("not-run", { re: root.ref, thread: root.ref }); // answered: open by no prompt
+  const other = w.say({ ...head("prompt"), to: second.id }); // a root of another bot, answered by it
+  const from = { re: other.ref, thread: other.ref };
+  const start = w.put(second, w.s.channel, w.epoch, { ...head("started"), ...from });
+  w.put(second, w.s.channel, w.epoch, { ...head("closing"), re: start.ref, thread: other.ref });
   const otherClosed = closed(w, other.ref);
   const older = w.state(working(root.ref, other.ref));
   const newest = w.state("{}");
@@ -689,10 +717,10 @@ test("a state that names a thread working has it fetched whole once the state is
   // The same state of a bot the log no longer names counts for nothing.
   const gone = world();
   const r2 = gone.prompt();
-  gone.bot(5, { re: r2.ref, thread: r2.ref });
+  gone.bot("not-run", { re: r2.ref, thread: r2.ref });
   const r2Closed = closed(gone, r2.ref);
   const st = gone.state(
-    encodeState({
+    writeItem("channel", {
       folder: "/work/a",
       state: "usable",
       defaults: { model: "m", effort: "high", mode: "normal" },
@@ -706,10 +734,23 @@ test("a state that names a thread working has it fetched whole once the state is
   assert.equal(has(fx, "loaded"), true);
 });
 
+test("a channel's state with a word this app does not know is unreadable for it, so the one before is asked (messages design 7)", () => {
+  const w = world();
+  const root = w.prompt();
+  w.bot("not-run", { re: root.ref, thread: root.ref });
+  const older = w.state(working(root.ref));
+  const newest = w.state(JSON.stringify({ ...JSON.parse(working()), state: "busy" }));
+  for (let i = 0; i < 5; i++) w.say();
+  const a = app(w);
+  const first = a.start();
+  assert.deepEqual(asked(first), [newest], "the newest state of the bot");
+  assert.ok(asked(a.serve(first)).includes(older), "the state before it is asked");
+});
+
 test("the space is asked whole but a bot's older profile, and the profile before an unreadable newest is asked once [model L15]", () => {
   const w = world();
-  const old = w.inSpace(KIND_PROFILE, encodeProfile({ name: "old" }));
-  const fresh = w.inSpace(KIND_PROFILE, encodeProfile({ name: "new" }));
+  const old = w.inSpace("profile", encodeProfile({ name: "old" }));
+  const fresh = w.inSpace("profile", encodeProfile({ name: "new" }));
   w.say();
   const a = app(w);
   const fx = a.launch();
@@ -720,8 +761,8 @@ test("the space is asked whole but a bot's older profile, and the profile before
     ["new"],
   );
   const v = world();
-  const good = v.inSpace(KIND_PROFILE, encodeProfile({ name: "kept" }));
-  const bad = v.inSpace(KIND_PROFILE, "not a profile");
+  const good = v.inSpace("profile", encodeProfile({ name: "kept" }));
+  const bad = v.inSpace("profile", "not a profile");
   const b = app(v);
   const out = b.launch();
   assert.deepEqual(
@@ -933,7 +974,6 @@ test("a relay restart after a deletion erased a message the screens held reaches
   a.drop(11);
   w.s.wire.incarnation = fill(8, 16);
   const fx = a.serve(a.connect(60_000, 0, erasing(w, open.position)), 60_000);
-  assert.equal(has(fx, "channel-fault"), false);
   assert.deepEqual(asked(fx), [], "a tombstone is asked of no one");
   assert.equal(a.link.loaded, true);
 });
@@ -1044,7 +1084,6 @@ test("a message the relay erased while the link was away is no stub: a restart a
   deletes(w, [open.ref]); // placed while away: the screens have not read it
   w.s.wire.incarnation = fill(8, 16);
   const fx = a.serve(a.connect(60_000, 0, erasing(w, open.position)), 60_000);
-  assert.equal(has(fx, "channel-fault"), false);
   assert.equal(asked(fx).includes(open.position), false, "the tombstone is not asked again");
   assert.equal(a.link.loaded, true);
 });
@@ -1082,7 +1121,7 @@ test("a relay restart asks what the screens hold again with the rest of its thre
   const a = app(w);
   a.launch();
   a.drop(1);
-  const answer = w.bot(5, { re: root.ref }); // placed while away: the thread is closed in the new pass
+  const answer = w.bot("not-run", { re: root.ref }); // placed while away: the thread is closed in the new pass
   closed(w, root.ref);
   w.s.wire.incarnation = fill(8, 16);
   const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
@@ -1118,25 +1157,15 @@ test("a drop up to a position below the floor leaves the floor where it is: the 
   );
 });
 
-/** An epoch of the channel whose own seals hold another key: the device holds its key only once the history seal `seal` comes. */
-function lateEpoch(w: World) {
-  const wrong = platform.random(32);
-  const seals = recipientsOf(platform, w.s.log).map((x) => {
-    const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(sealed.ok);
-    return sealed.value;
-  });
-  const epoch = w.s.epoch({ seals });
-  const held = w.s.epochs.at(-1);
-  assert.ok(held);
-  return { epoch, seal: () => historySeal(held, w.s.bot, w.s.alice.first, epoch.key) };
-}
-
 test("a key that arrives while a batch is in flight opens the message the batch holds: the screens are told it opened, never unopened after [row 4]", () => {
   const w = world();
-  const late = lateEpoch(w);
-  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  for (let i = 0; i < 300; i++) w.prompt(); // open threads: two gets of the start set
+  let sealed!: ReturnType<typeof w.put>;
+  const next = lateGap(w.s, (late) => {
+    sealed = w.put(w.s.alice.first, w.s.channel, late, { ...head("prompt"), to: w.s.bot.id });
+  });
+  // open threads: two gets of the start set
+  for (let i = 0; i < 300; i++)
+    w.put(w.s.alice.first, w.s.channel, next, { ...head("prompt"), to: w.s.bot.id });
   const a = app(w);
   const first = a.start();
   const [one, two] = gets(first);
@@ -1154,8 +1183,8 @@ test("a key that arrives while a batch is in flight opens the message the batch 
   );
   assert.equal(views(held).length, 0, "the batch holds its views until its last answer");
   a.drop(2);
-  w.s.wire.seals = [late.seal()];
-  const done = a.serve(a.connect(60_000, w.s.wire.items.length), 60_000);
+  const taken = a.holdRecovery(3);
+  const done = [...taken, ...a.serve(a.connect(60_000, w.s.wire.items.length), 60_000)];
   const told = views(done).filter((v) => v.position === sealed.position);
   assert.deepEqual(
     told.map((v) => [v.again, v.text]),
@@ -1397,7 +1426,7 @@ test("an open thread a state also names working is fetched and told once at the 
   const root = w.prompt(); // open: no answer
   const member = w.say({ thread: root.ref });
   w.state(
-    encodeState({
+    writeItem("channel", {
       folder: "/work/a",
       state: "usable",
       defaults: { model: "m", effort: "high", mode: "normal" },
@@ -1538,9 +1567,14 @@ test("a drop on the space is refused: its floor and the file keys of its message
 test("after a relay restart a message the screens hold unopened that the new pass opens is told again, opened; one that stays unopened is not told [row 16]", () => {
   for (const key of [true, false]) {
     const w = world();
-    const late = lateEpoch(w);
-    const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-    const a = app(w);
+    const late = lateEpoch(w.s);
+    const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, {
+      ...head("prompt"),
+      to: w.s.bot.id,
+    });
+    const g = gate(w.s);
+    const a = app(w, {}, g.on);
+    a.holdRecovery(0);
     const first = a.launch();
     assert.deepEqual(
       views(first).map((v) => [v.position, v.again, v.text]),
@@ -1549,7 +1583,7 @@ test("after a relay restart a message the screens hold unopened that the new pas
     );
     a.drop(1);
     w.s.wire.incarnation = fill(8, 16);
-    if (key) w.s.wire.seals = [late.seal()];
+    if (key) g.open(); // the new pass is the first to open with the key
     const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
     assert.deepEqual(
       views(done).map((v) => [v.position, v.again, v.text]),
@@ -1561,10 +1595,15 @@ test("after a relay restart a message the screens hold unopened that the new pas
 
 test("after a relay restart a message the screens hold opened that the new pass cannot open is told again, unopened [row 16]", () => {
   const w = world();
-  const late = lateEpoch(w);
-  w.s.wire.seals = [late.seal()];
-  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  const a = app(w);
+  const late = lateEpoch(w.s);
+  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, {
+    ...head("prompt"),
+    to: w.s.bot.id,
+  });
+  const g = gate(w.s);
+  g.open();
+  const a = app(w, {}, g.on);
+  a.holdRecovery(0);
   assert.deepEqual(
     views(a.launch()).map((v) => [v.position, v.again, v.text]),
     [[sealed.position, false, "{}"]],
@@ -1572,7 +1611,7 @@ test("after a relay restart a message the screens hold opened that the new pass 
   );
   a.drop(1);
   w.s.wire.incarnation = fill(8, 16);
-  w.s.wire.seals = []; // a relay gone back to before the seal
+  g.shut(); // the new pass cannot open it
   const done = a.serve(a.connect(60_000, 0, a.stubs), 60_000);
   assert.deepEqual(
     views(done).map((v) => [v.position, v.again, v.text]),
@@ -1582,9 +1621,14 @@ test("after a relay restart a message the screens hold opened that the new pass 
 
 test("a key that comes while a silent ask is in flight tells the message the screens hold unopened as opened again, once [row 16]", () => {
   const w = world();
-  const late = lateEpoch(w);
-  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, { kind: 2, to: w.s.bot.id });
-  const a = app(w);
+  const late = lateEpoch(w.s);
+  const sealed = w.put(w.s.alice.first, w.s.channel, late.epoch, {
+    ...head("prompt"),
+    to: w.s.bot.id,
+  });
+  const g = gate(w.s);
+  const a = app(w, {}, g.on);
+  a.holdRecovery(0);
   a.launch(); // held unopened
   a.drop(1);
   w.s.wire.incarnation = fill(8, 16);
@@ -1597,8 +1641,9 @@ test("a key that comes while a silent ask is in flight tells the message the scr
   ); // unopened again: nothing is told, the batch is not answered
   assert.equal(views(heard).length, 0);
   a.drop(60_002);
-  w.s.wire.seals = [late.seal()];
-  const done = a.serve(a.connect(120_000, 0, a.stubs), 120_000);
+  g.open();
+  const taken = a.holdRecovery(60_003);
+  const done = [...taken, ...a.serve(a.connect(120_000, 0, a.stubs), 120_000)];
   assert.deepEqual(
     views(done).map((v) => [v.position, v.again, v.text]),
     [[sealed.position, true, "{}"]],
@@ -1691,7 +1736,7 @@ const hexes = (refs: Reference[]) => refs.map((r) => toHex(r.name));
 test("a drop keeps the root a held member's `thread` names, and lets go of the rest below `upTo` [design 5.4, closure]", () => {
   const w = world();
   const root = w.prompt(); // a session thread started long ago
-  w.bot(5, { re: root.ref, thread: root.ref }); // answered: not open by the stubs
+  w.bot("not-run", { re: root.ref, thread: root.ref }); // answered: not open by the stubs
   closed(w, root.ref);
   const old = Array.from({ length: 300 }, () => finished(w));
   const members = Array.from({ length: 30 }, () => w.say({ thread: root.ref })); // its newest activity
@@ -1726,7 +1771,7 @@ test("a drop keeps the root a held member's `thread` names, and lets go of the r
 test("back on the channel after a drop, the root a held member names is still held: the screens lose no row [design 5.4, closure]", () => {
   const w = world();
   const root = w.prompt();
-  w.bot(5, { re: root.ref, thread: root.ref });
+  w.bot("not-run", { re: root.ref, thread: root.ref });
   closed(w, root.ref);
   for (let i = 0; i < 300; i++) w.say();
   for (let i = 0; i < 30; i++) w.say({ thread: root.ref });
@@ -1748,21 +1793,19 @@ test("back on the channel after a drop, the root a held member names is still he
   assert.equal(shown.has(toHex(root.ref.name)), true, "the newest thread's root is on screen");
 });
 
-test("a drop keeps a prompt below `upTo` whose answer line is held above it, and the prompt a part's answer name names [design 5.4, closure]", () => {
+test("a drop keeps a prompt below `upTo` whose answer line is held above it, and the prompt whose turn a piece names [design 5.4, closure]", () => {
   const w = world();
   const plain = w.prompt(); // answered long ago, with nothing held naming it: goes
-  w.bot(5, { re: plain.ref });
+  w.bot("not-run", { re: plain.ref });
   const prompt = w.prompt();
-  w.bot(5, { re: prompt.ref }); // its answer, below the floor too
+  w.bot("not-run", { re: prompt.ref }); // its answer, below the floor too
   const part = w.prompt();
-  w.bot(5, { re: part.ref });
+  w.bot("not-run", { re: part.ref });
   for (const t of [plain, prompt, part]) closed(w, t.ref);
   for (let i = 0; i < 300; i++) w.say();
-  const line = w.bot(5, { re: prompt.ref }); // an answer line of the first prompt, newest
-  const piece = w.bot(4, {
-    re: { device: w.s.bot.id, name: answerName(platform, part.ref) },
-    thread: part.ref,
-  }); // a part of `part`'s answer, as the bot writes it
+  const line = w.bot("not-run", { re: prompt.ref }); // an answer line of the first prompt, newest
+  const start = w.bot("started", { re: part.ref });
+  const piece = w.bot("piece", { re: start.ref, thread: part.ref }); // a piece of `part`'s turn
   const a = app(w);
   a.launch();
   const channel = w.s.channel;
@@ -1780,10 +1823,10 @@ test("a drop keeps a prompt below `upTo` whose answer line is held above it, and
 test("a drop keeps a two-step chain: the prompt a held answer names, and the root that prompt's `thread` names [design 5.4, closure]", () => {
   const w = world();
   const root = w.say(); // a thread root, closed
-  const prompt = w.say({ kind: 2, to: w.s.bot.id, thread: root.ref });
-  w.bot(5, { re: prompt.ref, thread: root.ref });
+  const prompt = w.say({ ...head("prompt"), to: w.s.bot.id, thread: root.ref });
+  w.bot("not-run", { re: prompt.ref, thread: root.ref });
   for (let i = 0; i < 300; i++) w.say();
-  const answer = w.bot(5, { re: prompt.ref, thread: root.ref }); // the newest answer: names the prompt, which names the root
+  const answer = w.bot("not-run", { re: prompt.ref, thread: root.ref }); // the newest answer: names the prompt, which names the root
   const a = app(w);
   a.launch();
   const channel = w.s.channel;
@@ -1847,15 +1890,13 @@ test("a drop takes a thread whole or not at all: one message at or above `upTo` 
 /** A field message of `by`'s of `slot` in the thread rooted at `root` (thread fields design 4), in `e` (the channel's first epoch unless told). */
 const field = (w: World, by: Keyed, root: Reference, slot: FieldSlot, e = w.epoch) =>
   w.put(by, w.s.channel, e, {
-    kind: 11,
+    ...head(slot),
     thread: root,
-    re: { device: by.id, name: fieldName(platform, root, slot) },
   });
 
 /**
  * A closed thread's root with fields of each sender: two titles of the bot's, its settings, a note of the app's own and one of another app of alice's; beside
- * them an ordinary edit of the bot's in the thread (the request it withdraws) and a kind 11 whose `re` is a field name of the root but whose `thread` is another
- * root. Then 150 texts and, newest, a reply in the thread, so that a page of the channel reaches the root through the reply alone.
+ * them an ordinary edit of the bot's in the thread (the request it withdraws). Then 150 texts and, newest, a reply in the thread, so that a page of the channel reaches the root through the reply alone.
  */
 function fielded(done = false) {
   const other = keyed(); // a second app of alice's
@@ -1868,16 +1909,13 @@ function fielded(done = false) {
     note: field(w, w.s.alice.first, root.ref, "note"),
     noteOther: field(w, other, root.ref, "note"),
   };
-  const request = w.bot(9, { re: root.ref, thread: root.ref });
-  const withdrawn = w.bot(11, { re: request.ref, thread: root.ref });
+  const turn = { device: w.s.bot.id, name: fill(71, 16) }; // a turn of the bot's in the thread
+  const request = w.bot("request", { re: turn, thread: root.ref });
+  const withdrawn = w.bot("outcome", { re: request.ref, thread: root.ref });
   const elsewhere = w.say();
-  const stray = w.bot(11, {
-    thread: elsewhere.ref,
-    re: { device: w.s.bot.id, name: fieldName(platform, root.ref, "title") },
-  });
   const texts = Array.from({ length: 150 }, () => w.say());
   const reply = w.say({ thread: root.ref });
-  return { w, other, root, f, request, withdrawn, elsewhere, stray, texts, reply };
+  return { w, other, root, f, request, withdrawn, elsewhere, texts, reply };
 }
 const newestFields = (f: ReturnType<typeof fielded>["f"]) =>
   [f.title2, f.settings, f.note, f.noteOther].map((x) => x.position);
@@ -1981,7 +2019,7 @@ test("thread fields 6.2: a thread taken whole holds every field message of its r
 });
 
 test("thread fields 6.3: a drop keeps a thread's fields with it, or lets every one go [model L6, whole threads]", () => {
-  const { w, root, f, request, withdrawn, stray, reply } = fielded(true);
+  const { w, root, f, request, withdrawn, reply } = fielded(true);
   const a = app(w);
   a.launch();
   pageAll(a, w.s.channel);
@@ -1990,7 +2028,6 @@ test("thread fields 6.3: a drop keeps a thread's fields with it, or lets every o
   const thread = [reply, root, ...Object.values(f), request, withdrawn];
   const gone = hexes(a.link.drop(channel, reply.position));
   for (const x of thread) assert.equal(gone.includes(name(x)), false, "kept with the reply");
-  assert.equal(gone.includes(name(stray)), false, "it names the field the titles name: one thread");
   const all = hexes(a.link.drop(channel, w.s.wire.items.length));
   for (const x of thread) assert.equal(all.includes(name(x)), true, "dropped with the thread");
 });
@@ -2023,7 +2060,7 @@ test("thread fields 6.3: a drop while a page that asks a thread is in flight kee
   assert.equal(asked(a.settle(again.effects, 8)).includes(title.position), false, "still held");
 });
 
-test("thread fields 6.4: a live field message asks no thread: of a thread not held it is let go and comes with the thread; of a thread held it is told at once; a kind 11 that is no field still asks its thread [model L5, whole threads]", () => {
+test("thread fields 6.4: a live field message asks no thread: of a thread not held it is let go and comes with the thread; of a thread held it is told at once; an edit, which is no field, still asks its thread [model L5, whole threads]", () => {
   const w = world();
   const root = w.say();
   const old = field(w, w.s.bot, root.ref, "title");
@@ -2057,9 +2094,9 @@ test("thread fields 6.4: a live field message asks no thread: of a thread not he
   );
   assert.deepEqual(asked(held), [], "with the root held the field is held alone");
   from = w.s.wire.items.length;
-  w.bot(11, {
+  w.bot("change", {
     thread: elsewhere.ref,
-    re: { device: w.s.bot.id, name: fieldName(platform, root.ref, "title") },
+    re: { device: w.s.bot.id, name: fill(70, 16) },
   });
   assert.deepEqual(
     asked(a.give(w.s.wire.push(from), 8)),
@@ -2222,11 +2259,11 @@ test("thread fields 6.6: after a relay restart a field stub that is not asked do
 test("thread fields 7: the view of a field message carries its slot and its sender's kind of device, opened or not; any other message carries none [thread fields]", () => {
   const w = world();
   const root = w.say();
-  const late = lateEpoch(w);
   const title = field(w, w.s.bot, root.ref, "title");
   const note = field(w, w.s.alice.first, root.ref, "note");
+  const edit = w.bot("change", { re: { device: w.s.bot.id, name: fill(8, 16) }, thread: root.ref });
+  const late = lateEpoch(w.s);
   const sealed = field(w, w.s.bot, root.ref, "work", late.epoch);
-  const edit = w.bot(11, { re: { device: w.s.bot.id, name: fill(8, 16) }, thread: root.ref });
   const a = app(w);
   a.launch();
   const r = a.link.page(w.s.channel, 1);
@@ -2246,7 +2283,7 @@ test("thread fields 5: the app's outbox sends a field draft as any message, and 
   const root = w.say();
   const a = app(w);
   a.launch();
-  const draft = fieldDraft(platform, w.s.alice.first.id, root.ref, { slot: "note", note: "why" });
+  const draft = fieldDraft(root.ref, { slot: "note", note: "why" });
   assert.ok(draft.ok);
   const sent = a.link.send(w.s.channel, draft.value, 2);
   assert.ok(typeof sent === "object", `sent, not ${sent}`);
@@ -2257,9 +2294,9 @@ test("thread fields 5: the app's outbox sends a field draft as any message, and 
   const verdict = messageChecker(platform, w.s.epochs, [w.s.log], false)(submit.signed, submit.sig);
   assert.ok(verdict.ok, JSON.stringify(verdict));
   const h = verdict.value.message.header;
-  assert.equal(h.kind, 11);
+  assert.equal(rowOf(h), "note");
   assert.deepEqual(h.thread, root.ref);
-  assert.equal(fieldSlot(platform, h), "note");
+  assert.equal(fieldSlot(h), "note");
 });
 
 // Thread state (design 5): after `loaded` the link reads every thread's state, then the digest of each that is not `done`.
@@ -2274,7 +2311,7 @@ function stated() {
   const w = world(other);
   const thread = () => {
     const root = w.prompt();
-    return { ...root, answer: w.bot(5, { re: root.ref, thread: root.ref }) };
+    return { ...root, answer: w.bot("not-run", { re: root.ref, thread: root.ref }) };
   };
   const [open, shut, checked, odd, botted, back, gone] = [
     thread(),
@@ -2287,7 +2324,11 @@ function stated() {
   ];
   const titles = [field(w, w.s.bot, open.ref, "title"), field(w, w.s.bot, open.ref, "title")];
   const replies = Array.from({ length: MANY + 2 }, () => w.say({ thread: open.ref }));
-  const naming = w.say({ thread: open.ref, re: (replies[0] as { ref: Reference }).ref });
+  const naming = w.say({
+    ...head("change"),
+    thread: open.ref,
+    re: (replies[0] as { ref: Reference }).ref,
+  });
   const me = w.s.alice.first;
   const state = {
     shut: stateField(w, me, shut.ref, "done"),
@@ -2343,9 +2384,10 @@ test("thread state 5.1, 5.2, 5.5 and 5.6: loaded does not wait; then the newest 
     sorted([...threadsAt, t.gone.position, t.gone.answer.position]),
   );
   const done = a.serve(second, 1);
+  const unshown = [state.shut.position, state.botted.position]; // a bot writes no state: its `done` is refused
   assert.deepEqual(
     sorted(views(done).map((v) => v.position)),
-    sorted([...stateAt.filter((p) => p !== state.shut.position), ...threadsAt]),
+    sorted([...stateAt.filter((p) => !unshown.includes(p)), ...threadsAt]),
     "the done thread's state is read and let go: it comes with its thread",
   );
   assert.equal(told(done), 1);
@@ -2460,7 +2502,7 @@ function crowded({ count = 130, replies = MANY - 1, done = false, after = 120 } 
   const w = world();
   const threads = Array.from({ length: count }, () => {
     const root = w.prompt();
-    w.bot(5, { re: root.ref, thread: root.ref }); // answered: the start set leaves it
+    w.bot("not-run", { re: root.ref, thread: root.ref }); // answered: the start set leaves it
     for (let i = 0; i < replies; i++) w.say({ thread: root.ref });
     if (done) stateField(w, w.s.alice.first, root.ref, "done");
     return root;
@@ -2575,7 +2617,7 @@ test("thread state 5.2: a page waits for the states of its own threads, not for 
 test("thread state 5.3: a channel whose last page says nothing older is left is held whole: a drop takes nothing of a thread set done afterwards, which no page would ask again", () => {
   const w = world();
   const root = w.prompt();
-  w.bot(5, { re: root.ref, thread: root.ref });
+  w.bot("not-run", { re: root.ref, thread: root.ref });
   const a = app(w);
   a.launch();
   const page = a.link.page(w.s.channel, 1);
@@ -2613,60 +2655,43 @@ function storedOf(writes: readonly AppPersist[]): Stored {
   };
 }
 
-const names = (fx: AppEffect[]) => views(fx).map((v) => toHex(v.name));
-const toldCovered = (fx: AppEffect[]) =>
-  fx.flatMap((e) =>
-    e.do === "deliver" && e.out.do === "deletion" ? e.out.covered.map((r) => toHex(r.name)) : [],
-  );
-
 /**
- * A deletion of `x` placed at the start, `link` answering `x`, and `m` in an open thread the start set holds whole, whose `re` names
- * `link`'s answer: its chain to the deletion runs through `link`, which no thread of the gate joins to it, so it stays a stub.
+ * A closed thread the start set does not hold, where `x` is named by a deletion placed at the start and `link` names `x` by `re`:
+ * `link` stays a stub until a page of the thread brings it, so what names `link` in the thread is not known to be covered before.
  */
 function throughLink() {
   const w = world();
-  const x = w.say(); // the message the deletion names
-  const link = w.say({ re: x.ref }); // a stub until a page brings it
-  const root = w.prompt(); // an open thread: the start set holds it whole
-  const m = w.say({
-    thread: root.ref,
-    re: { device: w.s.bot.id, name: answerName(platform, link.ref) },
-  });
+  const root = w.say();
+  const x = w.say({ thread: root.ref }); // the message the deletion names
+  const link = w.say({ ...head("change"), thread: root.ref, re: x.ref });
+  for (let i = 0; i < 150; i++) w.say();
   deletes(w, [x.ref]);
-  return { w, x, link, root, m };
+  return { w, x, link, root };
 }
 
-test("a message whose chain to a deletion runs through a stub is shown, and withdrawn when a page brings that message: the screens are told the deletion again (case A1) [model L16]", () => {
-  const { w, x, link, m } = throughLink();
+test("a live message whose chain to a deletion runs through a stub is never told: the stub's word hides it, and a page reads the link (messages design 8)", () => {
+  const { w, link, root } = throughLink();
   const a = app(w);
-  const launched = a.launch();
-  assert.ok(
-    names(launched).includes(toHex(m.ref.name)),
-    "its link is the relay's word: it is shown",
-  );
-  const page = a.link.page(w.s.channel, 1);
+  a.launch();
+  const from = w.s.wire.items.length;
+  const m = w.say({ ...head("change"), thread: root.ref, re: link.ref });
+  const names = (fx: AppEffect[]) => views(fx).map((v) => toHex(v.name));
+  const given = a.give(w.s.wire.push(from), 1);
+  const live = a.serve(given, 1);
+  assert.equal(names([...given, ...live]).includes(toHex(m.ref.name)), false, "never told");
+  const page = a.link.page(w.s.channel, 2, root.ref);
   assert.ok(typeof page === "object");
-  const fx = a.serve(page.effects, 1);
-  assert.ok(toldCovered(fx).includes(toHex(m.ref.name)), "withdrawn");
-  assert.equal(
-    views(fx).some((v) => v.position === link.position || v.position === x.position),
-    false,
-    "the link and the target are covered",
-  );
-  assert.equal(
-    a.link
-      .drop(w.s.channel, w.s.wire.items.length)
-      .some((r) => toHex(r.name) === toHex(m.ref.name)),
-    false,
-    "the screens hold it no more",
-  );
+  const read = a.serve(a.settle(page.effects, 2), 2);
+  assert.ok(asked([...page.effects, ...read]).includes(link.position), "the page reads the link");
+  assert.equal(names(read).includes(toHex(m.ref.name)), false, "nor by the page");
 });
 
 test("an outbox item a page's message makes covered leaves the outbox only once a persist stored its name: a stop between the two writes loses nothing, and the next start drops it again [model L16]", () => {
-  const { w, link } = throughLink();
+  const { w, link, root } = throughLink();
   const a = app(w);
   a.launch();
-  const sent = a.link.send(w.s.channel, { kind: 1, content: "{}", re: link.ref }, 1);
+  const draft = { ...head("change"), content: "{}", re: link.ref, thread: root.ref };
+  const sent = a.link.send(w.s.channel, draft, 1);
   assert.ok(typeof sent === "object", "its link is a stub: nothing refuses it");
   a.settle(sent.effects, 1); // submitted, and never answered: it stays in the outbox
   const o = toHex(sent.name);
@@ -2674,9 +2699,9 @@ test("an outbox item a page's message makes covered leaves the outbox only once 
     (outbox?.channels ?? []).some((c) => c.items.some((i) => toHex(i.name) === o));
   assert.ok(holds(a.outWrites.at(-1)));
   a.hold(true); // the store does not answer the outbox's next write: the app stops before it
-  const page = a.link.page(w.s.channel, 2);
+  const page = a.link.page(w.s.channel, 2, root.ref);
   assert.ok(typeof page === "object");
-  const fx = a.serve(page.effects, 2);
+  const fx = a.serve(a.settle(page.effects, 2), 2);
   const stored = fx.findIndex(
     (e) => e.do === "persist" && e.what.kept.fed.some((f) => toHex(f.name) === o),
   );
@@ -2703,10 +2728,11 @@ test("an outbox item a page's message makes covered leaves the outbox only once 
 });
 
 test("a persist of a dropped item's name that fails keeps the outbox's write held until the next rest's persist stores it (case A16) [model L16]", () => {
-  const { w, link } = throughLink();
+  const { w, link, root } = throughLink();
   const a = app(w);
   a.launch();
-  const sent = a.link.send(w.s.channel, { kind: 1, content: "{}", re: link.ref }, 1);
+  const draft = { ...head("change"), content: "{}", re: link.ref, thread: root.ref };
+  const sent = a.link.send(w.s.channel, draft, 1);
   assert.ok(typeof sent === "object");
   a.settle(sent.effects, 1);
   const o = toHex(sent.name);
@@ -2717,9 +2743,9 @@ test("a persist of a dropped item's name that fails keeps the outbox's write hel
     failed = true;
     return true;
   });
-  const page = a.link.page(w.s.channel, 2);
+  const page = a.link.page(w.s.channel, 2, root.ref);
   assert.ok(typeof page === "object");
-  const fx = a.serve(page.effects, 2);
+  const fx = a.serve(a.settle(page.effects, 2), 2);
   assert.ok(failed, "the first persist of the name failed");
   assert.equal(has(fx, "write"), false, "the outbox's write waits");
   assert.equal(has(fx, "close"), true, "the link drops the connection");
@@ -2792,11 +2818,11 @@ function twoChannels() {
   const otherEpoch = other.epoch();
   const say = (over: Partial<MessageHeader> = {}) =>
     w.put(w.s.alice.first, other.id, otherEpoch as Parameters<World["put"]>[2], {
-      kind: 1,
+      ...head("text"),
       ...over,
     });
   /** A prompt of the owner's in `other`, open: the start asks it. */
-  const ask = () => say({ kind: 2, to: w.s.bot.id });
+  const ask = () => say({ ...head("prompt"), to: w.s.bot.id });
   return { w, other: other.id, say, ask };
 }
 
@@ -2824,7 +2850,7 @@ function afterLoaded(field = "thread", on: "header" | "stub" = "header") {
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   const fine = t.ask();
   const a = app(w);
   const fx = a.launch();
@@ -2836,8 +2862,8 @@ function afterLoaded(field = "thread", on: "header" | "stub" = "header") {
 test("unreadable channel 1: the start reaches loaded with the other channel read, and the effect lists the broken one", () => {
   const { w, ask } = twoChannels();
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
-  const bad = w.bot(1);
+  w.bot("not-run", { re: open.ref, thread: open.ref });
+  const bad = w.bot("text");
   const fine = ask();
   const undo = hostile(w.s.channel, bad.position, "thread");
   try {
@@ -2864,16 +2890,16 @@ test("unreadable channel 1: the start reaches loaded with the other channel read
 // One step of the start alone throws: each loop of the start set, each step of the start's next asks, and the two asks after `loaded`.
 const steps: [string, string, RegExp, (w: World) => number][] = [
   ["the owing loop", "thread", /Gate\.owing/, (w) => w.say().position],
-  ["the floors loop", "kind", /#isField/, (w) => w.say().position],
-  ["the states of the second ask", "kind", /fallbacks/, (w) => w.say().position],
+  ["the floors loop", "thread", /#isField/, (w) => w.say().position],
+  ["the states of the second ask", "type", /fallbacks/, (w) => w.say().position],
   [
     "the working threads of the third ask",
-    "kind", // the threads were found earlier in the start and kept, so no header's `thread` is read here
+    "type", // the threads were found earlier in the start and kept, so no header's `thread` is read here
     /#workingRoots/,
     (w) => {
       const root = w.prompt();
       w.state(
-        encodeState({
+        writeItem("channel", {
           folder: "/work/a",
           state: "usable",
           defaults: { model: "m", effort: "high", mode: "normal" },
@@ -2914,7 +2940,7 @@ test("unreadable channel 2: after a relay restart with a held position in the br
   const a = app(w);
   assert.equal(has(a.launch(), "loaded"), true);
   a.drop(1);
-  const bad = w.bot(1); // the hostile message comes while the app is away
+  const bad = w.bot("text"); // the hostile message comes while the app is away
   const fine = ask();
   const undo = hostile(w.s.channel, bad.position, "thread");
   try {
@@ -2942,7 +2968,7 @@ test("unreadable channel 2: after a relay restart with a held position in the br
 
 test("unreadable channel 3: after loaded, a live message of the broken channel does not throw, the channel is told, the connection stays", () => {
   const { w, a } = afterLoaded();
-  const live = w.bot(1);
+  const live = w.bot("text");
   const undo = hostile(w.s.channel, live.position, "thread");
   try {
     const fx = noThrow("the live message", () =>
@@ -2993,7 +3019,7 @@ const owner: [
   ],
   [
     "searchCandidates",
-    "kind",
+    "type",
     "header",
     (s) => {
       const found = s.a.link.searchCandidates({}, {}, 1);
@@ -3050,7 +3076,7 @@ test("unreadable channel 4: once the channel is in the set, the owner's calls on
 test("unreadable channel 5: a second start where the throw is gone tells an empty list", () => {
   const { w } = twoChannels();
   const open = w.prompt();
-  const bad = w.bot(1);
+  const bad = w.bot("text");
   const undo = hostile(w.s.channel, bad.position, "thread");
   const a = app(w);
   let first: AppEffect[] = [];
@@ -3078,12 +3104,12 @@ test("unreadable channel 6: a send, a stop and an approval answer in the broken 
   try {
     a.link.floor(w.s.channel, undefined, true); // the channel is in the set
     const drafts = [
-      { kind: 1, content: JSON.stringify({ markdown: "hi" }) },
-      { kind: 2, to: w.s.bot.id, content: JSON.stringify({ text: "/stop" }) },
+      { ...head("text"), content: JSON.stringify({ markdown: "hi" }) },
+      { ...head("prompt"), to: w.s.bot.id, content: JSON.stringify({ text: "/stop" }) },
       {
-        kind: 10,
+        ...head("decision"),
         to: w.s.bot.id,
-        re: open.ref,
+        re: { device: w.s.bot.id, name: open.ref.name }, // a request of the bot's, as a decision names
         thread: open.ref,
         content: JSON.stringify({ answer: "allow" }),
       },
@@ -3091,10 +3117,10 @@ test("unreadable channel 6: a send, a stop and an approval answer in the broken 
     let now = 10;
     for (const draft of drafts) {
       const sent = a.link.send(w.s.channel, draft, now);
-      assert.equal(typeof sent, "object", `kind ${draft.kind} is accepted, not ${sent}`);
+      assert.equal(typeof sent, "object", `${rowOf(draft)} is accepted, not ${sent}`);
       const fx = a.settle((sent as { effects: AppEffect[] }).effects, now);
       const submits = sentFrames(fx).filter((f) => f.type === "submit");
-      assert.equal(submits.length > 0, true, `kind ${draft.kind} is submitted`);
+      assert.equal(submits.length > 0, true, `${rowOf(draft)} is submitted`);
       a.give(
         submits.map((f): Frame => ({ type: "result", request: f.request, code: 0 })),
         now,
@@ -3110,12 +3136,12 @@ test("unreadable channel 8: after a live message makes the channel unreadable, i
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   w.say();
   const a = app(w);
   const all = [...a.launch()];
   assert.equal(has(all, "loaded"), true);
-  const live = w.bot(1);
+  const live = w.bot("text");
   const undo = hostile(w.s.channel, live.position, "thread");
   try {
     all.push(...a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1));
@@ -3133,7 +3159,7 @@ test("unreadable channel 8: after a live message makes the channel unreadable, i
     );
     // A later prompt and its answer in the broken channel are not shown, and nothing throws.
     const prompt = w.prompt();
-    const answer = w.bot(5, { re: prompt.ref, thread: prompt.ref });
+    const answer = w.bot("not-run", { re: prompt.ref, thread: prompt.ref });
     const later = noThrow("a later prompt", () => [
       ...a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
       ...a.link.tick(30_000),
@@ -3148,13 +3174,13 @@ test("unreadable channel 8: after a live message makes the channel unreadable, i
 test("unreadable channel 8: the same live messages with no hostile header are shown (control)", () => {
   const { w } = twoChannels();
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   const a = app(w);
   assert.equal(has(a.launch(), "loaded"), true);
-  const other = w.bot(1);
+  const other = w.bot("text");
   a.give([w.s.wire.served(), ...w.s.wire.read(other.position)], 1);
   const prompt = w.prompt();
-  const answer = w.bot(5, { re: prompt.ref, thread: prompt.ref });
+  const answer = w.bot("not-run", { re: prompt.ref, thread: prompt.ref });
   const fx = [
     ...a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
     ...a.link.tick(30_000),
@@ -3173,7 +3199,7 @@ test("unreadable channel 8: a held position of the broken channel is not asked a
   const a = app(w);
   a.launch();
   a.drop(1);
-  const bad = w.bot(1);
+  const bad = w.bot("text");
   const undo = hostile(w.s.channel, bad.position, "thread");
   try {
     w.s.wire.incarnation = fill(8, 16);
@@ -3192,7 +3218,7 @@ test("unreadable channel 8: the pending items of the broken channel are not subm
     a.link.floor(w.s.channel, undefined, true); // the channel is in the set
     const sent = a.link.send(
       w.s.channel,
-      { kind: 1, content: JSON.stringify({ markdown: "hi" }) },
+      { ...head("text"), content: JSON.stringify({ markdown: "hi" }) },
       10,
     );
     assert.equal(typeof sent, "object");
@@ -3243,7 +3269,7 @@ test("unreadable channel 8: what waited in the channel, and what the relay refus
     true,
     "the channel is coming: a message waits and a get was refused",
   );
-  const bad = w.bot(1);
+  const bad = w.bot("text");
   const undo = hostile(w.s.channel, bad.position, "thread");
   try {
     const fx = noThrow("the hostile message", () =>
@@ -3263,8 +3289,8 @@ test("unreadable channel 9: what a pass judged of a channel before it gave up on
   const a = app(w);
   assert.equal(has(a.launch(), "loaded"), true);
   const first = w.say({ thread: one.ref }); // judged first: lacks its thread
-  const bad = w.bot(1);
-  const state = stateField(w, w.s.bot, two.ref, "active"); // judged next: `opens` reads `to`
+  const bad = w.bot("text");
+  const state = stateField(w, w.s.alice.first, two.ref, "active"); // judged next: `opens` reads `to`
   const undo = hostile(w.s.channel, bad.position, "to");
   try {
     const fx = noThrow("the chunk", () =>
@@ -3306,11 +3332,13 @@ const HOSTILE_BODIES = [
 test("unreadable channel 10: a hostile body of any kind the link reads throws nothing, before the start and live, and puts no channel in the set", () => {
   const w = world();
   const root = w.prompt();
-  const answer = w.bot(5, { re: root.ref, thread: root.ref });
+  const answer = w.bot("not-run", { re: root.ref, thread: root.ref });
   const bodies = (): { position: number }[] =>
     HOSTILE_BODIES.flatMap((body) => [
       { position: w.state(body) },
-      ...[KIND_PROFILE, 15, 16, 17, 18].map((kind) => ({ position: w.inSpace(kind, body) })),
+      ...(["profile", "person", "device", "sidebar", "usage"] as const).map((row) => ({
+        position: w.inSpace(row, body),
+      })),
       stateField(w, w.s.bot, root.ref, { raw: body }),
       stateField(w, w.s.alice.first, root.ref, { raw: body }),
     ]);
@@ -3340,10 +3368,12 @@ function judged(poisoned: boolean) {
   const root = finished(w); // a prompt, its answer and the owner's `Done`: neither the start set nor the open threads ask it
   const a = app(w);
   assert.equal(has(a.launch(), "loaded"), true);
-  const bad = w.bot(1); // a plain message of the bot: its thread is itself, free once held
-  stateField(w, w.s.bot, root.ref, "active"); // a state of a thread the screens do not hold: the gate asks `opens`, which reads `to`
+  const bad = w.bot("text"); // a plain message of the bot: its thread is itself, free once held
+  stateField(w, w.s.alice.first, root.ref, "active"); // a state of a thread the screens do not hold: the gate asks `opens`, which reads a message's `thread`
   const elsewhere = say();
-  const undo = poisoned ? hostile(w.s.channel, bad.position, "to") : () => {};
+  const undo = poisoned
+    ? hostile(w.s.channel, bad.position, "thread", { during: /#opens/ })
+    : () => {};
   return { w, a, say, bad, elsewhere, undo };
 }
 
@@ -3406,7 +3436,7 @@ test("unreadable channel 11: a covered live message joins the headers with no ar
   assert.equal(has(a.launch(), "loaded"), true);
   // A live reply of the bot in the root's thread: it waits for its root, whose get is left in flight.
   let from = w.s.wire.items.length;
-  const reply = w.bot(5, { re: root.ref, thread: root.ref });
+  const reply = w.bot("not-run", { re: root.ref, thread: root.ref });
   const first = noThrow("the reply", () => a.give(w.s.wire.push(from), 1));
   assert.ok(asked(first).includes(root.position), "the root is asked");
   assert.equal(
@@ -3418,7 +3448,7 @@ test("unreadable channel 11: a covered live message joins the headers with no ar
   const name = new Uint8Array(16).fill(61);
   from = w.s.wire.items.length;
   deletes(w, [{ device: w.s.bot.id, name }]);
-  const bad = w.bot(1, { name });
+  const bad = w.bot("text", { name });
   const undo = hostile(w.s.channel, bad.position, "thread");
   try {
     const fx = noThrow("the covered message", () => a.give(w.s.wire.push(from), 2));
@@ -3491,7 +3521,7 @@ test("unreadable channel 12: the messages a channel held are let go when it join
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   t.ask();
   const track = trackHeld();
   let undo = () => {};
@@ -3500,14 +3530,14 @@ test("unreadable channel 12: the messages a channel held are let go when it join
     assert.equal(has(a.launch(), "loaded"), true);
     assert.ok(track.held(w.s.channel) > 0, "control: the channel's start set is held");
     assert.ok(track.held(t.other) > 0, "control: the other channel's is held");
-    const live = w.bot(1);
+    const live = w.bot("text");
     undo = hostile(w.s.channel, live.position, "thread");
     const all = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
     assert.deepEqual(unreadableOf(all), [[toHex(w.s.channel)]]);
     assert.equal(track.held(w.s.channel), 0, "what it held is let go when it joins the set");
     // A later prompt and its answer in the channel are heard and not kept.
     const prompt = w.prompt();
-    w.bot(5, { re: prompt.ref, thread: prompt.ref });
+    w.bot("not-run", { re: prompt.ref, thread: prompt.ref });
     noThrow("a later prompt", () =>
       a.give([w.s.wire.served(), ...w.s.wire.read(prompt.position)], 2),
     );
@@ -3532,14 +3562,14 @@ test("unreadable channel 12: a message a get answers after its channel joined th
     assert.equal(has(a.launch(), "loaded"), true);
     // A live reply waits for its root, whose get is left in flight.
     let from = w.s.wire.items.length;
-    w.bot(5, { re: root.ref, thread: root.ref });
+    w.bot("not-run", { re: root.ref, thread: root.ref });
     const first = a.give(w.s.wire.push(from), 1);
     assert.ok(asked(first).includes(root.position), "the root is asked");
     // The channel joins the set while that get is out.
     const name = new Uint8Array(16).fill(61);
     from = w.s.wire.items.length;
     deletes(w, [{ device: w.s.bot.id, name }]);
-    const bad = w.bot(1, { name });
+    const bad = w.bot("text", { name });
     undo = hostile(w.s.channel, bad.position, "thread");
     const fx = a.give(w.s.wire.push(from), 2);
     assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]]);
@@ -3555,7 +3585,7 @@ test("unreadable channel 12: a message a get answers after its channel joined th
 });
 
 test("unreadable channel 13: a search counts the channels of its scope in the set, once its list is computed", () => {
-  const s = afterLoaded("kind");
+  const s = afterLoaded("type");
   try {
     const { a, w, other, open } = s;
     const broken = w.s.channel;
@@ -3608,8 +3638,8 @@ test("unreadable channel 13: with no channel in the set the count is 0, and a ro
 test("unreadable channel 13: the space in the set is not a channel a search skipped", () => {
   const { w, other } = twoChannels();
   w.prompt();
-  const home = w.inSpace(1, "{}");
-  const undo = hostile(w.home.id, home, "kind");
+  const home = w.inSpace("text", "{}");
+  const undo = hostile(w.home.id, home, "type");
   try {
     const a = app(w);
     const fx = noThrow("the start", () => a.launch());
@@ -3626,30 +3656,26 @@ test("unreadable channel 14: messages of a channel in the set under an epoch who
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   t.ask();
   const track = trackHeld();
   let undo = () => {};
   try {
     const a = app(w);
     assert.equal(has(a.launch(), "loaded"), true);
-    const live = w.bot(1);
+    const live = w.bot("text");
     undo = hostile(w.s.channel, live.position, "thread");
     const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
     assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "control: in the set");
     // The hostile bot rolls an epoch whose seals hold another key: the app never opens it.
     const wrong = platform.random(32);
-    const seals = recipientsOf(platform, w.s.log).map((x) => {
-      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-      assert.ok(sealed.ok);
-      return sealed.value;
-    });
+    const seals = [wrongSeal(w.s, wrong)];
     let from = w.s.wire.items.length;
     const late = w.s.epoch({ seals });
     a.give(w.s.wire.push(from), 2);
     from = w.s.wire.items.length;
     for (let i = 0; i < 50; i++)
-      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { kind: 1 });
+      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { ...head("text") });
     noThrow("the flood", () => a.give(w.s.wire.push(from), 3));
     assert.equal(track.waiting(w.s.channel), 0, "a channel in the set keeps none of its messages");
   } finally {
@@ -3662,7 +3688,7 @@ test("unreadable channel 14: a message of a channel in the set that waited for a
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   t.ask();
   const track = trackHeld();
   let undo = () => {};
@@ -3670,20 +3696,16 @@ test("unreadable channel 14: a message of a channel in the set that waited for a
     const a = app(w);
     assert.equal(has(a.launch(), "loaded"), true);
     const wrong = platform.random(32);
-    const seals = recipientsOf(platform, w.s.log).map((x) => {
-      const sealed = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-      assert.ok(sealed.ok);
-      return sealed.value;
-    });
+    const seals = [wrongSeal(w.s, wrong)];
     let from = w.s.wire.items.length;
     const late = w.s.epoch({ seals });
     a.give(w.s.wire.push(from), 1);
     from = w.s.wire.items.length;
     for (let i = 0; i < 5; i++)
-      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { kind: 1 });
+      w.put(w.s.bot, w.s.channel, late as Parameters<World["put"]>[2], { ...head("text") });
     noThrow("the messages", () => a.give(w.s.wire.push(from), 2));
     assert.equal(track.waiting(w.s.channel), 5, "control: held for the key");
-    const live = w.bot(1);
+    const live = w.bot("text");
     undo = hostile(w.s.channel, live.position, "thread");
     const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 3);
     assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "in the set");
@@ -3698,14 +3720,14 @@ test("unreadable channel 15: file keys named by messages of a channel in the set
   const t = twoChannels();
   const { w } = t;
   const open = w.prompt();
-  w.bot(5, { re: open.ref, thread: open.ref });
+  w.bot("not-run", { re: open.ref, thread: open.ref });
   t.ask();
   const track = trackHeld();
   let undo = () => {};
   try {
     const a = app(w);
     assert.equal(has(a.launch(), "loaded"), true);
-    const live = w.bot(1);
+    const live = w.bot("text");
     undo = hostile(w.s.channel, live.position, "thread");
     const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
     assert.deepEqual(unreadableOf(fx), [[toHex(w.s.channel)]], "control: in the set");
@@ -3732,10 +3754,10 @@ for (const order of ["field first", "reply first"] as const)
     const a = app(w);
     assert.equal(has(a.launch(), "loaded"), true);
     const from = w.s.wire.items.length;
-    if (order === "reply first") w.bot(5, { re: r2.ref, thread: r2.ref });
-    stateField(w, w.s.bot, r1.ref, "active"); // a state field of thread r1: the gate asks `opens` of it
-    w.bot(5, { re: r3.ref, thread: r3.ref });
-    w.bot(5, { re: r2.ref, thread: r2.ref });
+    if (order === "reply first") w.bot("not-run", { re: r2.ref, thread: r2.ref });
+    stateField(w, w.s.alice.first, r1.ref, "active"); // a state field of thread r1: the gate asks `opens` of it
+    w.bot("not-run", { re: r3.ref, thread: r3.ref });
+    w.bot("not-run", { re: r2.ref, thread: r2.ref });
     const undo = hostile(w.s.channel, r1.position, "thread", { during: /#opens/ });
     try {
       const fx = noThrow("the live call", () => a.chunk(w.s.wire.push(from), 1));
@@ -3746,11 +3768,11 @@ for (const order of ["field first", "reply first"] as const)
   });
 
 let renames = 9000;
-/** A channel-name message (kind 14) from the owner's app device into the world's channel, under the held epoch key. */
+/** A channel-name message (`channel-name`) from the owner's app device into the world's channel, under the held epoch key. */
 function rename(w: World, text: string, key: Bytes = w.epoch.key, n = ++renames) {
   return w.s.wire.put(
     4,
-    signedBy(
+    sentBy(
       w.s.alice.first,
       sealMessage(
         platform,
@@ -3763,10 +3785,10 @@ function rename(w: World, text: string, key: Bytes = w.epoch.key, n = ++renames)
           run: fill(9, 16),
           incarnation: w.s.wire.incarnation,
           time: 1_700_000_000_000,
-          kind: 14,
+          ...head("channel-name"),
           name: named(n),
         },
-        { files: [], content: encodeName(14, text) },
+        { files: [], content: encodeName("channel-name", text) },
       ),
     ),
   );
@@ -3777,13 +3799,13 @@ for (const inSet of [false, true])
     const t = twoChannels();
     const { w } = t;
     const open = w.prompt();
-    w.bot(5, { re: open.ref, thread: open.ref });
+    w.bot("not-run", { re: open.ref, thread: open.ref });
     t.ask();
     let undo = () => {};
     try {
       const a = app(w);
       assert.equal(has(a.launch(), "loaded"), true);
-      const live = w.bot(1);
+      const live = w.bot("text");
       if (inSet) undo = hostile(w.s.channel, live.position, "thread");
       const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
       assert.deepEqual(unreadableOf(fx), inSet ? [[toHex(w.s.channel)]] : []);
@@ -3795,7 +3817,7 @@ for (const inSet of [false, true])
       ];
       const names = told.flatMap((e) =>
         e.do === "names"
-          ? e.names.filter((x) => x.kind === 14).map((x) => [toHex(x.target), x.name])
+          ? e.names.filter((x) => x.row === "channel-name").map((x) => [toHex(x.target), x.name])
           : [],
       );
       assert.deepEqual(
@@ -3814,13 +3836,13 @@ for (const order of ["bad copy first", "good copy first"] as const)
       const t = twoChannels();
       const { w } = t;
       const open = w.prompt();
-      w.bot(5, { re: open.ref, thread: open.ref });
+      w.bot("not-run", { re: open.ref, thread: open.ref });
       t.ask();
       let undo = () => {};
       try {
         const a = app(w);
         assert.equal(has(a.launch(), "loaded"), true);
-        const live = w.bot(1);
+        const live = w.bot("text");
         if (inSet) undo = hostile(w.s.channel, live.position, "thread");
         const fx = a.give([w.s.wire.served(), ...w.s.wire.read(live.position)], 1);
         assert.deepEqual(unreadableOf(fx), inSet ? [[toHex(w.s.channel)]] : []);
@@ -3836,7 +3858,7 @@ for (const order of ["bad copy first", "good copy first"] as const)
         told.push(...noThrow("a tick", () => a.link.tick(10_000)));
         const names = told.flatMap((e) =>
           e.do === "names"
-            ? e.names.filter((x) => x.kind === 14).map((x) => [toHex(x.target), x.name])
+            ? e.names.filter((x) => x.row === "channel-name").map((x) => [toHex(x.target), x.name])
             : [],
         );
         assert.equal(names.at(-1)?.[1], "renamed", `names told: ${JSON.stringify(names)}`);
@@ -3906,7 +3928,7 @@ test("ORDER fetchrest: a start whose last get the link refuses runs the rest dut
 test("ORDER unreadable: the channels that could not be read stay listed until the start set of a new incarnation is chosen", () => {
   const { w } = twoChannels();
   w.prompt();
-  const bad = w.bot(1);
+  const bad = w.bot("text");
   const undo = hostile(w.s.channel, bad.position, "thread");
   const a = app(w);
   let first: AppEffect[] = [];

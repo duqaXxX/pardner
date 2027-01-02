@@ -11,7 +11,7 @@ The functions of this page:
 - [Install from npm: `npm install -g pardner` installs the package `npm run build:npm` assembles, with its own README](#install-from-npm-npm-install--g-pardner-installs-the-package-npm-run-buildnpm-assembles-with-its-own-readme)
 - [`pardner --version` prints the installed version and starts nothing; an unknown argument is refused](#pardner---version-prints-the-installed-version-and-starts-nothing-an-unknown-argument-is-refused)
 - [A Node older than `engines.node` is refused with one line and status 1, before any dependency loads](#a-node-older-than-enginesnode-is-refused-with-one-line-and-status-1-before-any-dependency-loads)
-- [`pardner setup` writes an instance's `.env`: the agent picked from a list, the relay's address, key and owner id, the bot's handle and icon, `ALLOWED_ROOT`, the command timeout, mode 600, never over an existing file; then the bot is paired (string, name, short form) and the service offered](#pardner-setup-writes-an-instances-env-the-agent-picked-from-a-list-the-relays-address-key-and-owner-id-the-bots-handle-and-icon-allowed_root-the-command-timeout-mode-600-never-over-an-existing-file-then-the-bot-is-paired-string-name-short-form-and-the-service-offered)
+- [`pardner setup` lets a bot in by one pasted text: a code typed in the app, a `Yes`, then `.env` written at mode 600, never over an existing file, and on macOS the service installed and started](#pardner-setup-lets-a-bot-in-by-one-pasted-text-a-code-typed-in-the-app-a-yes-then-env-written-at-mode-600-never-over-an-existing-file-and-on-macos-the-service-installed-and-started)
 - [`pardner service install`, `uninstall`, `status`, `restart`, `stop` and `start` manage the LaunchAgent: install writes and loads the plist, refuses to replace a loaded one that differs and names the copy it starts, restart sends `SIGTERM`, stop unloads it and keeps the plist until start](#pardner-service-install-uninstall-status-restart-stop-and-start-manage-the-launchagent-install-writes-and-loads-the-plist-refuses-to-replace-a-loaded-one-that-differs-and-names-the-copy-it-starts-restart-sends-sigterm-stop-unloads-it-and-keeps-the-plist-until-start)
 - [`/pardner`: the version that runs, the latest npm publishes and when npm was asked; for a copy that updates outside the chat or a daemon no service runs, the reason](#pardner-the-version-that-runs-the-latest-npm-publishes-and-when-npm-was-asked-for-a-copy-that-updates-outside-the-chat-or-a-daemon-no-service-runs-the-reason)
 - [`/pardner restart`: restarts with no install, asking first when work is running; its line is rewritten into `pardner restarted at <HH:MM>.` when the daemon is back](#pardner-restart-restarts-with-no-install-asking-first-when-work-is-running-its-line-is-rewritten-into-pardner-restarted-at-hhmm-when-the-daemon-is-back)
@@ -41,7 +41,7 @@ The functions of this page:
 - Test suite: `test/protocol/profile.test.ts`, `test/chat/relay/profile-folders.test.ts`, `test/chat/relay/profile.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: the relay chat
 - Rests on:
-- By hand: A bot older than the field writes none, and a profile whose `root` has no `folders` is refused whole. The app keeps it in the bot's profile and joins it to each listed path, so the setup window lists each folder as its path under the root (the root's own row shows its whole path), says which root that is, and sends the full path; with no `root` the folder field is free text
+- By hand: A profile whose `root` has no `folders` is refused whole. The app keeps it in the bot's profile and joins it to each listed path, so the setup window lists each folder as its path under the root (the root's own row shows its whole path), says which root that is, and sends the full path; with no `root` the folder field is free text
 
 ## A bot's answer to a `/bind` says whether it applied: the `applied` flag of the `bind` field
 
@@ -78,12 +78,12 @@ The functions of this page:
 - Rests on:
 - By hand: Run the built `dist/main.js` with `--version` on Node 18 and on the minimum: the refusal line, then the version. Run on 2026-10-17 with official Node 18.19.0 and 22.19.0 binaries (the minimum then); at the minimum 26.5.1, run on 2026-11-18 on Node 26.5.1 (the version printed, status 0) and as 26.5.0 through `--import` (the refusal, status 1); and a second Mac installed release 0.2.0, published under the package's earlier name, from npm with `nvm exec 22` beside its Node 18, as "A Node of its own" said then. Through the alias of that section: the command printed its help for `--help`, with no `Running node` line (run on 2026-11-01 with nvm v0.40.3, the dev copy of release 0.12.0 under the package's earlier name and Node 26.5.1, in zsh and bash, in a scratch `NVM_DIR`; not on the Mac that reported it)
 
-## `pardner setup` writes an instance's `.env`: the agent picked from a list, the relay's address, key and owner id, the bot's handle and icon, `ALLOWED_ROOT`, the command timeout, mode 600, never over an existing file; then the bot is paired (string, name, short form) and the service offered
+## `pardner setup` lets a bot in by one pasted text: a code typed in the app, a `Yes`, then `.env` written at mode 600, never over an existing file, and on macOS the service installed and started
 
-- Test suite: `test/core/wizard.test.ts`, `test/chat/relay/module.test.ts`, `test/chat/relay/profile-config.test.ts`, `test/agent/claude/setup.test.ts`, `test/setup-coverage.test.ts`, `test/cli.test.ts`, `test/config.test.ts`, `test/imports.test.ts`
+- Test suite: `test/core/wizard.test.ts`, `test/chat/relay/setup.test.ts`, `test/chat/relay/enter.test.ts`, `test/chat/relay/module.test.ts`, `test/agent/claude/setup.test.ts`, `test/setup-coverage.test.ts`, `test/cli.test.ts`, `test/config.test.ts`, `test/imports.test.ts`
 - Probe: n/a: setup command
 - Rests on:
-- By hand: Checked by hand in the chat client of the earlier Slack product; not run on the relay chat. The text after the pairing says where the string goes: copied and pasted into the app, under Settings, Bots, Add a bot, and that its name and device are checked there before confirming (`test/chat/relay/module.test.ts`)
+- By hand: Not run yet: `pardner setup` in a real terminal (the paste, the code typed in the app, the `Yes`, Ctrl-C while it waits, and the service it starts)
 
 ## `pardner service install`, `uninstall`, `status`, `restart`, `stop` and `start` manage the LaunchAgent: install writes and loads the plist, refuses to replace a loaded one that differs and names the copy it starts, restart sends `SIGTERM`, stop unloads it and keeps the plist until start
 
@@ -129,10 +129,10 @@ The functions of this page:
 
 ## `pardner relay init` and `pardner relay serve` run the relay's own entry as a child: its exit code is returned, `SIGINT` is ignored by the parent, `SIGTERM` is forwarded, a signal death is 128 plus its number; a relay instance has its own folder and `PARDNER_INSTANCE` does not apply
 
-- Test suite: `test/cli-relay.test.ts`, `test/host/relay-child.test.ts`, `test/relay/exclusion.test.ts`
+- Test suite: `test/cli-relay.test.ts`, `test/relay/init.test.ts`, `test/host/relay-child.test.ts`, `test/relay/exclusion.test.ts`
 - Probe: n/a: the relay has no SDK
 - Rests on:
-- By hand: Run on a Mac mini (macOS 27.2.1, 2026-11-19): `init` with the real `tmutil` in 11.6 s
+- By hand: Run on a Mac mini (macOS 27.2.1, 2026-11-19): `init` with the real `tmutil` in 11.6 s. Not run yet: the address question in a real terminal, and the printed text pasted in the app
 
 ## `pardner relay service install`, `uninstall` and `list` run the relay as a LaunchAgent with `KeepAlive`: install refuses a folder `init` did not make, a folder a running relay holds and a loaded label, then prints where the log is; each listing shows its own kind of job only
 

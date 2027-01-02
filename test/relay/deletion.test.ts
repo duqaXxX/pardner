@@ -16,6 +16,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { Frame } from "../../src/protocol/frames.ts";
+import { head } from "../../src/protocol/items.ts";
+import { type Out, Reading } from "../../src/protocol/reading.ts";
 import { changed } from "../../src/relay/directory.ts";
 import {
   DARWIN,
@@ -33,6 +36,7 @@ import {
   type Signed,
   started,
   tombstoneAt,
+  type World,
   world,
 } from "./deletion-world.ts";
 import { type Device, hold, holdCopy, settle } from "./session.ts";
@@ -87,11 +91,11 @@ test("a deletion of messages is placed, answered accepted, and its targets becom
   assert.equal(last?.kind, 6, "the deletion itself stays");
 });
 
-test("the exchange: a prompt takes its start, its parts placed before the answer and a reply, and no other message [model]", async () => {
+test("the exchange: a prompt takes its start, its turn's pieces and a reply, and no other message [model]", async () => {
   const w = await world();
   const prompt = w.make.prompt(1);
-  const start = w.make.bot(2, 3, w.ref(1));
-  const part = w.make.bot(3, 4, w.answer(1)); // names the answer, which is not placed
+  const start = w.make.bot(2, "started", w.ref(1));
+  const part = w.make.bot(3, "piece", w.own(2), { thread: w.ref(1) });
   const reply = w.make.text(4, { re: w.ref(1) });
   const other = w.make.text(5);
   await w.sent(prompt, start, part, reply, other);
@@ -104,19 +108,20 @@ test("the exchange: a prompt takes its start, its parts placed before the answer
 });
 
 test(
-  "after a prompt's deletion, a line of the bot and its edit, and a reply of the owner and its edit, are each refused 12, and a start keeps none [model]",
+  "after a prompt's deletion, a line of the bot and its change, and a reply of the owner and what names it, are each refused 12, and a start keeps none [model]",
   DARWIN,
   async () => {
     const w = await world();
     await w.sent(w.make.prompt(1));
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
-    const line = w.make.bot(3, 1, w.ref(1));
-    const lineEdit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+    const inThread = { thread: w.ref(1) };
+    const line = w.make.bot(3, "line", w.own(2), inThread);
+    const lineEdit = w.make.bot(4, "line-change", w.own(3), inThread);
     const asBot = w.alice.conn(w.bot);
     assert.equal(w.seq.submit(asBot, MESSAGE, line.signed, line.sig).code, DELETED);
     assert.equal(w.seq.submit(asBot, MESSAGE, lineEdit.signed, lineEdit.sig).code, DELETED);
     assert.equal(await w.code(MESSAGE, w.make.text(5, { re: w.ref(1) })), DELETED);
-    const replyEdit = w.make.text(6, { kind: 11, re: w.ref(5) });
+    const replyEdit = w.make.text(6, { re: w.ref(5), ...inThread });
     assert.equal(await w.code(MESSAGE, replyEdit), DELETED);
     await w.flush();
     await started(w.dir);
@@ -125,14 +130,15 @@ test(
   },
 );
 
-test("after the deletion a part of the answer, and a late edit of a refused part, are refused 12 and placed nowhere [model]", async () => {
+test("after the deletion a piece of the turn, and a late change of a refused piece, are refused 12 and placed nowhere [model]", async () => {
   const w = await world();
   await w.sent(w.make.prompt(1));
   assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
   const placed = w.journal.placed.length;
-  assert.equal(await w.code(MESSAGE, w.make.bot(3, 4, w.answer(1))), DELETED);
-  // The edit names the refused part, which the closure took in when it refused it.
-  const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
+  const piece = w.make.bot(3, "piece", w.own(2), { thread: w.ref(1) });
+  assert.equal(await w.code(MESSAGE, piece), DELETED);
+  // The change names the refused piece, of which no header was placed: it says no thread, and is followed.
+  const edit = w.make.bot(4, "change", w.own(3));
   assert.equal(await w.code(MESSAGE, edit), DELETED);
   assert.equal(await w.code(MESSAGE, w.make.text(6, { re: w.ref(1) })), DELETED, "a reply");
   assert.equal(w.journal.placed.length, placed, "nothing is placed");
@@ -140,13 +146,24 @@ test("after the deletion a part of the answer, and a late edit of a refused part
 
 test("a covered arrival is asked only once it passed the other checks: a bad signature grows no closure", async () => {
   const w = await world();
-  await w.sent(w.make.prompt(1));
+  // A reply in a thread that is not deleted: its pieces are covered by their `re`, never by their thread.
+  const inThread = { thread: w.ref(9) };
+  await w.sent(w.make.text(1, inThread));
   assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
-  const part = w.make.bot(3, 4, w.answer(1));
+  const part = w.make.bot(3, "piece", w.ref(1), inThread);
   const forged = { signed: part.signed, sig: fill(1, 64) };
   assert.equal(await w.code(MESSAGE, forged), 1, "refused as before, not as deleted");
-  const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) });
-  assert.equal(await w.code(MESSAGE, edit), 0, "the forged part is not in the closure");
+  const edit = w.make.bot(4, "change", w.own(3), inThread);
+  assert.equal(await w.code(MESSAGE, edit), 0, "the forged piece is not in the closure");
+});
+
+test("the closure takes in an arrival it refused: what names it in its thread is refused too [model]", async () => {
+  const w = await world();
+  const inThread = { thread: w.ref(9) };
+  await w.sent(w.make.text(1, inThread));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(await w.code(MESSAGE, w.make.bot(3, "piece", w.ref(1), inThread)), DELETED);
+  assert.equal(await w.code(MESSAGE, w.make.bot(4, "change", w.own(3), inThread)), DELETED);
 });
 
 test("the copy of an erased message sent again: identical bytes accepted, another epoch's copy refused 12, before ended [model]", async () => {
@@ -157,7 +174,7 @@ test("the copy of an erased message sent again: identical bytes accepted, anothe
   assert.equal(await w.code(MESSAGE, prompt), 0, "bytes the relay holds as a tombstone");
   const old = message(w.alice.first, w.channel, w.epoch, {
     counter: 90,
-    kind: 2,
+    ...head("prompt"),
     to: w.bot.id,
     name: name(1),
   });
@@ -166,7 +183,7 @@ test("the copy of an erased message sent again: identical bytes accepted, anothe
   await w.flush();
   const copy = message(w.alice.first, w.channel, next, {
     counter: 1,
-    kind: 2,
+    ...head("prompt"),
     to: w.bot.id,
     name: name(1),
   });
@@ -192,7 +209,7 @@ test("an erased message frees its slot: a second message under its epoch, sender
   assert.ok(k.includes(5), "the first is a tombstone");
 });
 
-test("a deletion the relay refuses is answered 1 and places nothing: a target no log names, one of another channel, a deletion, a signer that is not the connection's, a bad signature [model]", async () => {
+test("a deletion the relay refuses is answered 1 and places nothing: a target no log names, a deletion, a signer that is not the connection's, a bad signature [model]", async () => {
   const w = await world();
   const o = await w.other();
   await w.sent(w.make.text(1), o.text(2));
@@ -200,7 +217,6 @@ test("a deletion the relay refuses is answered 1 and places nothing: a target no
   const stranger = { device: keyed().id, name: name(1) };
   const refused = [
     w.deletion(10, [stranger]),
-    w.deletion(11, [{ device: w.alice.first.id, name: name(3) }, w.ref(1)], { channel: o.channel }),
     w.deletion(12, [w.ref(1)], { channel: fill(9) }),
     w.deletion(13, [w.ref(1)], {}, w.bot),
     { signed: w.deletion(14, [w.ref(1)]).signed, sig: fill(1, 64) },
@@ -230,14 +246,70 @@ test("a name placed in two channels is erased in the deletion's own alone", asyn
   );
 });
 
-test("a target of the other channel is refused: the name is held under its own channel", async () => {
+test("a target held in another channel alone is taken and erases nothing there: a deletion is judged in its own channel (#641)", async () => {
   const w = await world();
   const o = await w.other();
   const text = o.text(2);
   await w.sent(text);
-  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(2)])), 1);
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(2)])), 0);
   assert.equal(has(join(w.dir, "journal"), text), true);
 });
+
+test("a name erased in one channel refuses nothing that names it in another (#641)", async () => {
+  const w = await world();
+  const o = await w.other();
+  await w.sent(w.make.text(1), o.text(1));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(await w.code(MESSAGE, w.make.text(2, { re: w.ref(1) })), DELETED, "its own");
+  const there = message(w.alice.first, o.channel, o.epoch, {
+    counter: 90,
+    name: name(3),
+    re: w.ref(1),
+  });
+  assert.equal(await w.code(MESSAGE, there), 0, "the other channel");
+});
+
+test("a deletion of a name that is a deletion in another channel alone is taken (#641)", async () => {
+  const w = await world();
+  const o = await w.other();
+  await w.sent(w.make.text(1), o.text(2));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  const there = w.deletion(11, [w.ref(10)], { channel: o.channel });
+  assert.equal(await w.code(DELETION, there), 0);
+});
+
+test("what answers a deleted reply is refused in the reply's thread alone: its `re` is followed inside one thread (messages design 8) [model]", async () => {
+  const w = await world();
+  const inThread = { thread: w.ref(9) };
+  await w.sent(w.make.text(1, inThread));
+  assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+  assert.equal(
+    await w.code(MESSAGE, w.make.text(2, { re: w.ref(1), ...inThread })),
+    DELETED,
+    "of its thread",
+  );
+  assert.equal(
+    await w.code(MESSAGE, w.make.text(3, { re: w.ref(1) })),
+    0,
+    "no thread: the thread it begins is its own",
+  );
+  assert.equal(await w.code(MESSAGE, w.make.text(4, { re: w.ref(1), thread: w.ref(8) })), 0);
+});
+
+test(
+  "after a start the relay still judges an `re` inside the thread of the erased message, read from its tombstone [model]",
+  DARWIN,
+  async () => {
+    const w = await world();
+    const inThread = { thread: w.ref(9) };
+    await w.sent(w.make.text(1, inThread));
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
+    const relay = await started(w.dir);
+    const submit = (e: Signed) => relay.seq.submit(w.a, MESSAGE, e.signed, e.sig).code;
+    assert.equal(submit(w.make.text(2, { re: w.ref(1), ...inThread })), DELETED);
+    assert.equal(submit(w.make.text(3, { re: w.ref(1) })), 0);
+  },
+);
 
 test("c1: a deletion from a device of a person who is not a member of the channel is refused (SD 5.5)", async () => {
   const w = await world();
@@ -284,25 +356,6 @@ test("the blobs of an erased message go with it; a blob a surviving message name
   assert.equal(await put(a), 9, "gone: its message is erased");
 });
 
-test(
-  "an erased build is no longer the newest: the build before it wants its blob again, as a start finds it [model]",
-  DARWIN,
-  async () => {
-    const w = await world();
-    const [a, b] = [Buffer.alloc(100, 7), Buffer.alloc(100, 8)];
-    assert.equal(await w.put(a), 0);
-    assert.equal(await w.put(b), 0);
-    const [idA, idB] = [platform.sha256(a), platform.sha256(b)];
-    const build = (n: number, blob: Uint8Array) =>
-      message(w.bot, w.channel, w.epoch, { counter: 900 + n, kind: 12, name: name(n) }, [blob]);
-    await w.sent(build(1, idA), build(2, idB));
-    assert.equal(w.seq.wanted(idA), false, "the second build replaces it");
-    assert.equal(await w.code(DELETION, w.deletion(10, [{ device: w.bot.id, name: name(2) }])), 0);
-    assert.equal((await started(w.dir)).seq.wanted(idA), true, "a start");
-    assert.equal(w.seq.wanted(idA), true, "the run");
-  },
-);
-
 test("a deletion of a channel erases its messages and epoch entries, and keeps its member log and the other channel [model]", async () => {
   const w = await world();
   const o = await w.other();
@@ -341,7 +394,7 @@ test("X10 no new incarnation: after a deletion and its rewrite rule 11 finds not
   await w.sent(...[1, 2, 3, 4, 5, 6].map((n) => w.make.text(n)));
   const lock = track(openSync(w.dir, "r"));
   const reader = await w.connect().prove(w.alice.first, w.alice);
-  reader.blockAfter(5); // position, seals and three items, then the socket is full
+  reader.blockAfter(4); // position and three items, then the socket is full
   await read(reader);
   const before = items(reader).length;
   assert.ok(before > 0 && before < w.journal.placed.length - 3);
@@ -454,10 +507,10 @@ test("a relay that fails closed while the journal is copied renames nothing and 
   const copy = holdCopy(w);
   assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
   const open = readdirSync("/dev/fd").length;
-  const { head, sig } = w.headOf(w.journal.placed.length + 5, fill(9));
+  const { head, mark } = w.headOf(w.journal.placed.length + 5, fill(9));
   const uploader = w.connect();
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await settle();
   await copy.release();
   assert.equal(statSync(file).ino, inode);
@@ -542,7 +595,7 @@ test("X10 a round held while the deletion lands: no head that ends before the de
   const watcher = await w.connect().prove(w.alice.first, w.alice);
   await read(watcher);
   const release = hold(w);
-  w.submit(botConn, MESSAGE, w.make.bot(3, 4, w.answer(1))); // placed, its round held at the sync
+  w.submit(botConn, MESSAGE, w.make.bot(3, "piece", w.own(2), { thread: w.ref(1) })); // placed, its round held at the sync
   await settle();
   w.submit(w.me, DELETION, w.deletion(10, [w.ref(1)])); // erases the part under the held round
   const deletionAt = w.journal.placed.length - 1;
@@ -563,7 +616,10 @@ test(
   DARWIN,
   async () => {
     const w = await world();
-    const [prompt, part] = [w.make.prompt(1), w.make.bot(3, 4, w.answer(1))];
+    const [prompt, part] = [
+      w.make.prompt(1),
+      w.make.bot(3, "piece", w.own(2), { thread: w.ref(1) }),
+    ];
     await w.sent(prompt, part, w.make.text(2));
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
     const kinds0 = kinds(w);
@@ -590,8 +646,8 @@ test(
   async () => {
     const w = await world();
     const root = w.make.prompt(1);
-    const member = w.make.bot(2, 1, undefined as never, { re: undefined, thread: w.ref(1) });
-    const elsewhere = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(9) });
+    const member = w.make.bot(2, "text", undefined, { thread: w.ref(1) });
+    const elsewhere = w.make.bot(3, "text", undefined, { thread: w.ref(9) });
     await w.sent(root, member, elsewhere);
     const at = w.journal.placed.length - 2;
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0, "the root alone is listed");
@@ -617,11 +673,11 @@ test(
     await w.sent(w.make.prompt(1));
     assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(1)])), 0);
     const placed = w.journal.placed.length;
-    const late = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    const late = w.make.bot(3, "text", undefined, { thread: w.ref(1) });
     assert.equal(await w.code(MESSAGE, late), DELETED);
-    const edit = w.make.bot(4, 11, { device: w.bot.id, name: name(3) }, { thread: w.ref(1) });
+    const edit = w.make.bot(4, "change", w.own(3), { thread: w.ref(1) });
     assert.equal(await w.code(MESSAGE, edit), DELETED, "an edit of the refused one");
-    const other = w.make.bot(5, 1, undefined as never, { re: undefined, thread: w.ref(9) });
+    const other = w.make.bot(5, "text", undefined, { thread: w.ref(9) });
     assert.equal(await w.code(MESSAGE, other), 0, "another thread is not refused");
     assert.equal(w.journal.placed.length, placed + 1);
   },
@@ -633,7 +689,7 @@ test(
   async () => {
     const w = await world();
     const root = w.make.prompt(1);
-    const member = w.make.bot(2, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    const member = w.make.bot(2, "text", undefined, { thread: w.ref(1) });
     await w.sent(root, member);
     const d = w.deletion(10, [w.ref(1)]);
     // Placed and not erased: the process stops before the handler's erase.
@@ -650,7 +706,7 @@ test(
     const erased = entries(relay.journal).filter((p) => p.kind === 5);
     const tombs = erased.map((p) => relay.journal.read(p.position).tombstone?.header?.thread);
     assert.deepEqual(tombs, [undefined, w.ref(1)], "the member's tombstone names its thread");
-    const late = w.make.bot(3, 1, undefined as never, { re: undefined, thread: w.ref(1) });
+    const late = w.make.bot(3, "text", undefined, { thread: w.ref(1) });
     assert.equal(
       relay.seq.submit(w.alice.conn(w.bot), MESSAGE, late.signed, late.sig).code,
       DELETED,
@@ -680,7 +736,7 @@ test(
       return { m, code: to.submit(by.conn(), MESSAGE, m.signed, m.sig).code };
     };
     const inThread = { thread: w.ref(1) };
-    const root = put(w.alice, 1, 1, { kind: 2, to: w.bot.id });
+    const root = put(w.alice, 1, 1, { ...head("prompt"), to: w.bot.id });
     const mine = put(w.alice, 2, 2, inThread);
     const theirs = put(bob, 1, 3, inThread);
     assert.deepEqual([root.code, mine.code, theirs.code], [0, 0, 0]);
@@ -705,3 +761,67 @@ test(
     );
   },
 );
+
+/** A bot that reads the channel of `w`, on a connection of its own each time, from where it stopped. */
+function readingBot(w: World) {
+  const receiving = w.bot.sign.replace(/\.s$/, ".r");
+  const who = { platform, relay: fill(9), person: w.alice.id, self: w.bot.id, receiving };
+  const r = new Reading(who);
+  let from = 0;
+  const catchUp = async (): Promise<Out[]> => {
+    const d = await w.connect().prove(w.bot, w.alice);
+    await read(d, from);
+    const taken: Frame["type"][] = ["served", "position", "item", "head"];
+    const outs = d.sent.filter((f) => taken.includes(f.type)).flatMap((f) => r.take(f));
+    from = r.cursor;
+    r.dropped();
+    return outs;
+  };
+  return { r, catchUp };
+}
+const faults = (outs: Out[]) => outs.flatMap((o) => (o.do === "fault" ? [o.why] : []));
+
+/**
+ * An item of the owner's that the table refuses (her app writing a bot's row), beside a text of the same thread as a control: the relay
+ * reads no row, so a deletion reaches through either, and a device that reads it must follow it the same way (messages design 8).
+ */
+for (const [what, refused] of [
+  ["a start an app wrote", true],
+  ["control, a text that names the thread", false],
+] as const) {
+  const linked = (w: World) => {
+    const thread = w.ref(refused ? 1 : 2);
+    const link = refused
+      ? w.make.text(3, { ...head("started"), re: w.ref(2), thread })
+      : w.make.text(3, { thread });
+    return { thread, link };
+  };
+  const prompts = (w: World) => [
+    w.make.prompt(1),
+    w.make.text(2, { ...head("prompt"), to: w.bot.id, thread: w.ref(1) }),
+  ];
+
+  test(`an edit of ${what}, placed while a bot was away, is tombstoned with it by an honest relay: no fault (messages design 8)`, async () => {
+    const w = await world();
+    const b = readingBot(w);
+    const { thread, link } = linked(w);
+    await w.sent(...prompts(w), link);
+    assert.deepEqual(faults(await b.catchUp()), []);
+    await w.sent(w.make.text(4, { ...head("change"), re: w.ref(3), thread }));
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(2)])), 0);
+    assert.deepEqual(faults(await b.catchUp()), [], "the relay is honest");
+  });
+
+  test(`what names ${what}, read before the deletion, is hidden by it (messages design 8)`, async () => {
+    const w = await world();
+    const b = readingBot(w);
+    const { thread, link } = linked(w);
+    const edit = w.make.text(4, { ...head("change"), re: w.ref(3), thread });
+    await w.sent(...prompts(w), link, edit);
+    await b.catchUp();
+    assert.equal(await w.code(DELETION, w.deletion(10, [w.ref(2)])), 0);
+    await b.catchUp();
+    const header = { sender: w.alice.first.id, name: name(4), re: w.ref(3) };
+    assert.equal(b.r.deleted.hides(w.channel, header, thread), true);
+  });
+}

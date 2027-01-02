@@ -7,7 +7,7 @@ import { isAbsolute, resolve } from "node:path";
 import { createNodePlatform } from "../platform-node/platform.ts";
 import { APNS_ORIGINS, Apns } from "./apns.ts";
 import { makeCertificate } from "./certificate.ts";
-import { HeldElsewhere, relayPublicKey } from "./directory.ts";
+import { HeldElsewhere } from "./directory.ts";
 import { ExclusionFailed, type Exec, nodeExec } from "./exclusion.ts";
 import { PartialBytes } from "./frames-in.ts";
 import { InitFailed, init } from "./init.ts";
@@ -32,7 +32,7 @@ export interface MainDeps {
   expireMs: number;
   /** The period of the line that counts refused proofs and dropped connections (design 7). */
   tallyMs: number;
-  /** The version of the package the relay runs from and the oldest app it declares, read once at the start (relay version design 4, A3; #705). */
+  /** The version of the package the relay runs from and the oldest app and bot it declares, read once at the start (relay version design 4, A3; #705). */
   release: () => RelayRelease;
   /** The limits' figures: a replay that reconnects often raises them (scripted device design 5.4). */
   figures: typeof FIGURES;
@@ -41,7 +41,7 @@ export interface MainDeps {
 }
 
 const USAGE =
-  "usage: init --dir <directory> | serve --dir <directory> --listen <host>:<port> | push-key --dir <directory> --environment <sandbox|production> --key <file> --key-id <id> --team-id <id> --topic <bundle id>";
+  "usage: init --dir <directory> --address <host>:<port> | serve --dir <directory> --listen <host>:<port> | push-key --dir <directory> --environment <sandbox|production> --key <file> --key-id <id> --team-id <id> --topic <bundle id>";
 const WAIT_MS = 1000;
 const EXPIRE_MS = 60 * 60 * 1000;
 const TALLY_MS = 60_000;
@@ -49,7 +49,7 @@ const TALLY_MS = 60_000;
 const PUSH_FLAGS = ["environment", "key", "key-id", "team-id", "topic"];
 
 type Parsed =
-  | { command: "init"; dir: string }
+  | { command: "init"; dir: string; address: string }
   | { command: "serve"; dir: string; listen: string }
   | { command: "push-key"; dir: string; given: GivenPushKey };
 
@@ -61,7 +61,7 @@ function parse(argv: string[]): Parsed | string {
   for (let i = 0; i < rest.length; i += 2) {
     const name = /^--(.+)$/.exec(rest[i] ?? "")?.[1] ?? "";
     const value = rest[i + 1];
-    if (!["dir", "listen", ...PUSH_FLAGS].includes(name)) {
+    if (!["dir", "listen", "address", ...PUSH_FLAGS].includes(name)) {
       return typed ? `unknown argument ${JSON.stringify(rest[i])}` : USAGE;
     }
     if (value === undefined) return typed ? `--${name} needs a value` : USAGE;
@@ -69,11 +69,12 @@ function parse(argv: string[]): Parsed | string {
     if (typed && name in flags) return `--${name} is given twice`;
     flags[name] = value;
   }
-  const { dir, listen, ...push } = flags;
+  const { dir, listen, address, ...push } = flags;
   if (command !== "init" && command !== "serve" && command !== "push-key") return USAGE;
   if (dir === undefined || !isAbsolute(dir)) return "--dir is required and absolute";
   if (command === "push-key") {
     if (listen !== undefined) return "push-key takes no --listen";
+    if (address !== undefined) return "push-key takes no --address";
     const missing = PUSH_FLAGS.find((name) => push[name] === undefined);
     if (missing !== undefined) return `push-key needs --${missing}`;
     const { environment, key, topic } = push as Record<string, string>;
@@ -90,7 +91,11 @@ function parse(argv: string[]): Parsed | string {
     };
   }
   if (Object.keys(push).length > 0) return USAGE;
-  if (command === "init") return listen === undefined ? { command, dir: resolve(dir) } : USAGE;
+  if (command === "init") {
+    if (listen !== undefined || address === undefined) return USAGE;
+    return { command, dir: resolve(dir), address };
+  }
+  if (address !== undefined) return USAGE;
   const port = /^.+:(\d{1,5})$/.exec(listen ?? "")?.[1];
   if (port === undefined || Number(port) > 65535) return "--listen is required, as <host>:<port>";
   return { command, dir: resolve(dir), listen: listen as string };
@@ -138,7 +143,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
   }
   if (parsed.command === "init") {
     try {
-      await init(dir, { exec: deps.exec, out: deps.out });
+      await init(dir, parsed.address, { exec: deps.exec, out: deps.out });
       return 0;
     } catch (error) {
       log.error(
@@ -161,7 +166,7 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
   let tally: NodeJS.Timeout | undefined;
   let push: Apns | undefined;
   // Once, before the loop that starts the relay: what the code that runs declares, also when the copy on disk is replaced later.
-  const { version, minApp } = deps.release();
+  const { version, minApp, minBot } = deps.release();
   try {
     let said = "";
     for (;;) {
@@ -196,11 +201,12 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
           const proofs = new Proofs({
             push,
             platform,
-            relayPublic: relayPublicKey(started.key),
+            keys: started.keys,
             limits,
             log,
             version,
             minApp,
+            minBot,
             serving:
               started.state === "serving"
                 ? {
@@ -211,7 +217,6 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
                     dir,
                     lock: started.lock,
                     incarnation: started.incarnation,
-                    seals: started.seals,
                     blobs: started.blobs,
                   }
                 : null,
@@ -221,8 +226,8 @@ export async function run(argv: string[], given: Partial<MainDeps> = {}): Promis
           }
           server = createServer({
             session: (peer) => proofs.session(peer),
-            key: started.key,
-            cert: makeCertificate(started.key, platform.random(16)),
+            ...makeCertificate(platform.random(16)),
+            proof: started.keys.proof,
             limits,
             budget: new PartialBytes(),
             log,

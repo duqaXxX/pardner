@@ -8,7 +8,7 @@
  * setting of the owner's the agent cannot use.
  */
 import type { Clock } from "../clock.ts";
-import type { ModuleSetup, ModuleWords } from "../module-setup.ts";
+import type { ModuleWords } from "../module-setup.ts";
 import type { ToolSubject } from "../notification/subject.ts";
 
 /**
@@ -941,7 +941,6 @@ export type SessionEvent =
       readonly tokensBefore: number | null;
       readonly tokensAfter: number | null;
     }
-  | { readonly type: "mode_changed"; readonly mode: PermissionMode }
   /** The effort the agent runs at; null is its default. */
   | { readonly type: "effort_observed"; readonly level: string | null }
   /**
@@ -1127,7 +1126,8 @@ export interface PermissionRequest {
 /**
  * The owner's answer. An allow with `mode` also sets the session's permission mode, with the call:
  * the core sends one on the approval of a plan (`ToolVocabulary.plan`), the mode the session goes
- * on in.
+ * on in. A back end writes an allow to its agent in the turn of the event loop in which the
+ * handler returns: a mode call made later is written after it.
  */
 export type PermissionAnswer =
   | { readonly allow: true; readonly mode?: PermissionMode }
@@ -1305,6 +1305,32 @@ export interface DaemonActions {
   share?(path: string, signal: AbortSignal): Promise<string>;
 }
 
+/** A session a report is asked about: where it runs, its id, and the model it runs, null for the agent's own. */
+export interface ReportedSession {
+  readonly folder: string;
+  readonly session: string;
+  readonly model: string | null;
+}
+
+/**
+ * A command that only reports, answered with the agent's own text and no model turn. One about the
+ * account needs no session. `read` rejects when the agent gave no answer: with `ResumeRefused`
+ * when the session asked about is gone, with an error named `TimeoutError` when it did not answer in time; `signal` aborted means that nobody reads the answer any
+ * more.
+ */
+export type Report =
+  | { readonly about: "account"; read(signal?: AbortSignal): Promise<string> }
+  | {
+      readonly about: "session";
+      read(session: ReportedSession, signal?: AbortSignal): Promise<string>;
+    };
+
+/**
+ * A change of the permission mode that is the agent's own: neither `setPermissionMode` nor an
+ * allow's `mode` asked for it. Told as soon as the back end reads it, ahead of the events.
+ */
+export type ModeMoved = (mode: PermissionMode) => void;
+
 export interface AgentBackend {
   /** The agent's name as the daemon's texts say it. */
   readonly name: string;
@@ -1323,6 +1349,7 @@ export interface AgentBackend {
     options: StartOptions,
     requests: RequestHandler,
     actions?: DaemonActions,
+    moved?: ModeMoved,
   ): Promise<AgentSession>;
   /**
    * The sessions of `folder` alone, newest first by the time their record last changed. Present
@@ -1370,6 +1397,12 @@ export interface AgentBackend {
    * take a while, and rejects when the agent gave none. Present with `usageLimits`.
    */
   usageLimits?(): Promise<UsageLimits>;
+  /**
+   * The agent's commands, by name without its prefix and in lower case, that only report: the chat
+   * shows such an answer to the owner alone, taken beside the thread, whose session gets nothing.
+   * A command it does not name is a prompt like any other.
+   */
+  readonly reports?: ReadonlyMap<string, Report>;
   /**
    * The models the agent lists and the account it is logged in to, read on a session of its own
    * that sends no prompt, so that a bot knows them before any thread connects; it can take a
@@ -1478,9 +1511,6 @@ export interface AgentEntry {
    */
   readonly scriptVariable?: string;
   build(context: AgentContext): AgentBackend;
-  /**
-   * What `pardner setup` asks the owner to write the module's variables into `.env`. Absent, the
-   * module asks nothing and the owner adds its variables by hand; no substitute is invented.
-   */
-  setup?(): ModuleSetup;
+  /** The module's variables `pardner setup` writes into `.env`, asked of nobody; the owner adds any other by hand. */
+  readonly setupValues?: Readonly<Record<string, string>>;
 }

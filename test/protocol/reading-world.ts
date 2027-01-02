@@ -5,15 +5,20 @@
  */
 import assert from "node:assert/strict";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
-import { checkDeviceEntry, idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
+import { generated } from "../../src/protocol/device-builders.ts";
 import {
-  encodeHistorySeal,
-  type HistorySeal,
-  type LoggedEpoch,
-  sealEpochKey,
-} from "../../src/protocol/epochs.ts";
+  checkDeviceEntry,
+  decodeDeviceEntry,
+  encodeDeviceEntry,
+  generationOf,
+  idKey,
+  type LoggedEntry,
+} from "../../src/protocol/device-log.ts";
+import { type LoggedEpoch, sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
-import { relayKeyId, signedId } from "../../src/protocol/ids.ts";
+import { readingSealInfo, sealSecret } from "../../src/protocol/generations.ts";
+import { signedId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import {
   checkMemberEntry,
   encodeMemberEntry,
@@ -22,8 +27,9 @@ import {
 } from "../../src/protocol/member-log.ts";
 import { decodeMessage, encodeHeader } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { encodeHead, runningHash } from "../../src/protocol/proofs.ts";
+import { runningHash } from "../../src/protocol/proofs.ts";
 import type { Out, Reading, Who } from "../../src/protocol/reading.ts";
+import { type RelayKeys, relayKeys } from "../../src/relay/directory.ts";
 import type { Sequence } from "../../src/relay/sequence.ts";
 import { platform } from "../relay/support.ts";
 import {
@@ -35,6 +41,7 @@ import {
   message,
   type Person,
   person,
+  secretsOfLog,
   signedBy,
 } from "../relay/world.ts";
 
@@ -47,17 +54,21 @@ export const receivingOf = (k: Keyed): string => k.sign.replace(/\.s$/, ".r");
 /** The relay's sequence as a list, and the frames it answers a read with. */
 export class Wire {
   items: Item[] = [];
-  seals: { seal: HistorySeal; sig: Bytes }[] = [];
   incarnation: Bytes = fill(7, 16);
-  readonly key: Keyed;
-  constructor(key = keyed()) {
+  /** The relay's keys: its `id` is what a device is given. */
+  readonly key: RelayKeys;
+  constructor(key = relayKeys(platform.random(32))) {
     this.key = key;
+  }
+  /** The `hello` a relay opens a connection with: its proof over `relayBinding`. */
+  hello(relayNonce: Bytes, relayBinding: Bytes): Frame {
+    return { type: "hello", relayNonce, ...this.key.proof(relayNonce, relayBinding) };
   }
   put(kind: Item["kind"], e: Signed): number {
     this.items.push({ kind, ...e });
     return this.items.length - 1;
   }
-  /** The head over the first `n` items, signed by the relay's key; `chain` signs a running hash that is not theirs. */
+  /** The head over the first `n` items, marked by the relay; `chain` marks a running hash that is not theirs. */
   head(
     n = this.items.length,
     chain = runningHash(
@@ -65,17 +76,14 @@ export class Wire {
       this.items.slice(0, n).map((i) => signedId(platform, i.signed)),
     ),
   ): Extract<Frame, { type: "head" }> {
-    const head = { relay: relayKeyId(platform, this.key.keys.signing), n, chain };
-    const sig = platform.sign(this.key.sign, encodeHead(head));
-    assert.ok(sig.ok);
-    return { type: "head", n, chain, sig: sig.value };
+    const mark = this.key.mark({ relay: this.key.id, n, chain });
+    return { type: "head", n, chain, mark };
   }
   served = (): Frame => ({ type: "served", incarnation: this.incarnation });
-  /** A read from `from`: the position, the seals, each item, the head. */
+  /** A read from `from`: the position, each item, the head. */
   read(from = 0): Frame[] {
     return [
       { type: "position", from, incarnation: this.incarnation },
-      { type: "seals", items: this.seals },
       ...this.items
         .slice(from)
         .map((i, at): Frame => ({ type: "item", position: from + at, ...i })),
@@ -162,7 +170,7 @@ export function scene(options: { space?: boolean } = {}) {
   };
   const who: Who = {
     platform,
-    relay: wire.key.keys.signing,
+    relay: wire.key.id,
     person: alice.id,
     self: bot.id,
     receiving: receivingOf(bot),
@@ -179,35 +187,74 @@ export function prompt(
   counter = 1,
   incarnation = s.wire.incarnation,
 ) {
-  return message(s.alice.first, s.channel, epoch, {
-    kind: 2,
-    to: s.bot.id,
-    name,
-    counter,
-    incarnation,
-  });
+  const header = { ...head("prompt"), to: s.bot.id, name, counter, incarnation };
+  return message(s.alice.first, s.channel, epoch, header, [], '{"text":"p"}');
 }
 
-/** A history seal by `maker` of `epoch`'s key to `to`. */
-export function historySeal(epoch: LoggedEpoch, maker: Keyed, to: Keyed, key: Bytes) {
-  const sealed = sealEpochKey(
-    platform,
-    epoch.entry.channel,
-    epoch.entry.prev,
-    to.id,
-    to.keys.receiving,
-    key,
-  );
-  assert.ok(sealed.ok);
-  const seal: HistorySeal = {
-    channel: epoch.entry.channel,
-    epoch: epoch.id,
-    ...sealed.value,
-    maker: maker.id,
+/** alice's recovery key as `Reading.hold` and `AppLink.holdRecovery` take it. */
+export const recoveryOf = (s: Scene) => ({
+  id: s.alice.recovery.recoveryId,
+  receiving: receivingOf(s.alice.recovery),
+});
+
+/**
+ * The next epoch of the scene's channel under a new generation of alice's reading key whose seals to her devices hold
+ * another secret, and the one to her recovery key its own: a device opens that epoch once it holds that key, and not
+ * before (recovery design 2.6).
+ */
+export function lateEpoch(s: Scene) {
+  const read = decodeDeviceEntry(s.alice.entry(s.log, { kind: "renew" }).signed);
+  assert.ok(read.ok && read.value.kind === "renew");
+  const made = read.value;
+  made.reading.seals = made.reading.seals.map((seal) => {
+    if (bytesEqual(seal.to, s.alice.recovery.recoveryId)) return seal;
+    const device = bytesEqual(seal.to, s.bot.id) ? s.bot : s.alice.first;
+    const info = readingSealInfo(made, seal.to);
+    const wrong = sealSecret(platform, device.device, info, platform.random(32));
+    assert.ok(wrong.ok);
+    return { to: seal.to, ...wrong.value };
+  });
+  s.entry(signedBy(s.alice.first, encodeDeviceEntry(made)));
+  return { epoch: s.epoch() };
+}
+
+/**
+ * A clean generation after a late one, whose block leaves the late secret out: a device opens the epochs that follow,
+ * and the late one still only with the recovery key.
+ */
+export function renewPast(s: Scene) {
+  const late = generationOf(s.log);
+  assert.ok(late);
+  const earlier = secretsOfLog(s.log);
+  assert.ok(earlier.delete(idKey(late.id)));
+  const at = {
+    person: s.alice.id,
+    seq: s.log.length,
+    prev: s.log.at(-1)?.id as Bytes,
+    signer: s.alice.first.id,
   };
-  const sig = platform.sign(maker.sign, encodeHistorySeal(seal));
-  assert.ok(sig.ok);
-  return { seal, sig: sig.value };
+  const made = generated(platform, s.log, at, { kind: "renew" }, earlier);
+  s.entry(signedBy(s.alice.first, encodeDeviceEntry(made)));
+}
+
+/**
+ * A generation whose secret this app does not get, what `under` writes in its epoch, and a clean generation after it: an
+ * honest relay places a message before the entry that closes its epoch (keys design 5). Returns the epoch that follows.
+ */
+export function lateGap(s: Scene, under: (late: ReturnType<Scene["epoch"]>) => void) {
+  under(lateEpoch(s).epoch);
+  renewPast(s);
+  return s.epoch();
+}
+
+/** A seal of an epoch of the scene's channel to alice's current generation that holds `key`, which is not the epoch's. */
+export function wrongSeal(s: Scene, key: Uint8Array) {
+  const current = generationOf(s.log);
+  assert.ok(current);
+  const to = { person: s.alice.id, generation: current.id };
+  const sealed = sealEpochKey(platform, s.channel, undefined, to, current.key, key);
+  assert.ok(sealed.ok);
+  return sealed.value;
 }
 
 export type { Person };

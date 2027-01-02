@@ -6,7 +6,8 @@ import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { Store } from "../../../src/chat/relay/store.ts";
 import { ChatError, type OwnerRequest } from "../../../src/chat/seam.ts";
 import { setWriter } from "../../../src/log.ts";
-import { Run } from "../../../src/protocol/outbox.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
+import { type Draft, Run } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
 
@@ -21,9 +22,9 @@ const hold: OwnerRequest = {
 
 /** A provider over an outbox that queues as `queue` says; `queued` collects what it was given. */
 function setup(queue: () => Promise<boolean> = async () => true) {
-  const queued: { kind: number; content: string }[] = [];
+  const queued: Draft[] = [];
   const outbox = {
-    queue: async (_: unknown, draft: { kind: number; content: string }) => {
+    queue: async (_: unknown, draft: Draft) => {
       queued.push(draft);
       return queue();
     },
@@ -82,19 +83,6 @@ test("an edit whose queue fails keeps the request waiting, and one that works en
   assert.equal(inbound.waiting.size, 0);
 });
 
-test("a thread that is no prompt's id has no prompt to name", async () => {
-  const { inbound } = setup();
-  const provider = new RelayProvider(
-    self,
-    { queue: async () => true } as unknown as Outbox,
-    inbound,
-    platform,
-    inertOrder(self),
-  );
-  const bad = provider.thread({ channel: "01".repeat(32), thread: "t" });
-  await assert.rejects(bad.ask("h", hold, "t"), refused("relay_no_prompt"));
-});
-
 test("a request over the frame is refused before anything is recorded or written", async () => {
   const { inbound, queued, chat } = setup();
   const big: OwnerRequest = {
@@ -111,7 +99,7 @@ test("a request over the frame is refused before anything is recorded or written
   assert.deepEqual([inbound.waiting.size, queued.length], [0, 0]);
 });
 
-test("the body drops the core's request id and the agent's call id", async () => {
+test("the body drops the core's request id, the agent's call id and its words for the tool", async () => {
   const { queued, chat } = setup();
   const subject = { key: "file_path", is: "file", quiet: ["offset", "limit"] } as const;
   await chat.ask(
@@ -123,18 +111,18 @@ test("the body drops the core's request id and the agent's call id", async () =>
       input: {},
       title: null,
       description: null,
+      verb: "Surveys - ask (MCP)",
       plan: null,
       subject,
     },
     "t",
   );
-  const body = JSON.parse(queued[0]?.content ?? "{}");
+  const body = JSON.parse(queued.find((d) => rowOf(d) === "request")?.content ?? "{}");
   assert.deepEqual(Object.keys(body.request).sort(), [
     "description",
     "input",
     "plan",
     "subject",
-    "title",
     "toolName",
     "type",
   ]);
@@ -142,12 +130,37 @@ test("the body drops the core's request id and the agent's call id", async () =>
   assert.deepEqual(body.request.subject, subject);
 });
 
-test("keepAnswers writes a kind 11 that says answered, and ends the request", async () => {
+test("a question's body leaves the agent's tool name on the bot, which no card draws", async () => {
+  const { queued, chat } = setup();
+  await chat.ask(
+    "h",
+    {
+      type: "question",
+      callId: "call-1",
+      toolName: "Ask",
+      title: null,
+      questions: [
+        {
+          header: "h",
+          text: "Which?",
+          multiSelect: false,
+          options: [{ label: "a", description: "", preview: null }],
+        },
+      ],
+    } as OwnerRequest,
+    "t",
+  );
+  const body = JSON.parse(queued.find((d) => rowOf(d) === "request")?.content ?? "{}");
+  assert.deepEqual(Object.keys(body.request).sort(), ["questions", "title", "type"]);
+});
+
+test("keepAnswers writes an outcome that says answered, and ends the request", async () => {
   const { inbound, queued, chat } = setup();
   const id = await chat.ask("h", hold, "t");
   await chat.keepAnswers(id, [], {});
-  assert.equal(queued[1]?.kind, 11);
-  assert.equal(JSON.parse(queued[1]?.content ?? "{}").answered, true);
+  const last = queued.at(-1) as Draft;
+  assert.equal(rowOf(last), "outcome");
+  assert.equal(JSON.parse(last.content).answered, true);
   assert.equal(inbound.waiting.size, 0);
 });
 
@@ -190,9 +203,9 @@ for (const [how, queue, code] of noQueue) {
   });
 }
 
-test("a queue that works: withdrawableNotice resolves with the name of the text", async () => {
+test("a queue that works: withdrawableNotice resolves with the thread's id and then the text's name", async () => {
   const { queued, chat } = setup();
   const id = await chat.withdrawableNotice("A line to take back");
-  assert.match(id ?? "", /^[0-9a-f]{32}$/);
   assert.equal(queued.length, 1);
+  assert.equal(id, thread + Buffer.from(queued[0]?.name ?? []).toString("hex"));
 });

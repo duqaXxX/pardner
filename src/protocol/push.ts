@@ -1,7 +1,7 @@
 /**
- * The push of a notification to a phone (push design 4 and 5): the registration a phone writes in its
- * kind 16, and the envelope a bot seals to the phone's push key and signs, which only that phone
- * opens. The relay and Apple carry the envelope and read nothing of it.
+ * The push of a notification to a phone (push design 4 and 5, keys design 7): the registration a phone
+ * writes in its device's name, and the envelope a bot encrypts under the phone's note key, which the person's
+ * own devices alone hold. The relay and Apple carry the envelope and read nothing of it.
  */
 
 import {
@@ -10,17 +10,18 @@ import {
   decode,
   hexBytes,
   isBytes,
-  isPublicKey,
   isRecord,
-  noBytes,
+  need,
   type Reader,
   readRef,
   refuse,
+  sized,
   toHex,
   utf8Length,
   utf8Prefix,
   Writer,
   writeRef,
+  zeroNonce,
 } from "./bytes.ts";
 import { SEAL_OVERHEAD } from "./files.ts";
 import { labelBytes } from "./labels.ts";
@@ -33,6 +34,8 @@ export const PUSH_TOKEN_MAX = 256;
 /** Apple's two services, in the order of their codes in a `ring` from 1. */
 export const PUSH_ENVIRONMENTS = ["sandbox", "production"] as const;
 export type PushEnvironment = (typeof PUSH_ENVIRONMENTS)[number];
+/** The bytes of a note key, which a phone makes at random. */
+export const NOTE_KEY = 32;
 
 /** Where and to what key a phone's notifications are sent (push design 5). */
 export interface PushRegistration {
@@ -40,7 +43,7 @@ export interface PushRegistration {
   environment: PushEnvironment;
   /** The app's bundle identifier. */
   topic: string;
-  /** The public half of the key pair made for push alone. */
+  /** The note key its notifications are encrypted under. */
   key: Bytes;
 }
 
@@ -50,6 +53,7 @@ export const isPushToken = (value: unknown): value is Bytes =>
 /** Whether `value` may be a topic: 1 to 255 of the characters of a bundle identifier. */
 export const isPushTopic = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9.-]{1,255}$/.test(value);
+const isNoteKey = (value: unknown): value is Bytes => sized(value, NOTE_KEY);
 const isEnvironment = (value: unknown): value is PushEnvironment =>
   (PUSH_ENVIRONMENTS as readonly unknown[]).includes(value);
 
@@ -58,12 +62,7 @@ export function readPushRegistration(value: unknown): PushRegistration | undefin
   if (!isRecord(value)) return undefined;
   const { environment, topic } = value;
   const [token, key] = [hexBytes(value.token), hexBytes(value.key)];
-  if (
-    !isPushToken(token) ||
-    !isPublicKey(key) ||
-    !isEnvironment(environment) ||
-    !isPushTopic(topic)
-  )
+  if (!isPushToken(token) || !isNoteKey(key) || !isEnvironment(environment) || !isPushTopic(topic))
     return undefined;
   return { token, environment, topic, key };
 }
@@ -71,12 +70,7 @@ export function readPushRegistration(value: unknown): PushRegistration | undefin
 /** The `push` field of a name message: token and key in hex; a value `readPushRegistration` would not read throws. */
 export function pushRegistrationJson(r: PushRegistration): Record<string, string> {
   const { token, environment, topic, key } = r;
-  if (
-    !isPushToken(token) ||
-    !isPublicKey(key) ||
-    !isEnvironment(environment) ||
-    !isPushTopic(topic)
-  )
+  if (!isPushToken(token) || !isNoteKey(key) || !isEnvironment(environment) || !isPushTopic(topic))
     throw new RangeError("a push registration that does not read");
   return { token: toHex(token), environment, topic, key: toHex(key) };
 }
@@ -86,7 +80,7 @@ export interface PushNote {
   channel: Bytes;
   /** The root of the thread. */
   thread: Reference;
-  /** The name of the request that waits, a message of the bot that signs the envelope; absent for work done. */
+  /** The name of the request that waits, a message of the bot the envelope names; absent for work done. */
   request?: Bytes | undefined;
   title: string;
   /** Empty for none. */
@@ -98,9 +92,10 @@ export interface PushNote {
 export const PUSH_NOTE_MAX = 2048;
 const TITLE_MAX = 256; // bytes: more than a lock screen draws, so that the body keeps its room
 const CHIP_MAX = 64;
-/** The most bytes of an envelope: its label, the phone's id, HPKE's `enc`, the sealed note with its length, the bot's id and the signature. */
-export const PUSH_ENVELOPE_MAX =
-  labelBytes("push").length + 32 + 65 + 4 + PUSH_NOTE_MAX + SEAL_OVERHEAD + 32 + 64;
+/** What precedes the sealed note: the label, the phone's id, the random bytes and the bot's id. */
+const HEAD: number = labelBytes("push").length + 3 * 32;
+/** The most bytes of an envelope: its head and the sealed note. */
+export const PUSH_ENVELOPE_MAX: number = HEAD + PUSH_NOTE_MAX + SEAL_OVERHEAD;
 
 /** Whether `value` has an envelope's size: 1 byte to `PUSH_ENVELOPE_MAX`. */
 export const isPushEnvelope = (value: unknown): value is Bytes =>
@@ -154,44 +149,33 @@ export function decodePushNote(platform: Platform, bytes: Bytes): Result<PushNot
   });
 }
 
-/** The HPKE `info` of a note's seal: its label, the phone and the bot. */
-export const pushSealInfo = (phone: Bytes, bot: Bytes): Bytes =>
-  new Writer().label("push-seal").b32(phone).b32(bot).bytes();
+/** The key of one envelope, used once (crypto.md 1): from the phone's note key and the envelope's random bytes. */
+const sealingKey = (platform: Platform, noteKey: Bytes, random: Bytes): Bytes =>
+  platform.hkdf(noteKey, new Writer().label("push-seal").b32(random).bytes(), 32);
 
 /**
- * The envelope of a draft for one phone: the fitted note sealed to the phone's push key, under the
- * phone's and the bot's ids, then signed by the bot. The bytes are the signed ones (label, phone,
- * `enc`, sealed note, bot) and the signature after them.
+ * The envelope of a draft from the bot `bot` for one phone: the label, the phone's id, 32 fresh random bytes and the bot's id,
+ * then the fitted note encrypted under the phone's note key, with all before it as associated data. No seal and no signature.
  */
 export function sealPush(
   platform: Platform,
-  bot: { id: Bytes; sign: string },
+  bot: Bytes,
   phone: { id: Bytes; key: Bytes },
   draft: PushNote,
-): Result<Bytes> {
+): Bytes {
   const note = encodePushNote(platform, fitPushNote(platform, draft));
-  const seal = platform.hpkeSeal(phone.key, pushSealInfo(phone.id, bot.id), noBytes(), note);
-  if (!seal.ok) return seal;
-  const signed = new Writer()
-    .label("push")
-    .b32(phone.id)
-    .pk(seal.value.enc)
-    .var(seal.value.sealed)
-    .b32(bot.id)
-    .bytes();
-  const signature = platform.sign(bot.sign, signed);
-  return signature.ok ? ok(concat([signed, signature.value])) : signature;
+  const random = platform.random(32);
+  const head = new Writer().label("push").b32(phone.id).b32(random).b32(bot).bytes();
+  const key = sealingKey(platform, need(phone.key, NOTE_KEY), random);
+  return concat([head, platform.aesGcmSeal(key, zeroNonce(), head, note)]);
 }
 
 function readEnvelope(envelope: Bytes) {
   if (!isPushEnvelope(envelope)) return fail("bad-input");
   return decode(envelope, (r) => {
     r.label("push");
-    const phone = r.b32();
-    const enc = r.pk();
-    const sealed = r.var();
-    const bot = r.b32();
-    return { phone, enc, sealed, bot, signature: r.sig() };
+    const [phone, random, bot] = [r.b32(), r.b32(), r.b32()];
+    return { phone, random, bot, sealed: r.raw(envelope.length - HEAD) };
   });
 }
 
@@ -203,23 +187,21 @@ export function pushAddress(envelope: Bytes): Result<{ phone: Bytes; bot: Bytes 
 
 /**
  * The note of an envelope on the phone `phone`, from `bot`, a bot the phone knows: the envelope names
- * both, the bot's signature verifies, and the seal opens with the push key held under `name`. Any
- * other envelope is one failure that says no more.
+ * both, and it opens under `noteKey`. Any other envelope is one failure that says no more.
  */
 export function openPush(
   platform: Platform,
-  name: string,
+  noteKey: Bytes,
   phone: Bytes,
-  bot: { id: Bytes; signing: Bytes },
+  bot: Bytes,
   envelope: Bytes,
 ): Result<PushNote> {
   const read = readEnvelope(envelope);
   if (!read.ok) return fail("open-failed");
   const { value: e } = read;
-  if (!bytesEqual(e.phone, phone) || !bytesEqual(e.bot, bot.id)) return fail("open-failed");
-  const signed = envelope.subarray(0, envelope.length - e.signature.length);
-  if (!platform.verify(bot.signing, signed, e.signature)) return fail("open-failed");
-  const opened = platform.hpkeOpen(name, e.enc, pushSealInfo(phone, bot.id), noBytes(), e.sealed);
+  if (!bytesEqual(e.phone, phone) || !bytesEqual(e.bot, bot)) return fail("open-failed");
+  const key = sealingKey(platform, noteKey, e.random);
+  const opened = platform.aesGcmOpen(key, zeroNonce(), envelope.subarray(0, HEAD), e.sealed);
   if (!opened.ok) return fail("open-failed");
   const note = decodePushNote(platform, opened.value);
   return note.ok ? note : fail("open-failed");

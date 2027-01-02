@@ -10,16 +10,16 @@ import { startReading } from "../shared/reading/store.ts";
 import { heldValue } from "../shared/store.ts";
 import { showAppearance } from "../shared/theme.ts";
 import { useHeld } from "../shared/use-held.ts";
-import { actQueue } from "../sidebar/model/acts.ts";
 import { FIRST_LIGHT, type Light } from "../sidebar/model/light.ts";
 import { host } from "./host.ts";
+import { paneActs } from "./refused.ts";
 
 export type PaneName = NonNullable<Extract<Content, { kind: "settings" }>["pane"]>;
 
 // The pane shown; none until the window's content is read.
 const pane = heldValue<PaneName | undefined>(undefined);
 export const usePane = () => useHeld(pane);
-export const choosePane: (name: PaneName) => void = pane.put;
+export const choosePane = (name: PaneName): void => pane.put(name);
 
 const opened = () =>
   void host
@@ -75,7 +75,4 @@ void host.sync().catch(() => {});
 
 /** A pane's acts on the arrangement, one queue for each, held outside its component so that the line of a refusal lives through a change of pane. */
 export const arrangementActs = () =>
-  actQueue({
-    arrange: (argument) => host.arrange(argument),
-    current: () => reading.snapshot().reading.arrangement.current,
-  });
+  paneActs(host, () => reading.snapshot().reading.arrangement.current);

@@ -5,10 +5,10 @@
  */
 
 import { type Hex, type Ref, readHex, refKey, refOfKey } from "../../../../src/notification/ids.ts";
-import { fromHex, toHex } from "../../../../src/protocol/bytes.ts";
+import { fromHex, jsonNumber, toHex } from "../../../../src/protocol/bytes.ts";
 import { parseObject } from "../../../../src/values.ts";
 
-export { fromHex, type Hex, parseObject, type Ref, readHex, refKey, refOfKey, toHex };
+export { fromHex, type Hex, jsonNumber, parseObject, type Ref, readHex, refKey, refOfKey, toHex };
 
 /** An object that is no list, no byte string and no null: what a JSON object reads as. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -19,10 +19,6 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** A thread of a channel, as the settings, a row's identity and the drawn thread name it, and as the notifications keep it. */
 export const placeKey = (channel: Hex, thread: string): string => `${channel}/${thread}`;
-
-/** A JSON number: finite, and no boolean. */
-export const jsonNumber = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /** The id a view carries as bytes: exactly `length` bytes of a `Uint8Array`, as hex. */
 export function readBytesId(value: unknown, length: number): Hex | undefined {

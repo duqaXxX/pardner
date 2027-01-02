@@ -146,6 +146,17 @@ for (const reason of [1, 2, 3, 5]) {
   });
 }
 
+test("messages rule 7: an entry of a newer form is red as a refusal is, never green while the link waits", async () => {
+  const r = await paired();
+  assert.deepEqual(await lights(r, rest(), delivered({ do: "update-needed" }), dialing, reached), [
+    "connected",
+    "unreached",
+    "unreached",
+    "unreached",
+  ]);
+  assert.deepEqual(await lights(r, rest()), ["connected"]);
+});
+
 for (const [name, event] of [
   ["a removal", refused(1)],
   ["a put-back", delivered({ do: "put-back" })],
@@ -424,4 +435,36 @@ test("the relay's version is said only when it changes", async () => {
   const before = r.told("link:relay").length;
   await lights(r, about("0.17.0"), silent(false));
   assert.equal(r.told("link:relay").length, before);
+});
+
+test("messages rules 5 and 6: the link says a newer Pardner is asked for, until a connection is served", async () => {
+  const r = await paired();
+  const update = async (...events: Parameters<ReturnType<Rig["link"]>["emit"]>) => {
+    r.link().emit(...events);
+    await r.handled();
+    return r.last("link:relay")?.relay?.update;
+  };
+  assert.equal(await update(rest()), undefined);
+  assert.equal(await update(refused(7)), "required");
+  assert.equal(await update(dialing, reached), "required", "a dial says nothing yet");
+  assert.equal(await update(rest()), undefined);
+  assert.equal(await update(delivered({ do: "update-needed" })), "to-go-on");
+  assert.equal(await update(rest()), undefined);
+  assert.equal(await update(refused(5)), undefined, "another refusal asks for no update");
+});
+
+test("messages rule 6: each connection is given the app's version, and a build no release made says none", async () => {
+  for (const [version, said] of [
+    ["1.2.3", "1.2.3"],
+    ["0.0.0", undefined],
+    [undefined, undefined],
+  ] as const) {
+    const r = await launched({
+      keys: true,
+      state: stored("paired"),
+      ...(version !== undefined && { version }),
+    });
+    assert.equal(r.link().options.version, said, String(version));
+    await r.stop();
+  }
 });

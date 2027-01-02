@@ -76,7 +76,7 @@ test("the app's link answers, is forked again once killed, stops with the app, a
   assert.deepEqual(inherited, [], JSON.stringify(run.probed));
   assert.ok(run.mainVariables.includes("PARDNER_MAIN_ONLY") && run.mainVariables.includes("PATH"));
   assert.ok(run.probed.variables.includes("PARDNER_LINK"), JSON.stringify(run.probed));
-  assert.ok(run.probed.signed === 64 || run.probed.signed === null, JSON.stringify(run.probed));
+  assert.ok(run.probed.signed === 3309 || run.probed.signed === null, JSON.stringify(run.probed));
   assert.deepEqual(run.fork.options, {
     serviceName: "pardner-link",
     env: { PARDNER_LINK: "1" },
@@ -84,8 +84,8 @@ test("the app's link answers, is forked again once killed, stops with the app, a
   });
   const [init] = run.fork.posted;
   assert.deepEqual(
-    { ...init, ownName: typeof init?.ownName },
-    { is: "init", data: outcome.userData, set: "dev", ownName: "string" },
+    { ...init, ownName: typeof init?.ownName, version: typeof init?.version },
+    { is: "init", data: outcome.userData, set: "dev", ownName: "string", version: "string" },
   );
   assert.ok(run.fork.posted.some((message) => message.is === "network-up"));
   // Written while the app quit: the link was asked to stop and answered before the app ended.
@@ -172,7 +172,7 @@ test("the link's process reaches a relay by name while the app's resolver rule i
     const target = await relay.open();
     const outcome = await runScenario({
       name: "link-resolver",
-      params: { port: target.port, pin: Buffer.from(target.relay).toString("hex") },
+      params: { port: target.port },
     });
     assert.equal(outcome.exit.code, 0, JSON.stringify(outcome.result));
     const { chromium, dialled } = outcome.result as {

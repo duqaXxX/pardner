@@ -16,7 +16,7 @@ import { until } from "./bot-rig.ts";
 import { enrolAndProve, init, listeningOn } from "./process-support.ts";
 import { type Device, relayOver, results, settle } from "./session.ts";
 import { DARWIN, platform } from "./support.ts";
-import { addBody, enrolled, keyed, person } from "./world.ts";
+import { addBody, enrolled, genesisLog, keyed, person } from "./world.ts";
 
 /** A relay with alice, a bot and a second app of hers, whose sender records each ring and answers as `answer` says. */
 async function relay(answer: (ring: Ring) => Promise<number> = async () => 0) {
@@ -158,7 +158,7 @@ test(
     const app = await dial(platform, port, key);
     t.after(() => app.close());
     await app.proveActive(alice.id, alice.first.id, alice.first.sign);
-    const entry = alice.entry([{ id: alice.id }] as never, addBody(alice, bot));
+    const entry = alice.entry(genesisLog(alice), addBody(alice, bot));
     assert.deepEqual(await app.submit(1, entry), { type: "result", request: 1, code: 0 });
     const link = await dial(platform, port, key);
     t.after(() => link.close());

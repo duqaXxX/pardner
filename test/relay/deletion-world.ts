@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { bytesEqual } from "../../src/protocol/bytes.ts";
 import type { Deletion } from "../../src/protocol/deletion.ts";
 import type { Frame } from "../../src/protocol/frames.ts";
-import { answerName, decodeMessage, type Reference } from "../../src/protocol/messages.ts";
+import { head } from "../../src/protocol/items.ts";
+import { decodeMessage, type Reference } from "../../src/protocol/messages.ts";
+import type { RowName } from "../../src/protocol/table.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { start } from "../../src/relay/start.ts";
 import { type Device, relayOver, results, settle } from "./session.ts";
@@ -68,8 +70,8 @@ export async function world() {
     for (const e of list) assert.equal(await code(MESSAGE, e), 0);
   };
   const ref = (n: number): Reference => ({ device: w.alice.first.id, name: name(n) });
-  /** The answer's part, named after the prompt `n`, and so tied to it before the answer is placed. */
-  const answer = (n: number) => ({ device: bot.id, name: answerName(platform, ref(n)) });
+  /** The bot's item named `n`: the start of a turn, a line, anything a later one names. */
+  const own = (n: number): Reference => ({ device: bot.id, name: name(n) });
   const make = {
     /** The owner's prompt `n`. */
     prompt: (n: number, files: Uint8Array[] = []) =>
@@ -77,7 +79,7 @@ export async function world() {
         w.alice.first,
         w.channel,
         epoch,
-        { counter: ++counter, kind: 2, to: bot.id, name: name(n) },
+        { counter: ++counter, ...head("prompt"), to: bot.id, name: name(n) },
         files,
       ),
     /** A text of the owner. */
@@ -89,9 +91,15 @@ export async function world() {
         { counter: ++counter, name: name(n), ...over },
         files,
       ),
-    /** A bot's message of `kind`, as the closure sees it: `re` names the prompt or the answer. */
-    bot: (n: number, kind: number, re: Reference, over = {}) =>
-      message(bot, w.channel, epoch, { counter: ++counter, kind, re, name: name(n), ...over }),
+    /** A bot's item of `row`, as the closure sees it: `re` names what it belongs to, and `thread` in `over` its thread's root. */
+    bot: (n: number, row: RowName, re: Reference | undefined, over = {}) =>
+      message(bot, w.channel, epoch, {
+        counter: ++counter,
+        ...head(row),
+        re,
+        name: name(n),
+        ...over,
+      }),
   };
   /** A deletion of `targets` in `channel`, signed by `by`. */
   const deletion = (
@@ -144,7 +152,7 @@ export async function world() {
     code,
     sent,
     ref,
-    answer,
+    own,
     make,
     deletion,
     other,

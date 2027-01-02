@@ -627,10 +627,10 @@ test("a row's Stop sends `/stop` to the session's bot and the panel stays; it is
   await page.click(STOP);
   const done = await asked(from);
   assert.equal(done.length, 1, JSON.stringify(done));
-  const { is, channel, bot, text, control } = message(done);
+  const { is, channel, bot, do: act } = message(done);
   assert.deepEqual(
-    { is, channel, bot, text, control },
-    { is: "prompt", channel: ONE_ID, bot: BOT_ID, text: "/stop", control: true },
+    { is, channel, bot, do: act },
+    { is: "control", channel: ONE_ID, bot: BOT_ID, do: "stop" },
   );
 
   await page.emit("link:devices", devices({ bot: false }));
@@ -703,7 +703,7 @@ test("the card closes when the row's request becomes another, so that no answer 
   await frames(page);
   assert.match(await page.text(OPEN_CARD), /ls/);
   const answer = { type: "permission", allow: true };
-  deck.send(10, ONE, ALICE, { answer }, 4, { re: first, thread: root, to: BOT });
+  deck.send("decision", ONE, ALICE, { answer }, 4, { re: first, thread: root, to: BOT });
   await deliver(deck);
   await page.until(`document.querySelector("${DETAIL}").textContent.includes("rm -rf build")`);
   assert.equal(await exists(OPEN_CARD), false);
@@ -762,7 +762,7 @@ test("a card that moved up in its row answers nothing until the pause ends, nor 
   await page.until(`document.querySelector(${literal(allow)}).matches(":disabled")`);
   assert.equal(await sends(), 1);
   const answer = { type: "permission", allow: true };
-  deck.send(10, ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
+  deck.send("decision", ONE, ALICE, { answer }, 20, { re: asked, thread: first, to: BOT });
   await deliver(deck);
   await page.until(`document.querySelectorAll(${literal(OPEN_CARD)}).length === 1`);
   await page.until(`document.querySelector("[data-held]") !== null`);

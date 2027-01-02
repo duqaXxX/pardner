@@ -117,7 +117,7 @@ const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const commitSends = async () => (await sends()).filter((one) => one.panel === "commit");
@@ -129,10 +129,7 @@ let position = 1000;
 const nextName = () => ({ send: { is: "queued" as const, name: hexOf(named, 16) } });
 
 /** The relay's echo of the last request, and the bot's `answer` to it. */
-async function answers(
-  blob: unknown,
-  { answer = { markdown: "", panel: "commit" }, kind = 5 } = {},
-) {
+async function answers(blob: unknown, { answer = { markdown: "", panel: "commit" } } = {}) {
   const name = named;
   if (blob !== undefined)
     await page.set({
@@ -146,9 +143,9 @@ async function answers(
     ...messageView(options),
     channel: filled(0x50, 32),
   });
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: content,
     sender: 2,
     name,
@@ -156,13 +153,22 @@ async function answers(
     position,
     time: Date.now(),
   });
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const reply = view({
-    kind,
+    row: "control-answer",
     text: answer,
     sender: BOT,
     name: name ^ 0x80,
-    re: [2, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     time: Date.now(),
     ...(blob !== undefined && {
       files: [fileView(name, `${message.panel}.json`, "application/octet-stream")],
@@ -170,12 +176,12 @@ async function answers(
   });
   named += 1;
   await page.set(nextName());
-  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, reply] as unknown as Json[] });
 }
 
 function talkWithBot() {
   const talk = new Talk();
-  talk.put(8, BOT, {
+  talk.put("channel", BOT, {
     folder: "/work/demo",
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
@@ -247,7 +253,7 @@ test("a commit's title opens its card over the inert window, drawn from the list
     true,
   );
   const [request] = await commitSends();
-  assert.deepEqual([request?.text, request?.sha], ["/commit", FIRST]);
+  assert.deepEqual([request?.panel, request?.sha], ["commit", FIRST]);
   // The card stands under the title bar's strip and inside the window.
   const box = await page.eval<number[]>(`(() => {
     const r = document.querySelector(${literal(CARD)}).getBoundingClientRect();
@@ -413,7 +419,7 @@ test("a repository the page cannot be built for draws no button", async () => {
   assert.equal(await count(page, BAR_BUTTON), 0);
 });
 
-test("a bot's refusal is shown in its words; a restart offers Read again", async () => {
+test("a bot's refusal is shown in its words", async () => {
   await listed();
   await open();
   await requests(1);
@@ -422,14 +428,6 @@ test("a bot's refusal is shown in its words; a restart offers Read again", async
   });
   await says(MUTED, "git could not find <b>this</b> commit.");
   assert.equal(await count(page, `${BODY} button`), 0);
-  await page.press("Right");
-  await requests(2);
-  await answers(undefined, { answer: { markdown: "", panel: "commit" }, kind: 6 });
-  await says(MUTED, "Mini restarted before it answered. Read again.");
-  assert.deepEqual(await texts(`${BODY} button`), ["Read again"]);
-  await page.click(`${BODY} button`);
-  await requests(3);
-  await says(MUTED, "Waiting for Mini…");
 });
 
 test("a bot too old gets the update line, and the list's fields stay", async () => {

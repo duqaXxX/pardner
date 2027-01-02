@@ -4,11 +4,19 @@
  * open: the copy of the list it was opened from, the place in it, the items read and the wait before a pending check is asked again.
  * No DOM. Titles, names, labels, bodies and addresses are GitHub's text, as another device gives it.
  */
+
 import { shown, shownInProse } from "../../../../src/notification/marks.ts";
+import {
+  flag,
+  list as listOf,
+  maybe,
+  type Of,
+  type Shape,
+} from "../../../../src/protocol/shape.ts";
 import { elapsed } from "../../../../src/text.ts";
-import { flag, list as listOf, maybe, type Of, type Shape } from "../../../shape.ts";
 import { MOST_CHARACTERS } from "../../shared/markdown/tree.ts";
 import { dateTime, type Region } from "../../shared/reading/naming.ts";
+import { TEXT_CUT } from "../../shared/sentences.ts";
 import { listenerSet } from "../../shared/store.ts";
 import type { Exchange, PanelPlace } from "../exchange/exchange.ts";
 import { type CardNote, createCardReader, requestWords } from "./card-reader.ts";
@@ -435,7 +443,7 @@ export function itemAddress(
 // MARK: the card
 
 export const ITEM_WORDS = {
-  cut: "This text is cut.",
+  cut: TEXT_CUT,
   noBody: "No description.",
   /** Of the list's copy, before the answer. */
   noCopyBody: "This issue has no description.",

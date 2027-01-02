@@ -86,7 +86,7 @@ test("each act on the sections takes the link's word, with null for last, none a
 
 test("the package takes an act as it is made: a new section from a channel, then a move of it", () => {
   const made = applyAct(
-    { base: null, sections: [], carried: {} },
+    { sections: [] },
     arrangeAct({ is: "new", name: "Work", channel }),
     new Set([channel]),
     () => section,
@@ -125,7 +125,7 @@ test("a candidate crosses with its ids in hex, with its thread only when it has 
     channel: bytes(1),
     sender: bytes(4),
     time: 1_700_000_000_000,
-    kind: 2,
+    row: "prompt" as const,
     name: bytes(5, 16),
   };
   const expected = {
@@ -133,7 +133,7 @@ test("a candidate crosses with its ids in hex, with its thread only when it has 
     channel,
     sender: hex(4),
     time: 1_700_000_000_000,
-    kind: 2,
+    row: "prompt",
     name: hex(5, 16),
   };
   assert.deepEqual(hostCandidate(candidate), expected);

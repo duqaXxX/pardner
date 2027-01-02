@@ -100,17 +100,6 @@ export class PlanNotSet extends Error {
   }
 }
 
-/**
- * A `/plan` or `/bypass-permissions` word came between the plan's approval and the mode the agent said it set:
- * refused, nothing changed.
- */
-export class PlanJustApproved extends Error {
-  constructor() {
-    super("the plan was just approved");
-    this.name = "PlanJustApproved";
-  }
-}
-
 /** `/bypass-permissions on` while a request to approve a plan waits: refused, nothing changed. */
 export class BypassWaitsForPlan extends Error {
   constructor() {

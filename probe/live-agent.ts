@@ -353,18 +353,11 @@ async function main(): Promise<void> {
     });
 
     await section("permission mode", async () => {
-      const from = recorder.events.length;
-      await session.setPermissionMode("acceptEdits");
-      const seen = await recorder.wait(
-        from,
-        (events) => events.some((event) => event.type === "mode_changed"),
-        15_000,
-      );
-      const changed = ofType(seen, "mode_changed")[0];
+      const answered = await session.setPermissionMode("acceptEdits");
       report(
-        changed?.mode === "acceptEdits",
-        "setPermissionMode then mode_changed",
-        `mode_changed ${changed?.mode ?? "never came"}`,
+        answered === "acceptEdits",
+        "setPermissionMode answers the mode in force",
+        `answered ${answered ?? "no mode"}`,
       );
       await session.setPermissionMode("default");
     });

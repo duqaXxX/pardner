@@ -54,7 +54,6 @@ const rows = (bots: string[]): DevicesState["rows"] =>
     position: 1,
     active: true,
     isThisMac: id === MAC,
-    onlyHolderEpochs: 0,
     addedWhileRemoving: false,
     isEarlierKeys: false,
   }));
@@ -85,19 +84,18 @@ const quiet = async () => {
 
 /** The request `n` as the bot reads it. */
 const request = (r: ExchangeRig, n = 0) => {
-  const { text, panel, open, card, seed, files, about, bot } = r.sent[n] ?? assert.fail(`${n}`);
+  const { is, panel, card, seed, files, about, bot } = r.sent[n] ?? assert.fail(`${n}`);
   return {
     bot,
-    text,
+    is,
     panel,
-    open,
     about,
     card,
     ...(seed && { seed }),
     files: files.map(({ bytes, type }) => ({ bytes, type })),
   };
 };
-const CARD = { bot: BOT, text: "/card", panel: "card", open: true, about: undefined };
+const CARD = { bot: BOT, is: "control", panel: "card", about: undefined };
 
 /** The bot's answer to request `n`: the card it holds. */
 async function answer(r: ExchangeRig, n = 0) {

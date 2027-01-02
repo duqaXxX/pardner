@@ -23,19 +23,12 @@ const view = (
   content: unknown,
   { channel = GENERAL, ...options }: Partial<ViewOptions> & { channel?: number } = {},
 ): MessageView => ({
-  ...messageView({
-    kind: 1,
-    sender: ALICE,
-    name: position,
-    position,
-    text: content,
-    ...options,
-  }),
+  ...messageView({ sender: ALICE, name: position, position, text: content, ...options }),
   channel: filled(channel, 32),
 });
 const text = (position: number, markdown: string, channel = GENERAL) =>
   view(position, { markdown }, { channel });
-const prompt = (position: number) => view(position, { text: "go" }, { kind: 2, to: BOT });
+const prompt = (position: number) => view(position, { text: "go" }, { row: "prompt", to: BOT });
 const state = (position: number, folder: string) =>
   view(
     position,
@@ -46,7 +39,7 @@ const state = (position: number, folder: string) =>
       working: [],
       github: true,
     },
-    { kind: 8, sender: BOT },
+    { row: "channel", sender: BOT },
   );
 const ref = (sender: number, name: number) => ({
   device: filled(sender, 32),
@@ -67,16 +60,18 @@ const messagesDeleted = (channel: number, ...names: number[]): DeletionView => (
 });
 const dropped = (channel: number, ...gone: ReturnType<typeof ref>[]) =>
   ({ is: "dropped", value: { channel: filled(channel, 32), gone } }) as Reading;
-const names = (...entries: [kind: number, target: number, name: string | null][]) =>
+const names = (
+  ...entries: [row: "channel-name" | "person" | "device", target: number, name: string | null][]
+) =>
   ({
     is: "names",
     value: {
       do: "names",
-      names: entries.map(([kind, target, name]) => ({
-        kind,
+      names: entries.map(([row, target, name]) => ({
+        row,
         target: filled(target, 32),
         name,
-        ...(kind === 15 && { icon: name === null ? null : filled(2, 8) }),
+        ...(row === "person" && { icon: name === null ? null : filled(2, 8) }),
       })),
     },
   }) as Reading;
@@ -103,7 +98,6 @@ const arrangement = (panels: string | null) =>
       panels,
       current: true,
       behind: false,
-      notApplied: false,
     },
   }) as Reading;
 const profileWrite = (name: string | null) =>
@@ -115,7 +109,6 @@ const profileWrite = (name: string | null) =>
       behind: false,
       base: true,
       pending: name === null ? null : { name, icon: null },
-      notApplied: false,
     },
   }) as Reading;
 const changed = { do: "incarnation", incarnation: filled(1, 16), first: false, changed: true };
@@ -137,7 +130,11 @@ const DEVICES: DevicesState = {
 /** A session through every event the log treats on its own: deletions, drops, a changed incarnation, `unreached` and a reset. */
 const SESSION: Reading[] = [
   { is: "reset" },
-  names([14, GENERAL, "general"], [14, OTHER, "other"], [15, ALICE, "Alice"]),
+  names(
+    ["channel-name", GENERAL, "general"],
+    ["channel-name", OTHER, "other"],
+    ["person", ALICE, "Alice"],
+  ),
   arrangement(null),
   profileWrite(null),
   profile(BOT, "mini"),
@@ -145,7 +142,7 @@ const SESSION: Reading[] = [
   delivered(
     { ...changed, first: true, changed: false },
     prompt(10),
-    view(11, {}, { kind: 3, sender: BOT, re: [ALICE, 10] }),
+    view(11, {}, { row: "piece", sender: BOT, re: [ALICE, 10] }),
     state(12, "/srv/code/demo"),
     text(13, "thirteen"),
     text(14, "fourteen"),
@@ -159,8 +156,8 @@ const SESSION: Reading[] = [
   delivered(text(5, "five"), text(6, "six")),
   delivered(view(21, undefined, { channel: OTHER })),
   delivered({ ...text(21, "opened", OTHER), again: true }),
-  names([14, GENERAL, "renamed"], [16, BOT, "mini"]),
-  names([14, OTHER, null]),
+  names(["channel-name", GENERAL, "renamed"], ["device", BOT, "mini"]),
+  names(["channel-name", OTHER, null]),
   profile(BOT, "studio"),
   usage(BOT, 20),
   profileWrite("Al"),
@@ -169,7 +166,7 @@ const SESSION: Reading[] = [
   // A view of a channel after its deletion makes the channel again, still in `erased` (R plan 0).
   delivered(text(30, "late", OTHER)),
   delivered(messagesDeleted(GENERAL, 13)),
-  // The state of the bot (kind 8) stays through a drop that names it.
+  // The bot's state of the channel stays through a drop that names it.
   dropped(GENERAL, ref(ALICE, 5), ref(BOT, 12)),
   // Every message of a channel gone: the channel stays, empty, by a deletion and by a drop.
   delivered(messagesDeleted(OTHER, 30)),
@@ -215,6 +212,34 @@ test("a window fed by the replay after any number of events holds what a window 
       `after ${n} events`,
     );
   }
+});
+
+test("a channel whose deletion was refused is held again and no longer erased, also by a window opened late", async () => {
+  const channelBack = (channel: number) => ({ do: "channel-back", channel: filled(channel, 32) });
+  const id = hexOf(OTHER, 32);
+  // With a message, which the link asks again, and with none, which nothing else would bring back.
+  for (const again of [[text(20, "elsewhere", OTHER)], []]) {
+    const heard = [
+      delivered(text(20, "elsewhere", OTHER)),
+      delivered(channelDeleted(OTHER)),
+      delivered(channelBack(OTHER), ...again),
+    ];
+    const live = await windowOf([{ is: "reset" }, ...heard]);
+    assert.deepEqual([...live.reading.erased], []);
+    assert.equal(live.reading.channels.get(id)?.messages.length, again.length);
+    assert.deepEqual(await windowOf(logOf(heard).replay()), live);
+  }
+});
+
+test("a window that draws no message forgets a channel erased and holds no channel for one that is back", () => {
+  const link = fakeLink();
+  const store = startReading(link.host, { messages: false });
+  link.devices(DEVICES);
+  link.reading(delivered(channelDeleted(OTHER)));
+  assert.equal(store.snapshot().reading.erased.size, 1);
+  link.reading(delivered({ do: "channel-back", channel: filled(OTHER, 32) }));
+  assert.equal(store.snapshot().reading.erased.size, 0);
+  assert.equal(store.snapshot().reading.channels.size, 0);
 });
 
 test("the session of the test reaches what it is about", async () => {
@@ -279,6 +304,15 @@ test("a replay asked again says the same, and changes nothing of the log", () =>
   const log = logOf(SESSION.slice(0, 27));
   const first = log.replay();
   assert.deepStrictEqual(log.replay(), first);
+});
+
+test("a dial that reaches the relay drops what said to update, as it drops a refusal", () => {
+  const said = [delivered({ do: "update-needed" }), delivered({ do: "refused", reason: 1 })];
+  assert.deepEqual(logOf([...said, { is: "reached" }]).replay(), [{ is: "reset" }]);
+  assert.deepEqual(logOf(said).replay().at(-1), {
+    is: "delivered",
+    views: [{ do: "update-needed" }, { do: "refused", reason: 1 }],
+  });
 });
 
 test("what the link says of itself again and again is kept once", () => {

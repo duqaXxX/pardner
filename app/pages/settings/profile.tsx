@@ -15,6 +15,7 @@ import { personPicture } from "./picture.ts";
 import { PictureRow } from "./picture-row.tsx";
 import { webPictures } from "./picture-web.ts";
 import { createProfileModel, notice, picturesShown } from "./profile-model.ts";
+import { hearRefused } from "./refused.ts";
 import { reading } from "./source.ts";
 import "./profile.css";
 
@@ -31,6 +32,7 @@ const profile = createProfileModel({
 reading.onValue((event) => {
   if (event.is === "profile-write") profile.written();
 });
+hearRefused(host, "person", profile.refused);
 // The window closed by its red button, Command-W or Escape, and the one left for another: the call is
 // posted and not waited for.
 for (const name of ["beforeunload", "blur"])
@@ -54,8 +56,7 @@ function Identity({ person }: { person: string }) {
         </Button>
       </div>
       <p className="pd-settings-hint">
-        Your person id on this relay. A new device is given it, with the relay's address and key,
-        when it is paired.
+        Your person id on this relay. A new device is given it when it is paired.
       </p>
     </div>
   );

@@ -4,7 +4,8 @@
  * the relay's sequence (`fed`). No key. Three files: `link-ids` and `link-items`, only appended, and `link.json`,
  * written whole; its `count` and `items` are the truth, so bytes a crash left past them are ignored on load and
  * written over by the next write. A fourth, `outbox.json`, holds the app's own outbox, written whole
- * with bytes in base64: the text of the messages waiting to be sent, never a file's.
+ * with bytes in base64: the text of the messages waiting to be sent, never a file's, and the names set and not read
+ * back. A phone's push registration is in it without its note key, which no file holds in the clear (keys design 7).
  */
 
 /// <reference lib="esnext.typedarrays" />
@@ -29,7 +30,7 @@ import {
   writeStoreFile,
 } from "./store-disk.ts";
 
-/** The pairing a store belongs to: the device's two public keys and the relay's pinned key. A store of another is never read. */
+/** The pairing a store belongs to: the device's two public keys and the id of the relay's key. A store of another is never read. */
 export interface LinkIdentity {
   readonly signing: Bytes;
   readonly receiving: Bytes;
@@ -72,7 +73,7 @@ const fresh = (): State => ({
 });
 
 const VERSION = 1;
-const OUTBOX_VERSION = 1;
+const OUTBOX_VERSION = 2;
 const FILES = [
   "link.json",
   "link-ids",
@@ -95,7 +96,7 @@ const unreadable = (): never => {
 };
 const hexed = (value: unknown, size: number): Bytes => bytesOfHex(value, size) ?? unreadable();
 
-// The outbox's fields that hold bytes, in base64 in the file; `faults` holds bytes as its elements.
+// The outbox's fields that hold bytes, in base64 in the file.
 // Decided by name, which holds because an item's `files` never reach the disk (the link writes the
 // outbox without them): a file's key and blob would be bytes under other names.
 const BYTE_FIELDS = new Set([
@@ -275,7 +276,7 @@ export class LinkStore {
     if (o.incarnation !== null) state.incarnation = hexed(o.incarnation, 16);
     if (head !== null) {
       if (!isRecord(head) || !isIdCount(head.n)) return unreadable();
-      state.head = { n: head.n, chain: hexed(head.chain, 32), sig: hexed(head.sig, 64) };
+      state.head = { n: head.n, chain: hexed(head.chain, 32), mark: hexed(head.mark, 32) };
     }
     if (!Array.isArray(fed)) return unreadable();
     state.fed = fed.map((entry: unknown) => {
@@ -329,7 +330,7 @@ export class LinkStore {
       if (!isStoredHead(head) || !isIdCount(head.n)) {
         return refuse("a malformed head");
       }
-      next.head = { n: head.n, chain: head.chain, sig: head.sig };
+      next.head = { n: head.n, chain: head.chain, mark: head.mark };
     }
     if (what.incarnation !== undefined) {
       if (!sized(what.incarnation, 16)) refuse("a malformed incarnation");
@@ -402,7 +403,7 @@ export class LinkStore {
       putBack: s.putBack,
       fault: s.fault,
       incarnation: s.incarnation ? toHex(s.incarnation) : null,
-      head: s.head ? { n: s.head.n, chain: toHex(s.head.chain), sig: toHex(s.head.sig) } : null,
+      head: s.head ? { n: s.head.n, chain: toHex(s.head.chain), mark: toHex(s.head.mark) } : null,
       ...(s.fed.length > 0 && {
         fed: s.fed.map((f) => ({
           channel: toHex(f.channel),
@@ -425,15 +426,14 @@ export class LinkStore {
     try {
       const o = jsonObject(this.#host.crypto, data) ?? unreadable();
       if (o.version !== OUTBOX_VERSION || !this.#belongsHere(o)) unreadable();
-      const { channels, faults, pending = null, space = null, names } = o;
-      if (!Array.isArray(channels) || !Array.isArray(faults)) return unreadable();
+      const { channels, pending = null, space = null, names } = o;
+      if (!Array.isArray(channels)) return unreadable();
       if (!(pending === null || isRecord(pending)) || !(space === null || isRecord(space))) {
         return unreadable();
       }
       const outbox = {
         pending: revived(pending),
         channels: revived(channels),
-        faults: faults.map(fromBase64),
         ...(space !== null && { space: revived(space) }),
       } as AppOutbox;
       // The names the person set that the app has not read back: one that does not read costs the
@@ -461,10 +461,8 @@ export class LinkStore {
   writeOutbox(what: AppOutbox): void {
     const path = this.#path("outbox.json");
     const refuse = () => new LinkStoreMismatch("an outbox this store does not know");
-    if (!isRecord(what) || !Array.isArray(what.channels) || !Array.isArray(what.faults)) {
-      throw refuse();
-    }
-    const { channels, faults, pending = null, space = null, names } = what;
+    if (!isRecord(what) || !Array.isArray(what.channels)) throw refuse();
+    const { channels, pending = null, space = null, names } = what;
     for (const entry of [pending, space]) {
       if (entry !== null && !entry.signed) throw refuse();
     }
@@ -477,7 +475,6 @@ export class LinkStore {
         ...this.#identityFields(),
         pending: written(pending),
         channels: written(channels),
-        faults: written(faults),
         ...(space !== null && { space: written(space) }),
         ...(names !== undefined && { names: written(names) }),
       }),

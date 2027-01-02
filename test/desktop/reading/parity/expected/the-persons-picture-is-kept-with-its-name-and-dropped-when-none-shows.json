@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -53,8 +52,7 @@
           "behind" : false,
           "current" : false,
           "icon" : "010203",
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -72,8 +70,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -115,8 +112,7 @@
           "base" : false,
           "behind" : false,
           "current" : false,
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -134,8 +130,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -179,8 +174,7 @@
           "behind" : false,
           "current" : false,
           "icon" : "04",
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -198,8 +192,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -239,8 +232,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

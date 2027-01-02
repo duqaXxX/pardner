@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { decodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import type { AppEffect, MessageView } from "../../src/protocol/index.ts";
+import { head } from "../../src/protocol/items.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
 import {
   decodeHeader,
@@ -15,8 +16,9 @@ import {
   sealMessage,
 } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
+import type { RowName } from "../../src/protocol/table.ts";
 import { platform } from "../relay/support.ts";
-import { fill, type Keyed, signedBy } from "../relay/world.ts";
+import { fill, type Keyed, sentBy } from "../relay/world.ts";
 import { rig } from "./app-link-rig.ts";
 import { addChannel, scene } from "./reading-world.ts";
 
@@ -62,7 +64,7 @@ export function world() {
     const n = ++counter;
     const position = s.wire.put(
       4,
-      signedBy(
+      sentBy(
         from,
         sealMessage(
           platform,
@@ -75,7 +77,7 @@ export function world() {
             run: fill(4, 16),
             incarnation: s.wire.incarnation,
             time: T0 + n * 1000,
-            kind: 1,
+            ...head("text"),
             name: named(n),
             ...over,
           },
@@ -86,11 +88,11 @@ export function world() {
     return { position, ref: { device: from.id, name: over.name ?? named(n) } satisfies Reference };
   };
   const say = (content = "{}", over: Partial<MessageHeader> = {}) =>
-    put(s.alice.first, s.channel, epoch, { kind: 1, ...over }, content);
+    put(s.alice.first, s.channel, epoch, over, content);
   const prompt = (content = "{}", over: Partial<MessageHeader> = {}) =>
-    say(content, { kind: 2, to: s.bot.id, ...over });
-  const bot = (kind: number, content = "{}", over: Partial<MessageHeader> = {}) =>
-    put(s.bot, s.channel, epoch, { kind, ...over }, content);
+    say(content, { ...head("prompt"), to: s.bot.id, ...over });
+  const bot = (row: RowName, content = "{}", over: Partial<MessageHeader> = {}) =>
+    put(s.bot, s.channel, epoch, { ...head(row), ...over }, content);
   /** Another conversation channel of alice's, with its first epoch. */
   let nonce = 20;
   const channel = () => {
@@ -99,7 +101,7 @@ export function world() {
     return {
       id: c.id,
       say: (content = "{}", over: Partial<MessageHeader> = {}) =>
-        put(s.alice.first, c.id, e, { kind: 1, ...over }, content),
+        put(s.alice.first, c.id, e, over, content),
     };
   };
   const inHome = (over: Partial<MessageHeader> = {}) =>

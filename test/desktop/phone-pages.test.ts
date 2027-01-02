@@ -236,42 +236,15 @@ const stateOf = (phase: Phase, change: Partial<PairingState> = {}): PairingState
   ...change,
 });
 
-test("the phone's first screen offers the join alone, in the approved words", () => {
+test("the phone's first screen asks the other device's text alone, in the approved words", () => {
   const screen = screenOf(stateOf({ is: "unpaired" }), "iPhone");
-  assert.equal(screen.title, "Pardner needs a relay of your own");
-  assert.deepEqual(words(screen), ["I already use Pardner on another device"]);
-  assert.equal(buttons(screen)[0]?.prominent, true);
+  assert.equal(screen.title, "Welcome to Pardner");
   assert.ok(
     said(screen).includes(
-      "Your other device approves this iPhone. You need the three values its Devices screen shows under Add a device.",
+      "Scan the QR code of Add a device on your other device, or paste its text.",
     ),
   );
-  assert.equal(words(screenOf(stateOf({ is: "unpaired" }))).length, 3, "the Mac's is as it was");
-});
-
-test("the phone's join form and pairing string name the iPhone", () => {
-  const form = screenOf(stateOf({ is: "unpaired" }, { page: "join" }), "iPhone");
-  assert.equal(form.title, "Add this iPhone to your devices");
-  assert.equal(field(form, "joinName").title, "This iPhone's name");
-  assert.equal(
-    field(form, "joinName").hint,
-    "Your other device shows it when you add this iPhone. Change it if you like.",
-  );
-  const waiting = screenOf(
-    stateOf({
-      is: "joining",
-      pairingString: "pardner-join:Mac",
-      shortForm: "3f9a-1c02",
-      waiting: true,
-      name: "Mac",
-    }),
-    "iPhone",
-  );
-  assert.equal(waiting.title, "Add this iPhone from your other device");
-  const block = waiting.blocks.find((one) => one.is === "device");
-  assert.equal(block?.is === "device" && block.name, "Mac", "a device's own name is not a word");
-  const string = waiting.blocks.find((one) => one.is === "string");
-  assert.equal(string?.is === "string" && string.text, "pardner-join:Mac");
+  assert.deepEqual(words(screen), ["Continue"], "no recovery, and no camera yet");
 });
 
 test("no screen of the phone says Mac or offers what the phone cannot do", () => {
@@ -283,13 +256,13 @@ test("no screen of the phone says Mac or offers what the phone cannot do", () =>
     { is: "keys-missing" },
     { is: "put-back", advice: "Pair this Mac again." },
     { is: "link-faulted", advice: "This Mac faulted." },
-    { is: "fault", kind: "join-mismatch", advice: "This Mac becomes a new device." },
+    { is: "fault", kind: "failed", advice: "This Mac becomes a new device." },
   ];
   for (const phase of phases) {
     const screen = screenOf(stateOf(phase), "iPhone");
     assert.ok(!/\bMac\b/.test(said(screen)), `${phase.is}: ${said(screen)}`);
     for (const { act } of buttons(screen))
-      assert.ok(act !== "open-first" && act !== "open-recover", `${phase.is} offers ${act}`);
+      assert.ok(act !== "open-recover", `${phase.is} offers ${act}`);
   }
   assert.ok(lines(screenOf(stateOf({ is: "removed" }), "iPhone")).length > 0);
 });
@@ -315,24 +288,20 @@ test("the phone's words name the iPhone without renaming what the owner or the l
       line.includes("This iPhone sends your first entry"),
     ),
   );
-  const form = screenOf(
-    stateOf(
-      { is: "unpaired" },
-      {
-        page: "join",
-        values: { ...stateOf({ is: "unpaired" }).values, joinAddress: relay.address },
-        problem: "Joining could not finish: a key this Mac needs is missing. Try again.",
-      },
-    ),
+  const coded = screenOf(
+    stateOf({
+      is: "entering",
+      address: relay.address,
+      name: "Alice's Mac",
+      code: "7K2M-QX4T-9RWDE",
+      asking: false,
+      reading: false,
+      closed: false,
+      unanswered: false,
+    }),
     "iPhone",
   );
-  assert.equal(field(form, "joinAddress").value, relay.address);
-  assert.equal(field(form, "joinName").placeholder, "Name of this iPhone");
-  assert.ok(
-    lines(form).includes(
-      "Joining could not finish: a key this iPhone needs is missing. Try again.",
-    ),
-  );
+  assert.ok(lines(coded).includes("Your other device asks for it to add this iPhone."));
   const advised = screenOf(stateOf({ is: "put-back", advice: "Pair this Mac again." }), "iPhone");
   assert.ok(lines(advised).includes("Pair this iPhone again."));
   const mac = screenOf(stateOf({ is: "put-back", advice: "Pair this Mac again." }));

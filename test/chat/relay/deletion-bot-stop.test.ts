@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromHex, toHex } from "../../../src/chat/relay/hex.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
-import { answerName, decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
+import { head } from "../../../src/protocol/items.ts";
+import { decodeMessage, type Reference } from "../../../src/protocol/messages.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { platform } from "../../relay/support.ts";
 import { fill, signedDeletion } from "../../relay/world.ts";
 import { botOn, incarnation, rig } from "./relay-rig.ts";
 
@@ -49,39 +49,34 @@ for (const stopAfter of [0, 1, 2]) // writes after the answer 12 that go through
       } finally {
         await first.stop();
       }
-      const reply = await r.send({ kind: 1, re: root }, { text: "again", thread: idOf(root) });
+      const reply = await r.send(
+        { ...head("text"), re: root },
+        { markdown: "again", thread: idOf(root) },
+      );
       const last = await r.send(
-        { kind: 1, re: { device: r.alice.first.id, name: fromHex(reply.name) } },
-        { text: "and again", thread: idOf(root) },
+        { ...head("text"), re: { device: r.alice.first.id, name: fromHex(reply.name) } },
+        { markdown: "and again", thread: idOf(root) },
       );
       const nameI = fill(70, 16);
       const nameJ = fill(71, 16);
       const nameK = fill(72, 16);
       const queue = async (b: ReturnType<typeof botOn>) => {
+        // A chain under the last reply, erased: each link in that thread, which carries the closure along.
+        const under = { device: r.alice.first.id, name: fromHex(last.name) };
         const i = {
-          kind: 4,
+          ...head("text"),
           name: nameI,
-          re: {
-            device: r.botId,
-            name: answerName(platform, { device: r.alice.first.id, name: fromHex(last.name) }),
-          },
-          content: JSON.stringify({ say: "say", markdown: "x" }),
+          thread: under,
+          content: JSON.stringify({ markdown: "x" }),
         };
+        const chained = (name: Uint8Array, above: Uint8Array) => ({
+          ...i,
+          name,
+          re: { device: r.botId, name: above },
+        });
         assert.equal(await b.outbox.queue(r.channel, i), true);
-        const j = {
-          kind: 4,
-          name: nameJ,
-          re: { device: r.botId, name: nameI },
-          content: i.content,
-        };
-        assert.equal(await b.outbox.queue(r.channel, j), true);
-        const k = {
-          kind: 4,
-          name: nameK,
-          re: { device: r.botId, name: nameJ },
-          content: i.content,
-        };
-        assert.equal(await b.outbox.queue(r.channel, k), true);
+        assert.equal(await b.outbox.queue(r.channel, chained(nameJ, nameI)), true);
+        assert.equal(await b.outbox.queue(r.channel, chained(nameK, nameJ)), true);
       };
       const codes: [number, number | undefined][] = [];
       const sent: string[] = [];
@@ -132,7 +127,6 @@ for (const stopAfter of [0, 1, 2]) // writes after the answer 12 that go through
           "no item of the chain is sent",
         );
         assert.deepEqual(b.queued(), [], "I, J and K are all gone");
-        assert.deepEqual([...b.store.saved.faults], []);
       } finally {
         await b.stop();
         await r.stop();

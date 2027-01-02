@@ -68,8 +68,8 @@ export function whereOf(remote: string | undefined): Where {
   };
 }
 
-/** `unproven` and `upload` are in the pool of connections not served; `active` and `recovery` are served. */
-export type Kind = "unproven" | "upload" | "active" | "recovery";
+/** `unproven` and `upload` are in the pool of connections not served; `active` and `recovery` are served, and `waiting` is a knock that waits. */
+export type Kind = "unproven" | "upload" | "active" | "recovery" | "waiting";
 
 /** One connection's standing. `evict` is what the pool calls to cut it. */
 export interface Held {
@@ -219,6 +219,12 @@ export class Limits {
     held.kind = "upload";
   }
 
+  /** A knock that waits (entry design 4): it leaves the pool, counted by its record alone, and ends with it, at no time of its own. */
+  wait(held: Held): void {
+    this.#leave(held);
+    held.kind = "waiting";
+  }
+
   /**
    * A proof was served: the connection leaves the pool. A recovery enters its own pool, which is
    * never evicted; false, with the connection no longer held, when it is full for this address or in all.
@@ -274,7 +280,7 @@ export class Limits {
   /** When the connection must be cut for its age or idleness, or null while no limit runs (4.6). */
   deadline(held: Held): number | null {
     if (held.kind === "active") return held.last + this.#f.activeIdleMs;
-    if (held.helloAt === null) return null;
+    if (held.helloAt === null || held.kind === "waiting") return null;
     if (held.kind === "recovery") {
       return Math.min(held.last + this.#f.recoveryIdleMs, held.helloAt + this.#f.recoveryTotalMs);
     }

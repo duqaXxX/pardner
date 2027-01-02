@@ -15,15 +15,15 @@ import { waitFor } from "../window/wait.ts";
 /** The Panels channel of these tests. */
 export const PANELS = hexOf(0x50, 32);
 
-export type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+export type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 
 const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
 /**
- * The echo of `message` and the answer of `markdown` to it, with the request's own file when `file` (`agent.json`, or `word.md`);
- * they take two positions.
+ * The echo of `message`, the bot's start of it and its answer of `markdown`, with the request's own file when `file` (`agent.json`,
+ * or `word.md`); they take three positions.
  */
 export function agentExchange(
   message: Sent,
@@ -41,7 +41,7 @@ export function agentExchange(
     channel: filled(0x50, 32),
   });
   const echo = view({
-    kind: 2,
+    row: "control",
     text: made.is === "draft" ? made.draft.content : "",
     sender: ALICE,
     name,
@@ -49,13 +49,22 @@ export function agentExchange(
     position,
   });
   const panel = message.panel === "word" ? "word" : "agent";
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [ALICE, name],
+    position: position + 1,
+  });
   const said = view({
-    kind: 5,
+    row: "control-answer",
     text: { markdown, panel },
     sender: BOT,
     name: name ^ 0xff,
-    re: [ALICE, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     ...(file && {
       files: [
         panel === "word"
@@ -64,7 +73,7 @@ export function agentExchange(
       ],
     }),
   });
-  return [echo, said] as unknown as Json[];
+  return [echo, start, said] as unknown as Json[];
 }
 
 /**

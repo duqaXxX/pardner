@@ -3,9 +3,11 @@
  * made for its own place, the rows on their way in the list of their own channel or thread, and Stop of the thread's activity row. The card's
  * own cases are `card.window.ts`'s. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { DraftState, Json, OutboxItem } from "../../../app/host-interface.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { png } from "../../support/png.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
@@ -62,7 +64,7 @@ async function openThread() {
 
 const waiting = (name: string, text: string, thread?: [string, string]): OutboxItem => ({
   name,
-  kind: 1,
+  ...head("text"),
   content: JSON.stringify({ markdown: text }),
   state: "waiting",
   files: [],
@@ -72,7 +74,6 @@ const outbox = (items: OutboxItem[]) =>
   page.emit("link:channels", {
     outboxes: { [CHANNEL_ID]: items },
     undelivered: { [CHANNEL_ID]: [] },
-    faulted: [],
     unreadable: [],
   });
 
@@ -163,7 +164,7 @@ test("a sending message shows the person's own name, picture and time, and You w
     is: "names",
     value: {
       do: "names",
-      names: [{ kind: 15, target: new Uint8Array(32).fill(7), name: "Dana", icon: PICTURE }],
+      names: [{ row: "person", target: new Uint8Array(32).fill(7), name: "Dana", icon: PICTURE }],
     } as unknown as Json,
   });
   await page.until(`document.querySelector("${ROW} .pd-msg-name").textContent === "Dana"`);
@@ -256,8 +257,8 @@ test("Stop of the thread's activity row sends one /stop in its thread through th
   );
   await page.click("#pd-panel .pd-activity-stop");
   const stopped = async () =>
-    ((await calls(page, "send")) as { message: { text: string; thread?: unknown } }[]).filter(
-      (call) => call.message.text === "/stop",
+    ((await calls(page, "send")) as { message: { do?: string; thread?: unknown } }[]).filter(
+      (call) => call.message.do === "stop",
     );
   const stop = Date.now() + 30_000;
   while ((await stopped()).length === 0 && Date.now() < stop)

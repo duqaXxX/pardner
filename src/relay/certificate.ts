@@ -1,9 +1,8 @@
 /**
- * The self-signed certificate the relay makes at each start, around its own key (design 3.3): Node
- * "parses certificates and cannot create them", so the DER is written here. A device pins the key,
- * not the certificate, so it carries no name and never needs renewing.
+ * The self-signed certificate the relay makes at each start, around a key of that start (keys design 6): Node "parses
+ * certificates and cannot create them", so the DER is written here. No device checks it: no name, and never renewed.
  */
-import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 
 const der = (tag: number, ...parts: Uint8Array[]): Buffer => {
   const body = Buffer.concat(parts);
@@ -26,10 +25,10 @@ const VALIDITY = der(
   der(0x18, Buffer.from("99991231235959Z")),
 );
 
-/** The PEM certificate for the PKCS#8 PEM key `pem`; `serial` is 16 random bytes of the platform. */
-export function makeCertificate(pem: string | Buffer, serial: Uint8Array): string {
-  const key = createPrivateKey(pem);
-  const spki = createPublicKey(key).export({ type: "spki", format: "der" });
+/** A new PKCS#8 PEM key and its PEM certificate; `serial` is 16 random bytes of the platform. */
+export function makeCertificate(serial: Uint8Array) {
+  const { privateKey: key, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = publicKey.export({ type: "spki", format: "der" });
   // A positive, minimal INTEGER (X.690 8.3.2): a first byte of 0x40 to 0x7f is never a padding zero and its top bit is clear.
   const number = Buffer.from(serial);
   number[0] = ((number[0] as number) & 0x7f) | 0x40;
@@ -47,5 +46,6 @@ export function makeCertificate(pem: string | Buffer, serial: Uint8Array): strin
   const signature = sign("sha256", tbs, { key, dsaEncoding: "der" });
   const certificate = der(0x30, tbs, SIGNATURE_ALGORITHM, der(0x03, Buffer.from([0]), signature));
   const lines = certificate.toString("base64").match(/.{1,64}/g) ?? [];
-  return `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+  const cert = `-----BEGIN CERTIFICATE-----\n${lines.join("\n")}\n-----END CERTIFICATE-----\n`;
+  return { key: key.export({ type: "pkcs8", format: "pem" }), cert };
 }

@@ -1,15 +1,12 @@
-/**
- * The outbox of a device (security design 5.6, 5.12). The 30-day age of an epoch (SD 5.7) is the
- * caller's: it measures it from the device's first read of the epoch entry, which carries no time.
- */
+/** The outbox of a device (security design 5.6, 5.12). */
 import { bytesEqual, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
-import { type Deletion, decodeDeletion } from "./deletion.ts";
+import { Covered, type Deletion, decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
 import { type SealedBlob, sealBlob } from "./files.ts";
-import { KIND_START } from "./kinds.ts";
-import { fits, MAX_COUNTER, type MessageHeader, type Reference, sealMessage } from "./messages.ts";
+import { type Author, type ItemHead, mayQueue, rowOf } from "./items.ts";
+import { MAX_COUNTER, type MessageHeader, type Reference, sealMessage } from "./messages.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { fail, ok, type Result } from "./result.ts";
 
@@ -29,10 +26,9 @@ export interface Built {
 }
 
 /** A message that stays here until its device reads it back in the relay's sequence (SD 5.6). */
-export interface OutboxItem {
+export interface OutboxItem extends ItemHead {
   /** Made when the owner wrote it, and carried by every copy. */
   name: Bytes;
-  kind: number;
   to?: Bytes | undefined;
   re?: Reference | undefined;
   thread?: Reference | undefined;
@@ -44,8 +40,7 @@ export interface OutboxItem {
 }
 
 /** What a device writes: a notice of a bot gives its own `name` (SD 5.8), any other has one made. */
-export interface Draft {
-  kind: number;
+export interface Draft extends ItemHead {
   to?: Bytes | undefined;
   re?: Reference | undefined;
   thread?: Reference | undefined;
@@ -87,32 +82,32 @@ export class Run {
 }
 
 /**
- * The outbox with one more message, a name made for it and each file sealed under a key of its own;
- * `bad-input` for a draft 6.4's table refuses, or a `to`, `re`, `thread` or name of a length the encoder refuses,
+ * The outbox with one more message of `author`, a name made for it and each file sealed under a key of its own;
+ * `bad-input` for a draft its author may not queue (`mayQueue`), or a `to`, `re`, `thread` or name of a length the encoder refuses,
  * which would block the outbox and take a counter at every flush.
  */
 export function queue(
   platform: Platform,
   outbox: readonly OutboxItem[],
   d: Draft,
+  author: Author,
 ): Result<OutboxItem[]> {
   const fields =
     (d.to === undefined || sized(d.to, 32)) &&
     (d.re === undefined || (sized(d.re.device, 32) && sized(d.re.name, 16))) &&
     (d.thread === undefined || (sized(d.thread.device, 32) && sized(d.thread.name, 16))) &&
     (d.name === undefined || sized(d.name, 16));
-  if (!fits(d) || !fields) return fail("bad-input");
+  // The lengths first: the rules compare the ids they bound.
+  if (!fields || !mayQueue(d, author)) return fail("bad-input");
   const files = (d.files ?? []).map((f) => ({
     ...sealBlob(platform, f.bytes),
     size: f.bytes.length,
     type: f.type,
     name: f.name,
   }));
-  const { kind, to, re, thread, content } = d;
-  return ok([
-    ...outbox,
-    { name: d.name ?? platform.random(16), kind, to, re, thread, content, files },
-  ]);
+  const { type, topic, closes, to, re, thread, content } = d;
+  const name = d.name ?? platform.random(16);
+  return ok([...outbox, { name, type, topic, closes, to, re, thread, content, files }]);
 }
 
 /** The outbox with an item `queue` made and its caller kept aside while its blobs were put: the same item, sealed once, never encrypted again. */
@@ -170,7 +165,9 @@ export function build(
     run: run.id,
     incarnation,
     time: platform.now(),
-    kind: item.kind,
+    type: item.type,
+    topic: item.topic,
+    closes: item.closes,
     to: item.to,
     re: item.re,
     thread: item.thread,
@@ -192,17 +189,26 @@ export const rebuild = (item: OutboxItem): OutboxItem => ({ ...item, built: unde
 export const readBack = (outbox: OutboxItem[], sender: Bytes, h: MessageHeader): OutboxItem[] =>
   bytesEqual(h.sender, sender) ? outbox.filter((i) => !bytesEqual(i.name, h.name)) : outbox;
 
-/** The outbox without its starts, for a restart: a start belongs to the run that wrote it (SD 5.8). */
-export const dropStarts = (outbox: readonly OutboxItem[]): OutboxItem[] =>
-  outbox.filter((i) => i.kind !== KIND_START);
+/** Whether `item` is the start of a prompt's turn: the one start with a `re` (messages design 5). */
+export const promptStart = (item: OutboxItem): boolean =>
+  rowOf(item) === "started" && item.re !== undefined;
 
-/** The kind of an outbox item that is a deletion, not a message: its `built` holds the deletion's signed bytes and signature, made once (design 3.1). */
-export const KIND_DELETION = 0;
+/**
+ * The outbox without the starts of prompts, for a restart: such a start belongs to the run that wrote it (SD 5.8). A
+ * start no prompt opened is sent, and its turn closed by whoever reads it (messages design 5).
+ */
+export const dropStarts = (outbox: readonly OutboxItem[]): OutboxItem[] =>
+  outbox.filter((i) => !promptStart(i));
+
+/** The `type` of an outbox item that is a deletion, not a message: its `built` holds the deletion's signed bytes and signature, made once (design 3.1). */
+export const DELETION_TYPE = 0;
 
 /** The item that keeps a deletion in the outbox under its `name`, signed once and sent as the same bytes (design 3.1). */
 export const deletionItem = (name: Bytes, signed: Bytes, signature: Bytes): OutboxItem => ({
   name,
-  kind: KIND_DELETION,
+  type: DELETION_TYPE,
+  topic: 0,
+  closes: false,
   content: "",
   files: [],
   built: { signed, signature },
@@ -211,7 +217,7 @@ export const deletionItem = (name: Bytes, signed: Bytes, signature: Bytes): Outb
 /** The deletion an outbox item holds, from its built bytes; `undefined` for a message. */
 export function deletionOf(item: OutboxItem): Deletion | undefined {
   const d =
-    item.kind === KIND_DELETION && item.built ? decodeDeletion(item.built.signed) : undefined;
+    item.type === DELETION_TYPE && item.built ? decodeDeletion(item.built.signed) : undefined;
   return d?.ok ? d.value : undefined;
 }
 
@@ -230,26 +236,29 @@ export function dropCovered(
 ): { kept: OutboxItem[]; dropped: OutboxItem[] } {
   const own = !!read && bytesEqual(read.signer, self);
   const kept = outbox.filter(
-    (i) => !(own && i.kind === KIND_DELETION && bytesEqual(i.name, read.name)),
+    (i) => !(own && i.type === DELETION_TYPE && bytesEqual(i.name, read.name)),
   );
   const dropped: OutboxItem[] = [];
   for (;;) {
     // A deletion in the outbox is covered by a channel's deletion read, and by none this device holds and has not read back.
     const at = kept.findIndex((i) =>
-      i.kind === KIND_DELETION
+      i.type === DELETION_TYPE
         ? deleted.deleted(channel)
         : deleted.covers(channel, { sender: self, name: i.name, re: i.re }, i.thread),
     );
     const [item] = at < 0 ? [] : kept.splice(at, 1);
     if (!item) return { kept, dropped };
-    if (item.kind !== KIND_DELETION) deleted.keep(channel, { device: self, name: item.name });
+    if (item.type !== DELETION_TYPE) deleted.keep(channel, { device: self, name: item.name });
     dropped.push(item);
   }
 }
 
+/** The key of a message of `channel` among those a sweep asked a deletion of: a device's names are unique in a channel alone. */
+export const sweptKey = (channel: Bytes, m: Reference): string => idKey(channel) + refKey(m);
+
 /**
  * The messages a sweep of `channel` still owes a deletion (design 3.6 point 4): owed by the reading, a target of
- * no deletion in the outbox, and not among the `asked` of this run.
+ * no deletion in the outbox, and not among the `asked` of this run (`sweptKey`).
  */
 export function stillOwed(
   deleted: Pick<Deleted, "has" | "owed">,
@@ -259,33 +268,30 @@ export function stillOwed(
 ): Reference[] {
   if (!deleted.has(channel)) return [];
   const pending = new Set(outbox.flatMap((i) => deletionOf(i)?.targets ?? []).map(refKey));
-  return deleted.owed(channel).filter((m) => !pending.has(refKey(m)) && !asked.has(refKey(m)));
+  return deleted
+    .owed(channel)
+    .filter((m) => !pending.has(refKey(m)) && !asked.has(sweptKey(channel, m)));
 }
 
 /**
- * The items of `outbox` whose `re`, or whose `thread`, reaches `item` through items of the outbox:
- * what leaves with `item` when the judge's closure drops it, since its name is kept for nothing and a start
- * would no longer find the chain. A deletion names no message.
+ * The items of `outbox` whose `thread`, or `re` inside their thread (messages design 8), reaches `item` through items
+ * of the outbox: what leaves with `item` when the judge's closure drops it, since its name is kept for nothing and a
+ * start would no longer find the chain. A deletion names no message.
  */
 export function chainedTo(
   outbox: readonly OutboxItem[],
   self: Bytes,
   item: OutboxItem,
 ): OutboxItem[] {
-  const names = [item.name];
-  const chained: OutboxItem[] = [];
-  const reaches = (r?: Reference) =>
-    !!r && bytesEqual(r.device, self) && names.some((n) => bytesEqual(n, r.name));
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const i of outbox) {
-      if (i.kind === KIND_DELETION || chained.includes(i) || bytesEqual(i.name, item.name))
-        continue;
-      if (!reaches(i.re) && !reaches(i.thread)) continue;
-      chained.push(i);
-      names.push(i.name);
-      grew = true;
-    }
-  }
-  return chained;
+  const others = outbox.filter((i) => i.type !== DELETION_TYPE && !bytesEqual(i.name, item.name));
+  const rows = [item, ...others].map(({ name, re, thread }) => ({
+    sender: self,
+    name,
+    re,
+    thread,
+  }));
+  const own = (sender: Bytes) => bytesEqual(sender, self);
+  const chain = new Covered(rows, [{ device: self, name: item.name }], own).members();
+  const reached = new Set(chain.map(refKey));
+  return others.filter((i) => reached.has(refKey({ device: self, name: i.name })));
 }

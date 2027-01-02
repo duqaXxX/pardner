@@ -272,7 +272,9 @@ test("a bot's own refusal of `updates`, or an answer that does not read, is not 
   await until(() => unreadable.r.calls("deleteMessages").length > 0, "the answer is read");
   for (const m of [refused, unreadable]) {
     // The reading changes (a message of another place) and the link too: nothing was lost, so nothing is asked.
-    m.r.deliver(m.r.view("aa".repeat(32), "bb".repeat(16), 1, "cc".repeat(32), "{}"));
+    m.r.deliver(
+      m.r.view("aa".repeat(32), "bb".repeat(16), "text", "cc".repeat(32), '{"markdown":""}'),
+    );
     m.setLight("connected");
     m.setPresent([BOT]);
     await new Promise((resolve) => setImmediate(resolve));
@@ -519,7 +521,7 @@ test("a refusal of the bot is its own sentence", async (t) => {
   await press(m, 1);
   await m.answer(
     2,
-    state({ outcome: { kind: "refused", why: "under-way", text: "An update is under way." } }),
+    state({ outcome: { kind: "refused", text: "An update is under way." } }),
     "update.json",
   );
   await until(() => m.bot().refusal !== undefined, "the sentence");

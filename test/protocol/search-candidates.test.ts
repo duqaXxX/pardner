@@ -5,9 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { head } from "../../src/protocol/items.ts";
 import type { MessageHeader } from "../../src/protocol/messages.ts";
 import type { Stub } from "../../src/protocol/reading.ts";
 import { candidatesOf, type SearchCandidate } from "../../src/protocol/search.ts";
+import { fields, maybe, searchable, text } from "../../src/protocol/shape.ts";
+import { type RowName, TABLE } from "../../src/protocol/table.ts";
 
 const fill = (n: number, length = 32) => new Uint8Array(length).fill(n);
 const CH = fill(1);
@@ -19,7 +22,7 @@ let pos = 0;
 const stub = (h: Partial<MessageHeader> & { sender: Uint8Array; name: Uint8Array }): Stub =>
   ({
     position: ++pos,
-    h: { channel: CH, kind: 1, time: 1000 + pos, ...h } as MessageHeader,
+    h: { channel: CH, ...head("text"), time: 1000 + pos, ...h } as MessageHeader,
     header: new Uint8Array(),
     epochs: 1,
     length: 0,
@@ -28,7 +31,7 @@ const ref = (device: Uint8Array, n: number) => ({ device, name: fill(n, 16) });
 const rootOf = (list: SearchCandidate[], s: Stub) =>
   list.find((c) => c.position === s.position)?.root;
 const prompt = (n: number, over: Partial<MessageHeader> = {}) =>
-  stub({ kind: 2, sender: ALICE, name: fill(n, 16), to: BOT, ...over });
+  stub({ ...head("prompt"), sender: ALICE, name: fill(n, 16), to: BOT, ...over });
 
 test("P1: a member of a thread carries the position of its root, under every filter and in every scope, and whatever order root and member come in", () => {
   const root = prompt(1);
@@ -44,7 +47,7 @@ test("P1: a member of a thread carries the position of its root, under every fil
   assert.equal(rootOf(candidatesOf([early, late], {}), early), late.position, "root after member");
 });
 
-test("P1: a root is a kind 2 stub with no thread: a kind 2 stub with a thread, and a kind 1 or kind 11 stub with a `to`, are none", () => {
+test("P1: a root is a prompt's stub with no thread: a prompt's stub with a thread, and a decision's, a control's or an edit's stub with a `to`, are none", () => {
   const root = prompt(1);
   const inner = prompt(4, { thread: ref(ALICE, 1) });
   const chained = stub({ sender: BOT, name: fill(5, 16), thread: ref(ALICE, 4) });
@@ -53,9 +56,9 @@ test("P1: a root is a kind 2 stub with no thread: a kind 2 stub with a thread, a
     undefined,
     "a prompt with a thread of its own is no root",
   );
-  for (const kind of [1, 10, 11]) {
+  for (const row of ["decision", "control", "change"] as const) {
     const notPrompt = stub({
-      kind,
+      ...head(row),
       sender: MALLORY,
       name: fill(1, 16),
       to: MBOT,
@@ -65,7 +68,7 @@ test("P1: a root is a kind 2 stub with no thread: a kind 2 stub with a thread, a
     assert.equal(
       rootOf(candidatesOf([notPrompt, title], {}), title),
       undefined,
-      `a kind ${kind} stub with a to is no root`,
+      `a ${row} stub with a to is no root`,
     );
   }
   const bare = prompt(9, { to: undefined });
@@ -95,7 +98,7 @@ test("P1: two stubs claiming one key give the older as the root; two names of on
   assert.deepEqual([rootOf(list, m1), rootOf(list, m2)], [r1.position, r2.position]);
 });
 
-test("P1: a kind 2 stub with a thread that claims the root's key is no root, even placed before it", () => {
+test("P1: a prompt's stub with a thread that claims the root's key is no root, even placed before it", () => {
   const fake = prompt(1, { thread: ref(ALICE, 77) });
   const genuine = prompt(1);
   const member = stub({ sender: BOT, name: fill(2, 16), thread: ref(ALICE, 1) });
@@ -113,4 +116,32 @@ test("P1: a root and a message of no thread carry no root, and no candidate hold
     assert.equal("to" in c, false, "no `to`");
     assert.equal("bot" in c, false, "no bot");
   }
+});
+
+/** The rows of `candidatesOf` among one stub of each row of `rows`, in the order of the table. */
+const found = (rows: typeof TABLE = TABLE) => {
+  const names = Object.keys(rows) as RowName[];
+  const heads = names.map((row, n) =>
+    stub({ ...head(row), sender: BOT, name: fill(n + 1, 16), ...(rows[row].to && { to: BOT }) }),
+  );
+  return candidatesOf(heads, {}, undefined, rows).map((c) => c.row);
+};
+
+test("a search opens the rows of the table with a searchable field, but those the table says it leaves out (messages design 7, message search S7)", () => {
+  assert.deepEqual(found(), ["prompt", "text", "closing", "line", "request", "title"]);
+});
+
+test("a searchable field added to the table alone makes its row found: nothing else lists it (messages design 7)", () => {
+  const rows = {
+    ...TABLE,
+    "work-done": {
+      ...TABLE["work-done"],
+      content: fields({
+        ...TABLE["work-done"].content.fields,
+        label: maybe(searchable(text(20))),
+      }),
+    },
+  } as typeof TABLE;
+  assert.ok(found(rows).includes("work-done"));
+  assert.equal(found().includes("work-done"), false, "control");
 });

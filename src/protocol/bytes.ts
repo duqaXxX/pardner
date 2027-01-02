@@ -9,6 +9,9 @@ const MAX_U64 = Number.MAX_SAFE_INTEGER;
 /** No bytes. A call, since this file keeps nothing at module level: the app's reading model loads it. */
 export const noBytes = () => new Uint8Array(0);
 
+/** The nonce of an AES-GCM key that encrypts once (crypto.md 1): a call, as `noBytes`. */
+export const zeroNonce = () => new Uint8Array(12);
+
 /** Whether `value` is a `Uint8Array`, without `instanceof` (design 2.3: realms differ). */
 export const isBytes = (value: unknown): value is Bytes =>
   ArrayBuffer.isView(value) &&
@@ -23,7 +26,8 @@ export const plainView = (bytes: Bytes): Bytes =>
 export const sized = (value: unknown, length: number): value is Bytes =>
   isBytes(value) && value.length === length;
 
-function need(value: unknown, length: number): Bytes {
+/** `value` as bytes of exactly `length`; anything else is a fault of the caller. */
+export function need(value: unknown, length: number): Bytes {
   if (!sized(value, length)) throw new RangeError(`expected ${length} bytes`);
   return value;
 }
@@ -36,6 +40,19 @@ function publicKey(value: unknown): Bytes {
   if (!isPublicKey(bytes)) throw new RangeError("a public key starts with 0x04");
   return bytes;
 }
+
+/** The lengths of the public keys and signatures: ML-DSA-65's, the hybrid seal's (ML-KEM-768 then P-256) and its `enc`, P-256's. */
+export const SIGNING_KEY = 1952;
+export const RECEIVING_KEY = 1249;
+/** ML-KEM's part of a receiving key: its P-256 point follows it. */
+export const KEM_KEY = 1184;
+export const HYBRID_ENC = 1153;
+export const MLDSA_SIGNATURE = 3309;
+export const P256_SIGNATURE = 64;
+
+/** Whether `value` has a signature's length: ML-DSA-65's or P-256's. The platform takes each only for a key of its kind. */
+export const isSignature = (value: unknown): value is Bytes =>
+  sized(value, MLDSA_SIGNATURE) || sized(value, P256_SIGNATURE);
 
 /** An unsigned integer of `size` bytes, big-endian, below 2^53: RFC 9180's `I2OSP`. */
 export function uint(value: number, size: number): Bytes {
@@ -72,8 +89,15 @@ export class Writer {
   pk(bytes: Bytes): this {
     return this.raw(publicKey(bytes));
   }
-  /** `SIG`: 64 bytes. */
-  sig = (bytes: Bytes): this => this.raw(need(bytes, 64));
+  signingKey = (bytes: Bytes): this => this.raw(need(bytes, SIGNING_KEY));
+  receivingKey = (bytes: Bytes): this => this.raw(need(bytes, RECEIVING_KEY));
+  /** A proof of possession inside signed bytes: an ML-DSA-65 signature. */
+  proof = (bytes: Bytes): this => this.raw(need(bytes, MLDSA_SIGNATURE));
+  /** `SIG`: a signature as a frame and the relay's files carry it, `var` of one of the two lengths. */
+  sig = (bytes: Bytes): this => {
+    if (!isSignature(bytes)) throw new RangeError("not a signature");
+    return this.var(bytes);
+  };
   /** `opt(x)`: 0x00 for `undefined`, else 0x01 and what `write` appends. */
   opt<T>(value: T | undefined, write: (w: Writer, x: T) => void): this {
     if (value === undefined) return this.u8(0);
@@ -223,7 +247,13 @@ export class Reader {
     if (!isPublicKey(key)) refuse();
     return key;
   }
-  sig = (): Bytes => this.raw(64);
+  signingKey = (): Bytes => this.raw(SIGNING_KEY);
+  receivingKey = (): Bytes => this.raw(RECEIVING_KEY);
+  proof = (): Bytes => this.raw(MLDSA_SIGNATURE);
+  sig = (): Bytes => {
+    const bytes = this.var();
+    return isSignature(bytes) ? bytes : refuse();
+  };
   /** `opt`: a byte other than 0 or 1 refuses. */
   opt<T>(read: (r: Reader) => T): T | undefined {
     const flag = this.u8();
@@ -285,6 +315,10 @@ export const toHex = (bytes: Uint8Array): string => bytes.toHex();
 /** Whether `value` is a number of things, or an instant in milliseconds: a whole number from 0 that a double holds exactly. */
 export const isCount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** A JSON number: finite, and no boolean. */
+export const jsonNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /** Whether `value` is a JSON object: not null, not a list. The package imports its own files alone, so `src/values.ts` holds the same for the rest. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>

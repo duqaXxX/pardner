@@ -23,10 +23,10 @@ if (
   !Number.isInteger(port) ||
   port < 1 ||
   port > 65535 ||
-  !hexOf(values.relay, 65) ||
+  !hexOf(values.relay, 32) ||
   !hexOf(values.secret, 32)
 ) {
-  console.error("--port is 1 to 65535, --relay is 130 hex digits, --secret is 64");
+  console.error("--port is 1 to 65535, --relay is 64 hex digits, --secret is 64");
   process.exit(2);
 }
 const secret = values.secret === undefined ? undefined : Buffer.from(values.secret, "hex");

@@ -22,7 +22,8 @@ const { cases } = JSON.parse(
 ) as { cases: Case[] };
 
 test("the fixture holds a request of every word", () => {
-  const words = new Set(cases.map((c) => JSON.parse(c.request).panel as string));
+  // A file of the tree is asked by `do`, with no panel.
+  const words = new Set(cases.map((c) => (JSON.parse(c.request).panel ?? "open") as string));
   assert.deepEqual([...words].sort(), [
     "commit",
     "files",
@@ -37,11 +38,17 @@ test("the fixture holds a request of every word", () => {
 for (const recorded of cases)
   test(`panel answers: ${recorded.name}`, async (t) => {
     const r = exchangeRig(t);
-    const { about, open, panel, text, ...fields } = JSON.parse(recorded.request) as {
+    const {
+      about,
+      do: opens,
+      path,
+      panel,
+      ...fields
+    } = JSON.parse(recorded.request) as {
       about: { channel: string };
-      open: boolean;
-      panel: PanelWord | "open";
-      text: string;
+      do?: "open";
+      path?: string;
+      panel?: PanelWord;
     } & PanelFields;
     const place = { channel: about.channel, bot: BOT };
     const bytes = recorded.text ?? JSON.stringify(recorded.blob);
@@ -49,12 +56,12 @@ for (const recorded of cases)
 
     const viewer = r.exchange.file(WORDS);
     const list = r.exchange.panel({
-      word: panel === "open" ? "files" : panel,
+      word: panel ?? "files",
       words: WORDS,
       read: (read) => JSON.parse(new TextDecoder().decode(read)) as unknown,
     });
-    const asker = panel === "open" ? viewer : list;
-    if (panel === "open") viewer.open({ from: "tree", place, path: text.slice("/open ".length) });
+    const asker = opens ? viewer : list;
+    if (opens) viewer.open({ from: "tree", place, path: path ?? "" });
     else {
       list.use(place);
       list.refresh(fields);
@@ -72,7 +79,7 @@ for (const recorded of cases)
     if (!file) {
       assert.equal(asker.snapshot().sentence, recorded.answer.markdown);
       assert.equal(asker.snapshot().refused, true);
-    } else if (panel === "open") {
+    } else if (opens) {
       assert.equal(new TextDecoder().decode(viewer.snapshot().value?.bytes), recorded.text);
       assert.equal(viewer.snapshot().value?.name, file.name);
     } else assert.deepEqual(list.snapshot().value, recorded.blob);

@@ -2,6 +2,7 @@
  * What a column draws of who sent a message, and the line under a prompt whose bot is away:
  * the conversation's blocks and the thread's rows read the same.
  */
+import { shownInProse } from "../../../../src/notification/marks.ts";
 import { type BotsPresence, isAway } from "../presence.ts";
 import type { Hex } from "../reading/ids.ts";
 import { type Message, refOf } from "../reading/message.ts";
@@ -12,6 +13,7 @@ import {
   isBot,
   senderName,
   shownBot,
+  updateWords,
 } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
 import { awaitsBot, type Thread } from "../reading/thread.ts";
@@ -68,4 +70,27 @@ export function offlineBot(
   if (!thread || bot === undefined || !awaitsBot(thread, refOf(prompt))) return undefined;
   if (!isAway(bot, presence)) return undefined;
   return shownBot(bot, reading);
+}
+
+/** The name of the bot `prompt` went to, when the prompt ended because that bot was removed (messages design 6). */
+export function removedBot(
+  prompt: Message,
+  thread: Thread | undefined,
+  reading: ReadingState,
+): string | undefined {
+  const { key, to } = prompt;
+  const gone = thread?.whys.get(key) === "bot-removed" && thread.prompts.get(key) === "cut";
+  return gone && to !== undefined ? shownBot(to, reading) : undefined;
+}
+
+/** The line under `prompt` when the bot it went to was too old to read it (messages design 11, rule 3). */
+export function updateNote(
+  prompt: Message,
+  thread: Thread | undefined,
+  reading: ReadingState,
+): string | undefined {
+  const { key, to } = prompt;
+  return thread?.whys.get(key) === "newer-bot" && to !== undefined
+    ? updateWords(shownInProse(shownBot(to, reading)))
+    : undefined;
 }

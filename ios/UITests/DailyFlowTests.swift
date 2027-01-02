@@ -13,23 +13,19 @@ final class DailyFlowTests: XCTestCase {
     func testPairReadWriteAnswerStopAndReturn() async throws {
         continueAfterFailure = false
         let harness = try Harness()
-        let join = try await harness.ask("join")
+        let join = try await harness.ask("entry")
         let app = XCUIApplication()
         app.launch()
         let web = app.webViews.firstMatch
 
-        // Pair: the three values typed, the other device adds the phone.
-        press(web.buttons["I already use Pardner on another device"])
-        for (label, key) in [("Relay address", "address"), ("Relay public key", "relayKey"), ("Person id", "person")] {
-            fill(web.textFields[label], with: try XCTUnwrap(join[key]))
-        }
-        press(web.buttons["Join with these values"])
-        let pairing = web.textViews["Pairing string"]
-        need(pairing)
-        let shown = try await harness.ask("inspect", ["pairingString": XCTUnwrap(pairing.value as? String)])
-        XCTAssertEqual(shown["name"], "iPhone")
-        need(web.staticTexts[try XCTUnwrap(shown["shortForm"])], "the other device's short form")
-        _ = try await harness.ask("add")
+        // Pair: the other device's text pasted, its code typed there, and `Yes` here.
+        fill(web.textFields["Paste the text"], with: try XCTUnwrap(join["text"]))
+        press(web.buttons["Continue"])
+        let code = web.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{5}")).firstMatch
+        need(code, "the code")
+        let added = try await harness.ask("add", ["code": code.label])
+        XCTAssertEqual(added["name"], "iPhone")
+        press(web.buttons["Yes"])
 
         // Read: what the Mac wrote before the phone joined, and what it writes while the phone looks.
         let channel = try XCTUnwrap(join["channel"])
@@ -98,7 +94,7 @@ final class DailyFlowTests: XCTestCase {
         press(persons)
         press(web.buttons["Add person…"])
         // Their pairing screen, and at its top the way back.
-        need(web.buttons["I already use Pardner on another device"])
+        need(web.textFields["Paste the text"])
         press(persons)
         // The name the harness gave the first person.
         press(web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Alice")).firstMatch)

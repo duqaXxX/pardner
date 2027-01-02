@@ -17,8 +17,8 @@ sessions. A vulnerability goes to the **Security** tab, never to an issue (see
    fails on a name a doc cites that the source no longer defines (`sinks.ReplySink`,
    `ThreadSession.mode`), and on a variable or a word that
    [docs/setup.md](docs/setup.md) does not name.
-4. A new `/word` of the daemon is a member of the `Word` union of `src/core/commands.ts` with its
-   entry in `WORD`, and needs a line in the `/guide` text (the `GUIDE_` parts of `src/core/texts.ts`, which
+4. A new `/word` of the daemon is a member of the `Word` union of `src/typed-command.ts`, the parser the
+   daemon and the app's composer share, with its entry in `WORD`, and needs a line in the `/guide` text (the `GUIDE_` parts of `src/core/texts.ts`, which
    `src/core/guide.ts` assembles) and in `texts.HELP_WORDS`: `test/core/commands.test.ts` fails until both explain it. Change the guide
    whenever a behaviour it describes changes. The word also needs a row in the Commands table of
    [README.md](README.md), which `test/docs.test.ts` checks against `WORD`.
@@ -50,11 +50,11 @@ may find a seam that needs a change: open an issue before writing one.
    the capabilities) and runs the checks of a capability only for a module that declares it.
 3. Export an entry (`AgentEntry` or `ChatEntry`): the variables the module reads, `required` and
    `optional`, `limitsHeading`, `words` (`ModuleWords`: the `names` only the module has, whole-string
-   `literals`, and `patterns` for the names of its API; empty lists when there are none) and `build`. Either entry may also give `setup`, the questions `pardner setup`
-   asks to write its variables (`relaySetup` in the relay chat's module, `claudeSetup` in
-   `src/agent/claude/module.ts`); without it the owner writes them by hand. A module's setup must
-   ask or set every variable it declares, and ask for no other: `test/setup-coverage.test.ts`
-   fails otherwise, and a question whose check sets other variables names them in `sets`. An
+   `literals`, and `patterns` for the names of its API; empty lists when there are none) and `build`. A `ChatEntry` may also give `setup`, what `pardner setup` asks
+   for the chat (`relaySetup` in the relay chat's module), and an `AgentEntry` may give
+   `setupValues`, the variables it writes with no question; a chat with no `setup` is refused. The
+   setup must write every variable an entry requires and none it does not declare:
+   `test/setup-coverage.test.ts` fails otherwise. An optional variable may be left to the owner. An
    `AgentEntry` gives its `brand` again, readable without a back end, for `pardner setup`, and may also give `executable`, the agent's own command line program: `pardner service
    install` puts the folder where the owner's terminal finds it on the service's `PATH`. `src/agent/claude/module.ts` and the relay chat's module are the two
    that exist.
@@ -153,8 +153,8 @@ The daemon is TypeScript, in three layers: `src/agent/` (the Claude back end), `
 `src/chat/` (the relay chat provider), with the code hosts in `src/code-host/` (a contract and the
 GitHub module) and `src/registry.ts` and `src/daemon.ts` joining them
 (`src/main.ts` is the entry: it checks the Node and loads `src/daemon.ts`).
-`src/relay-link/` is the one dial to a relay, TLS 1.3 with the relay's key pinned, which the relay chat
-and the Electron app's link both use.
+`src/relay-link/` is the one dial to a relay, TLS 1.3 with no certificate check (the relay proves its key in the first
+frame), which the relay chat and the Electron app's link both use.
 `test/imports.test.ts` fails when a layer imports what it must not. Run from the repository root:
 
 ```bash
@@ -285,9 +285,10 @@ Two runs of tests belong to the app:
   plain Node with `ELECTRON_RUN_AS_NODE=1`, since the app's link process runs there while the
   repository's suite runs on Node 26 with OpenSSL. It runs one process per file and takes about 80 s (77.8 s for 3,163 tests on
   2026-12-26). A test that cannot pass on that Node for a cause in the test says so with
-  `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): four are marked, for an RSA-PSS
-  certificate, a memory counter that does not see Electron's buffers (two tests) and `v8.queryObjects`,
-  which ends the process. The point forms BoringSSL cannot build are written by hand in
+  `skipOnElectronNode(cause)` (`test/support/electron-node.ts`): a memory counter that does not see
+  Electron's buffers, or `v8.queryObjects`, which ends the process. The run gives `nodePrimitives` the native
+  module's SHA-3, as the app does (`test/support/electron-sha3.ts`). The point forms BoringSSL cannot build are
+  written by hand in
   `test/support/p256-points.ts`, so those tests run on both Nodes.
 
 `npm run pack:desktop -- release` or `-- dev` packs `Pardner` (`io.github.duqaxxx.pardner.desktop`) or

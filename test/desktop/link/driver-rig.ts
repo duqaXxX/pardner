@@ -66,7 +66,7 @@ export type Connecting = Partial<Omit<RelayOptions, "endpoint" | "host">> & {
 
 /** A connection of a device, not started, with what it tells and logs. A port of 1 is one nothing listens on. */
 export function connection(o: Connecting = {}) {
-  const { port = 1, host = "127.0.0.1", pin = fill(4, 65), heard, device: d = device() } = o;
+  const { port = 1, host = "127.0.0.1", pin = fill(4, 32), heard, device: d = device() } = o;
   const events: RelayEvent[] = [];
   const times: number[] = [];
   const words: LogWord[] = [];

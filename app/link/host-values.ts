@@ -81,7 +81,7 @@ export const hostCandidate = (c: SearchCandidate): Candidate => ({
   ...(c.root !== undefined && { root: c.root }),
   sender: toHex(c.sender),
   time: c.time,
-  kind: c.kind,
+  row: c.row,
   name: toHex(c.name),
 });
 

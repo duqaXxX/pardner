@@ -11,10 +11,13 @@ import { referenceOf } from "../../../src/chat/relay/hex.ts";
 import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
+import { TurnTexts } from "../../../src/chat/relay/turn-texts.ts";
 import { setWriter } from "../../../src/log.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
+import { looseTurns } from "./loose-turns.ts";
 
 const self = new Uint8Array(32).fill(7);
 const prompt = "ab".repeat(32) + "cd".repeat(16);
@@ -42,14 +45,16 @@ function setup(answers: Array<boolean | Error> = []) {
     holds: () => true,
   } as unknown as Outbox;
   const inbound = {
+    ...looseTurns(self, platform, outbox),
     closed: () => false,
     mine: new Set<string>(),
-    replyOf: () => ({ name: new Uint8Array(16), text: "" }),
+    turnOf: () => ({ start: { device: self, name: new Uint8Array(16) }, texts: new TurnTexts() }),
   } as unknown as Inbound;
   const provider = new RelayProvider(self, outbox, inbound, platform, inertOrder(self));
   const thread = provider.thread(ref);
   const body = (d: Draft | undefined) => JSON.parse(d?.content ?? "null");
-  return { provider, thread, queued, body };
+  const rows = () => queued.map((d) => rowOf(d));
+  return { provider, thread, queued, rows, body };
 }
 
 test("the relay declares the run line and the next prompt hint, and no loop card", () => {
@@ -62,27 +67,27 @@ test("the relay declares the run line and the next prompt hint, and no loop card
   assert.equal(typeof thread.suggestNext, "function");
 });
 
-test("a run's line is a text of its own: kind 1, no re, say run, the time and the words", async () => {
+test("a run's line is a line of a turn of its own: the time and the words, ended at once", async () => {
   const w = setup();
-  const content = vector("scheduled run line");
-  await w.thread.scheduledRun?.(content.at as number);
-  assert.equal(w.queued.length, 1);
-  const [draft] = w.queued;
-  assert.equal(draft?.kind, 1);
-  assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), content);
-  assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
+  const { at, markdown } = vector("scheduled run line") as { at: number; markdown: string };
+  await w.thread.scheduledRun?.(at);
+  assert.deepEqual(w.rows(), ["started", "line", "line-change"]);
+  const [started, line, done] = w.queued;
+  assert.equal(started?.re, undefined, "no prompt opened the turn");
+  assert.deepEqual(line?.re?.name, started?.name);
+  assert.deepEqual(w.body(line), { at: 0, title: markdown, status: "complete", scheduledAt: at });
+  assert.deepEqual([done?.re?.name, done?.closes], [line?.name, true]);
+  assert.deepEqual(line?.thread, referenceOf(prompt), "the thread is the header's");
 });
 
-test("a guess is a text of its own: kind 1, no re, say next, no markdown", async () => {
+test("a guess is the thread's next field, no text of the thread", async () => {
   const w = setup();
   await w.thread.suggestNext?.("run the tests");
+  assert.deepEqual(w.rows(), ["next"]);
   const [draft] = w.queued;
-  assert.equal(draft?.kind, 1);
   assert.equal(draft?.re, undefined);
-  assert.deepEqual(w.body(draft), vector("suggested next prompt"));
+  assert.deepEqual(w.body(draft), { next: vector("suggested next prompt").next });
   assert.deepEqual(draft?.thread, referenceOf(prompt), "the thread is the header's");
-  assert.equal("markdown" in w.body(draft), false);
 });
 
 test("a guess is cut to 2,000 characters", async () => {
@@ -109,10 +114,7 @@ test("both lands after the text the reply still holds", async () => {
     const reply = w.thread.openReply(() => {}, prompt);
     await reply.text("held words");
     await write(w.thread);
-    assert.deepEqual(
-      w.queued.map((d) => d.kind),
-      [4, 1],
-    );
+    assert.equal(w.rows()[0], "piece");
     assert.equal(w.body(w.queued[0]).markdown, "held words");
   }
 });
@@ -121,26 +123,20 @@ test("a refused queue never rejects, is logged by name, and the run's reply goes
   const lines: string[] = [];
   const writer = setWriter((line) => lines.push(line));
   t.after(() => setWriter(writer));
-  for (const [name, write] of [
-    ["run", (t: ReturnType<typeof setup>["thread"]) => t.scheduledRun?.(1)],
-    ["next", (t: ReturnType<typeof setup>["thread"]) => t.suggestNext?.("run the tests")],
-  ] as const) {
-    for (const answer of [false, new Error("disk")]) {
-      const w = setup([answer]);
-      await assert.doesNotReject(async () => write(w.thread), name);
-      assert.equal(w.queued.length, 1);
-    }
+  for (const answer of [false, new Error("disk")]) {
+    // The run's turn starts, and its line is refused.
+    const run = setup([true, answer]);
+    await assert.doesNotReject(async () => run.thread.scheduledRun?.(1), "run");
+    const next = setup([answer]);
+    await assert.doesNotReject(async () => next.thread.suggestNext?.("run the tests"), "next");
   }
   assert.equal(lines.length, 4);
-  assert.equal(
-    lines.filter((line) => line.endsWith(": relay_not_queued")).length,
-    2,
-    "a false queue is named",
-  );
+  assert.equal(lines.filter((line) => line.endsWith(": relay_not_queued")).length, 1);
   assert.ok(
     lines.some((line) => line.includes("Error")),
     "an error is named",
   );
+  assert.equal(lines.filter((line) => line.includes("next field")).length, 2);
   assert.ok(
     lines.every((line) => !line.includes("run the tests")),
     "no words in the log",

@@ -2,7 +2,7 @@
  * The same-folder hold: before a message wakes an idle session while a live session of another
  * thread is busy in the same folder, the owner is asked whether to send it anyway.
  */
-import type { HoldRequest, ThreadRef } from "../../chat/seam.ts";
+import type { HoldRequest, MessageId, ThreadRef } from "../../chat/seam.ts";
 import { oneLine, TITLE_LIMIT } from "../reply/words.ts";
 import type { ThreadSession } from "../sessions/session.ts";
 import * as texts from "../texts.ts";
@@ -34,6 +34,7 @@ export function holdFlow(deps: FlowDeps, talk: Talk): HoldFlow {
     session: ThreadSession,
     other: ThreadSession,
     signal?: AbortSignal,
+    prompt?: MessageId,
   ): Promise<boolean> {
     const otherRef = { channel: other.channelId, thread: other.threadId };
     // Labelled with the busy session's title, as `/status` names it; `Session` while it has none.
@@ -44,6 +45,7 @@ export function holdFlow(deps: FlowDeps, talk: Talk): HoldFlow {
       kind: "hold",
       title: fill(texts.HOLD_QUESTION, { link }),
       signal,
+      prompt,
       request: (requestId): HoldRequest => ({ type: "hold", requestId, other: otherRef, link }),
     });
     return answer === true;

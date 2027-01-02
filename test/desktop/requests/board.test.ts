@@ -38,6 +38,7 @@ import {
   detailWords,
 } from "../../../src/notification/request-detail.ts";
 import { subjectOf } from "../../../src/notification/subject.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { task } from "../rows/session.ts";
 import {
@@ -156,7 +157,9 @@ test("a prompt never run, or answered as a word, is no session", () => {
   const unread = deck.prompt("unread", ONE, 0);
   deck.notRead(unread, ONE, 1);
   const word = deck.prompt("word", ONE, 2);
-  deck.send(5, ONE, BOT, { markdown: "ok", session: false }, 3, { re: word, thread: word });
+  deck.start(word, ONE, 3);
+  const ok = { texts: ["ok"], session: false };
+  deck.send("closing", ONE, BOT, ok, 3, { re: deck.turn(word), thread: word });
   const board = built(deck);
   assert.deepEqual([...board.waiting, ...board.running, ...board.active], []);
 });
@@ -205,7 +208,7 @@ test("a thread at rest is in the group of its state; one that waits or runs is n
 /** This device's pick of `value` in the thread of `root`, not read back yet: what a link that is down holds. */
 const pick = (root: Ref, value: string): OutboxItem => ({
   name: hexOf(0x77, 16),
-  kind: 11,
+  ...head("state"),
   thread: refOfKey(keyOf(root)),
   re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
   content: JSON.stringify({ state: value }).padEnd(32),
@@ -298,6 +301,13 @@ function unstarted(deck: Deck, text: string, seconds: number, answered: number):
   return root;
 }
 
+/** A scheduled run's line in the thread of `root`, written at `seconds`, of a turn no prompt opened. */
+const scheduled = (deck: Deck, root: Ref, seconds: number) => {
+  const run = { at: 0, title: "Running scheduled task", status: "complete" };
+  const line = { ...run, scheduledAt: at(seconds) };
+  deck.send("line", ONE, BOT, line, seconds, { re: [BOT, 250], thread: root });
+};
+
 const running = (startedAt: number | null) =>
   task("Run: make", {
     status: "in_progress",
@@ -352,12 +362,15 @@ test("an older prompt still running keeps the row running whatever is queued", (
 test("a prompt no start names is queued, whatever title or text the bot wrote after it", () => {
   const deck = new Deck();
   const root = deck.prompt("Reply with ok", ONE, 0);
-  deck.send(1, ONE, BOT, { say: "title", markdown: "Reply with ok" }, 600, { thread: root });
+  deck.send("title", ONE, BOT, { title: "Reply with ok" }, 600, {
+    thread: root,
+    field: { slot: "title", senderKind: "bot" },
+  });
   assert.deepEqual(chips(built(deck).running), ["Queued"]);
   const word = new Deck();
   const thread = word.ended("old", ONE, 0, 10);
   const asked = word.prompt("/model opus", ONE, 900, thread);
-  word.send(1, ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread });
+  word.send("text", ONE, BOT, { say: "tell", markdown: "Model set to opus." }, 901, { thread });
   assert.deepEqual(chips(built(word).running), ["Queued"]);
   word.start(asked, ONE, 902);
   word.answer(asked, thread, ONE, 903);
@@ -368,7 +381,7 @@ test("a prompt no start names is queued, whatever title or text the bot wrote af
 test("a prompt to another bot queues nothing of the session", () => {
   const deck = new Deck();
   const root = deck.ended("old", ONE, 0, 10);
-  deck.send(2, ONE, ALICE, { text: "and you" }, 900, { to: 9, thread: root });
+  deck.send("prompt", ONE, ALICE, { text: "and you" }, 900, { to: 9, thread: root });
   const board = built(deck);
   assert.deepEqual(board.running, []);
   assert.deepEqual(chips(board.active), ["Ended"]);
@@ -419,7 +432,7 @@ test("a new prompt while the first prompt's call still runs counts from the firs
 test("a scheduled run's line after the prompt's work started restarts the time at the run", () => {
   const deck = new Deck();
   const root = deck.ended("work", ONE, 0, 10);
-  deck.send(1, ONE, BOT, { say: "run", at: at(500) }, 500, { thread: root });
+  scheduled(deck, root, 500);
   deck.line(running(510), root, ONE, 511);
   assert.deepEqual(built(deck).running[0]?.time, turn(500));
 });
@@ -435,7 +448,7 @@ test("an open call with no start held for its prompt counts when it is older tha
 test("a scheduled run's line older than the work's start leaves the time at the start", () => {
   const deck = new Deck();
   const root = deck.prompt("work", ONE, 0);
-  deck.send(1, ONE, BOT, { say: "run", at: at(5) }, 5, { thread: root });
+  scheduled(deck, root, 5);
   deck.start(root, ONE, 10);
   assert.deepEqual(built(deck).running[0]?.time, turn(10));
 });
@@ -501,7 +514,7 @@ test("the detail of an ended row says why a removal stopped or refused its newes
   const deck = new Deck();
   const cut = deck.prompt("stopped", ONE, 0);
   deck.start(cut, ONE, 1);
-  deck.cut(cut, ONE, 2, { why: "removed" });
+  deck.cut(cut, ONE, 2, { ended: "removed" });
   const notRun = deck.ended("refused", ONE, 10, 11);
   deck.notRead(deck.prompt("second", ONE, 12, notRun), ONE, 13, { why: "removed" });
   const plain = deck.prompt("plain", ONE, 20);
@@ -509,7 +522,7 @@ test("the detail of an ended row says why a removal stopped or refused its newes
   deck.cut(plain, ONE, 22);
   const unknown = deck.prompt("unknown", ONE, 30);
   deck.start(unknown, ONE, 31);
-  deck.cut(unknown, ONE, 32, { why: 5 });
+  deck.cut(unknown, ONE, 32, { ended: "a later word" });
   const rows = byTitle(built(deck).active);
   assert.equal(rows.get("stopped")?.chip, "Interrupted");
   assert.deepEqual(rows.get("stopped")?.detail, {
@@ -595,16 +608,17 @@ test("a permission's file is written from the channel's bound folder, which a la
   };
   deck.waiting("edit", edit, ONE, 0, 10);
   assert.equal(built(deck).waiting[0]?.detail?.text, "/work/demo/a.md");
-  const bind = deck.send(2, ONE, ALICE, { text: "/bind /work/demo", control: true }, 20, {
+  const bind = deck.send("control", ONE, ALICE, { do: "set", folder: "/work/demo" }, 20, {
     to: BOT,
   });
+  const start = deck.send("started", ONE, BOT, {}, 21, { re: bind });
   deck.send(
-    1,
+    "control-answer",
     ONE,
     BOT,
     { markdown: "Bound.", bind: { folder: "/work/demo", state: "usable", applied: true } },
-    21,
-    { re: bind },
+    22,
+    { re: start },
   );
   assert.equal(built(deck).waiting[0]?.detail?.text, "a.md");
 });
@@ -690,7 +704,7 @@ function noticeOf(request: object, title = "Ask") {
   const deck = new Deck();
   const root = deck.prompt("asks", ONE, 0);
   deck.start(root, ONE, 1);
-  deck.send(9, ONE, BOT, { request, title }, 10, { re: root, thread: root });
+  deck.request(request, root, ONE, 10, title);
   return built(deck).waiting[0]?.detail?.notice;
 }
 
@@ -824,7 +838,7 @@ test("a long question is cut in the middle and keeps its quotes", () => {
 /** Two channels, neither with its first message held: `ONE` floors at a message of 100 s, `TWO` at one of 200 s. */
 function floored() {
   const deck = new Deck();
-  deck.send(14, ONE, ALICE, undefined, 0);
+  deck.send("channel-name", ONE, ALICE, undefined, 0);
   deck.waiting("old open root", bash("x"), ONE, 1, 2);
   const floorOne = deck.floor(ONE, 100);
   done(deck, "one-150", ONE, 140, 150);
@@ -1423,9 +1437,10 @@ function endedBySecond(deck: Deck, title: string, channel: number, start: number
     new Set([hexOf(ALICE, 32)]),
     new Set([BOT_ID, SECOND_BOT_ID]),
   );
-  const root = deck.send(2, channel, ALICE, { text: title }, start, { to: SECOND_BOT });
-  deck.send(3, channel, SECOND_BOT, {}, start + 1, { re: root });
-  deck.send(5, channel, SECOND_BOT, { markdown: "Done." }, start + 2, { re: root, thread: root });
+  const root = deck.send("prompt", channel, ALICE, { text: title }, start, { to: SECOND_BOT });
+  const turn = deck.send("started", channel, SECOND_BOT, {}, start + 1, { re: root });
+  const done = { texts: ["Done."] };
+  deck.send("closing", channel, SECOND_BOT, done, start + 2, { re: turn, thread: root });
   return root;
 }
 

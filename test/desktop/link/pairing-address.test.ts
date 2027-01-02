@@ -7,8 +7,8 @@ import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readJoinValues, readRelay } from "../../../app/link/relay-address.ts";
-import { nodePrimitives } from "../../../src/platform-node/primitives.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { relayAddress } from "../../../src/relay-address.ts";
 import { fill } from "./driver-rig.ts";
 import { launched, RELAY_KEY, type Rig, refused, rig, stored } from "./pairing-rig.ts";
@@ -100,7 +100,7 @@ test("an address that does not read changes nothing", async () => {
   assert.equal(at(r), "relay.example:8443");
 });
 
-test("the form takes host:port and a bracketed IPv6 address, and a P-256 point as the key", () => {
+test("the form takes host:port and a bracketed IPv6 address, and 64 hex digits as the key", () => {
   const key = toHex(RELAY_KEY);
   for (const [text, host, port] of [
     ["relay.example:8443", "relay.example", 8443],
@@ -108,28 +108,26 @@ test("the form takes host:port and a bracketed IPv6 address, and a P-256 point a
     ["[::1]:65535", "::1", 65535],
     ["localhost:80", "localhost", 80],
   ] as const)
-    assert.deepEqual(readRelay(nodePrimitives, text, key), { host, port, key: RELAY_KEY });
-  assert.deepEqual(readRelay(nodePrimitives, "h:1", ` ${key.toUpperCase()}\n`), {
+    assert.deepEqual(readRelay(text, key), { host, port, key: RELAY_KEY });
+  assert.deepEqual(readRelay("h:1", ` ${key.toUpperCase()}\n`), {
     host: "h",
     port: 1,
     key: RELAY_KEY,
   });
-  for (const text of BAD) assert.equal(readRelay(nodePrimitives, text, key), "address", text);
+  for (const text of BAD) assert.equal(readRelay(text, key), "address", text);
   for (const bad of [
     "",
     key.slice(0, -2),
     `${key}00`,
-    `04${"00".repeat(64)}`, // not on the curve
-    `06${key.slice(2)}`, // another encoding of a point
-    "zz".repeat(65),
+    `04${"00".repeat(64)}`, // a public key, which is not its id
+    "zz".repeat(32),
   ])
-    assert.equal(readRelay(nodePrimitives, "h:1", bad), "relayKey", bad);
+    assert.equal(readRelay("h:1", bad), "relayKey", bad);
 });
 
 test("the three values of a join read as one, and the first field that does not read is named", () => {
   const good = { address: "h:1", relayKey: toHex(RELAY_KEY), person: "9F".repeat(32) };
-  const read = (change: Partial<typeof good>) =>
-    readJoinValues(nodePrimitives, { ...good, ...change });
+  const read = (change: Partial<typeof good>) => readJoinValues({ ...good, ...change });
   assert.deepEqual(read({ person: ` ${good.person}\n` }), {
     relay: { host: "h", port: 1, key: RELAY_KEY },
     person: new Uint8Array(32).fill(0x9f),
@@ -205,9 +203,11 @@ test("what waits to be sent is the new connection's: the link store is the keys'
   const outbox = {
     pending: null,
     channels: [
-      { channel: fill(5), items: [{ name: fill(2, 16), kind: 1, content: "hello", files: [] }] },
+      {
+        channel: fill(5),
+        items: [{ name: fill(2, 16), ...head("text"), content: "hello", files: [] }],
+      },
     ],
-    faults: [],
   };
   r.link().options.store.writeOutbox(outbox);
   await change(r, "relay2.example:9443");

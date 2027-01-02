@@ -52,7 +52,7 @@ const RICH = "alpha see [docs](https://example.com/x) now\n\n```js\nlet x = 1;\n
 function threaded(markdown = MORE) {
   const talk = emptied();
   const said = talk.said(markdown, ALICE);
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: said });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: said });
   return { talk, said };
 }
 
@@ -151,7 +151,7 @@ test("a click on the empty mark column of a joined message opens its thread", as
   const talk = emptied();
   talk.said("one");
   const joined = talk.said(MORE);
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: joined });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: joined });
   await column(page, talk);
   assert.equal(await count(page, `${block(joined)}[data-joins]`), 1, "precondition: it joins");
   assert.equal(await count(page, `${block(joined)} .pd-avatar`), 0);
@@ -203,10 +203,10 @@ test("a click on a mention opens the thread: it is plain text", async () => {
 
 test("a click on an image, or on a file card that cannot be opened, opens no thread", async () => {
   const talk = emptied();
-  const photo = talk.put(1, ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: photo });
+  const photo = talk.put("text", ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: photo });
   const paper = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "read it" },
     { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
@@ -222,7 +222,7 @@ test("a click on an image, or on a file card that cannot be opened, opens no thr
 test("a click on the offline note opens the thread: it is plain text", async () => {
   const talk = emptied();
   const prompt = talk.prompted("hello");
-  talk.put(3, BOT, {}, { re: prompt, thread: prompt });
+  talk.put("started", BOT, {}, { re: prompt, thread: prompt });
   await column(page, talk, { present: [] });
   await page.until(has(`${block(prompt)} .pd-note`));
   await press(page, await inside(page, `${block(prompt)} .pd-note`, 4));
@@ -232,9 +232,9 @@ test("a click on the offline note opens the thread: it is plain text", async () 
 test("a click on the status tag and on a word's answer opens no thread", async () => {
   const talk = emptied();
   const prompt = talk.prompted("hello");
-  talk.put(3, BOT, {}, { re: prompt, thread: prompt });
+  talk.put("started", BOT, {}, { re: prompt, thread: prompt });
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "verify" },
     { thread: prompt, re: [ALICE, 0xf1], field: { slot: "state", senderKind: "app" } },
@@ -252,7 +252,7 @@ test("a click on the status tag and on a word's answer opens no thread", async (
 test("a click on a titled prompt's info icon, on its popover and on Copy inside it opens no thread", async () => {
   const talk = emptied();
   const prompt = talk.prompted("please clean up the export");
-  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Export cleanup" }, { thread: prompt });
   await column(page, talk);
   await page.until(has(`${block(prompt)} .pd-titled`));
   const original = `${block(prompt)} .pd-original`;
@@ -408,7 +408,7 @@ test("a message with no thread opens nothing and its block shows no pointing han
 async function ofBot(description?: string) {
   const talk = emptied();
   const said = talk.said(MORE, BOT);
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: said });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: said });
   await column(page, talk);
   const card = description === undefined ? true : { description };
   await page.emit("link:reading", profile("atlas", undefined, undefined, undefined, card));
@@ -460,7 +460,8 @@ test("a bot with no description has no card, and its name and mark keep the arro
 async function linesOfBot(description?: string) {
   const talk = emptied();
   const prompts = [talk.prompted("hello"), talk.prompted("again")] as const;
-  for (const prompt of prompts) talk.put(1, BOT, { markdown: "Yes." }, { thread: prompt });
+  for (const prompt of prompts)
+    talk.put("closing", BOT, { texts: ["Yes."] }, { re: talk.turnOf(prompt), thread: prompt });
   await column(page, talk);
   const card = description === undefined ? true : { description };
   await page.emit("link:reading", profile("atlas", undefined, undefined, undefined, card));
@@ -546,7 +547,7 @@ test("the keyboard's focus stays on a thread's line when its bot's description c
 test("the hand shows over what opens the thread, its text included, and the arrow over what does not", async () => {
   const { talk, said } = threaded(RICH);
   const prompt = talk.prompted("hello");
-  talk.put(1, BOT, { say: "title", markdown: "Titled" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Titled" }, { thread: prompt });
   await column(page, talk, { present: [] });
   await page.until(has(`${block(prompt)} .pd-titled`));
   await press(page, await inside(page, `${block(prompt)} .pd-titled button`, 8));

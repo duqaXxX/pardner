@@ -22,14 +22,17 @@ before(async () => {
 after(() => page.close());
 
 function message(options: Partial<ViewOptions> & { text?: unknown }): Message {
-  const read = readMessage(messageView({ kind: 2, sender: ALICE, to: BOT, ...options }));
+  // Only a prompt is addressed: a text with `to` would be one.
+  const { row = "prompt" } = options;
+  const addressed = row === "prompt" ? { to: BOT } : {};
+  const read = readMessage(messageView({ row, sender: ALICE, ...addressed, ...options }));
   assert.ok(read, "a message");
   return read;
 }
 const prompt = (text: string, more: Partial<ViewOptions> = {}) =>
   message({ text: { text }, ...more });
 const botText = (markdown: string, more: Partial<ViewOptions> = {}) =>
-  message({ kind: 1, sender: BOT, text: { markdown }, ...more });
+  message({ row: "text", sender: BOT, text: { markdown }, ...more });
 
 /** A row's data, with a person's defaults. */
 const person = (text: string, row: object = {}) => ({
@@ -228,7 +231,11 @@ test("a person's text is not capped", async () => {
 });
 
 test("a bot's body that is no text keeps its code spans only", async () => {
-  const answer = message({ kind: 5, sender: BOT, text: { markdown: "# Not a heading `ls`" } });
+  const answer = message({
+    row: "closing",
+    sender: BOT,
+    text: { texts: ["# Not a heading `ls`"] },
+  });
   await draw(page, [bot(answer)]);
   assert.equal(await count(page, ".pd-md h1"), 0);
   assert.deepEqual(await texts(page, ".pd-md-plain"), ["# Not a heading ls"]);
@@ -260,7 +267,7 @@ const filed = (read: Message, row: object) => ({
 const FILES = { files: [fileView(7, "a.png")] };
 
 test("the files of a person's prompt or text stand under its words", async () => {
-  const text = message({ kind: 1, text: { markdown: "see" }, ...FILES });
+  const text = message({ row: "text", text: { markdown: "see" }, ...FILES });
   await draw(page, [
     filed(prompt("see", FILES), { name: "alice", bot: false }),
     filed(text, { name: "alice", bot: false }),
@@ -272,7 +279,7 @@ test("the files of a person's prompt or text stand under its words", async () =>
 test("a bot's text, a person's text with a say and a message with no file draw none", async () => {
   await draw(page, [
     filed(botText("see", FILES), { name: "mini", bot: true }),
-    filed(message({ kind: 1, text: { markdown: "see", say: "notice" }, ...FILES }), {
+    filed(message({ row: "text", text: { markdown: "see", say: "notice" }, ...FILES }), {
       name: "alice",
       bot: false,
     }),
@@ -283,9 +290,9 @@ test("a bot's text, a person's text with a say and a message with no file draw n
 
 test("a file's message draws its file in place of its words", async () => {
   const file = message({
-    kind: 1,
+    row: "text",
     sender: BOT,
-    text: { say: "file", title: "a.png" },
+    text: { markdown: "", title: "a.png" },
     ...FILES,
   });
   assert.equal(file.body.is, "file");
@@ -327,7 +334,7 @@ test("a message this device cannot open is a lock and its words, and a run is co
 test("a prompt that names its bot opens with the label; a message between people and one that does not read have none", async () => {
   const reading = emptyReading();
   assert.equal(mention(message({ text: undefined }), reading), undefined);
-  const between = message({ kind: 1, to: undefined, text: { markdown: "hi" } });
+  const between = message({ row: "text", to: undefined, text: { markdown: "hi" } });
   const named = mention(prompt("hello"), reading);
   await draw(page, [
     person("hello", { mention: named }),
@@ -497,14 +504,14 @@ test("a long block opened while its answer streams stays open through the parts 
     return [{ is: "segment", answer: answers[0] }];
   };
   // The block is still being written: its fence is not closed.
-  s.part(9, LONG.slice(0, -"\n```".length));
+  s.part(9, LONG.slice(0, -"\n```".length), 0);
   await draw(page, drawn());
   await page.click(".pd-md-fold");
   await opened();
-  s.part(9, "\nline 60");
+  s.part(9, "\nline 60", 0);
   await redraw(page, drawn());
   assert.equal(await footer(), "Show less", "the block grew");
-  s.part(9, "\n```\n\nAnd more.");
+  s.part(9, "\n```\n\nAnd more.", 0);
   await redraw(page, drawn());
   assert.equal(await footer(), "Show less", "text came under the block");
   assert.deepEqual(await texts(page, ".pd-md p"), ["And more."]);

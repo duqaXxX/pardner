@@ -195,14 +195,12 @@ export async function askTerminal(
   }
 }
 
-/** The name the owner picks from `names` by its number, Enter taking `preselected`, listed first; null when they ended the wizard. The list and the tries clear from the screen. */
+/** The name the owner picks by its number, with no default; null when they ended the wizard. The list and the tries clear from the screen. */
 export async function chooseTerminal(
   message: string,
-  names: readonly string[],
-  preselected: string,
+  choices: readonly string[],
   io: Terminal = PROCESS_TERMINAL(),
 ): Promise<string | null> {
-  const choices = [preselected, ...names.filter((name) => name !== preselected)];
   const list = choices.map((name, index) => `  ${index + 1}) ${name}`).join("\n");
   const screen = new Screen(io.output);
   try {
@@ -210,9 +208,8 @@ export async function chooseTerminal(
       io.output.write(`${message}\n${list}\n`);
       screen.drew(`${message}\n${list}`);
       for (;;) {
-        const answer = await ask("Number (Enter for 1): ");
+        const answer = await ask("Number: ");
         const typed = answer.trim();
-        if (typed === "") return preselected;
         const number = Number(typed);
         if (/^\d+$/.test(typed) && number >= 1 && number <= choices.length) {
           return choices[number - 1] as string;

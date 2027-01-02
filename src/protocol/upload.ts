@@ -17,7 +17,7 @@ export interface UploadOptions {
   who: Who; // `who.platform` holds the device's key under `sign` and draws the nonce
   keys: DeviceKeys; // the public keys the proof carries
   sign: string; // the platform's name for the signing key
-  head: { head: RelayHead; sig: Bytes }; // the head the device held at the dial, as the relay signed it
+  head: { head: RelayHead; mark: Bytes }; // the head the device held at the dial, as the relay marked it
   patience: number;
 }
 
@@ -55,12 +55,12 @@ export class Upload {
     return this.#phase !== "dial";
   }
 
-  /** TLS is up and the relay's key is the pinned one; `binding` is this connection's exporter. */
+  /** TLS is up; `binding` is the device's exporter of this connection. */
   opened(binding: Bytes): void {
     if (this.#phase === "dial") [this.#binding, this.#phase] = [binding, "hello"];
   }
 
-  /** A frame of the relay: `hello` sends the proof and the head together, the answer ends it, anything else waits on. */
+  /** A frame of a relay that proved itself (`Link`): `hello` sends the proof and the head together, the answer ends it, anything else waits on. */
   frame(f: Frame, now: number): Step {
     const { patience } = this.#o;
     if (this.#phase === "dial") return undefined; // nothing arrives before TLS is up
@@ -81,8 +81,8 @@ export class Upload {
     const proof: Proof = { ...session, kind: "upload", device: keys, head: head.head };
     const deviceSig = signProof(who.platform, sign, proof);
     return [
-      { type: "prove-upload", proof, deviceSig, relaySig: head.sig },
-      { type: "upload-done", request: 1, head: head.head, sig: head.sig },
+      { type: "prove-upload", proof, deviceSig, mark: head.mark },
+      { type: "upload-done", request: 1, head: head.head, mark: head.mark },
     ];
   }
 }

@@ -5,7 +5,7 @@
  */
 import type { MenuItem } from "../../../host-interface.ts";
 import { type Offer, offerFor, offerForAnswer, offerForReply } from "../deletion/offer.ts";
-import { type Hex, refKey } from "../reading/ids.ts";
+import { type Hex, refKey, refOfKey } from "../reading/ids.ts";
 import type { Message } from "../reading/message.ts";
 import { isBot, shownText } from "../reading/naming.ts";
 import type { ReadingState } from "../reading/reading.ts";
@@ -73,7 +73,8 @@ export function actsOf(
   }
   const line = thread.items.find((item) => item.item === "line" && refKey(item.ref) === spot.key);
   if (line?.item !== "line") return undefined;
-  return { offer: offerForReply(thread, line.prompt, devices) };
+  const re = line.prompt ?? (line.turn === undefined ? undefined : refOfKey(line.turn));
+  return { offer: offerForReply(thread, re, devices) };
 }
 
 const item = (id: "selection" | "message" | "delete", label: string): MenuItem => ({

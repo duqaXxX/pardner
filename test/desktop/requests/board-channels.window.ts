@@ -287,9 +287,9 @@ const SECOND = 4;
 
 /** `deck` with a session of a second bot in `alpha`, so that the channel has two. */
 function secondBot(deck: Deck, text: string): void {
-  const root = deck.send(2, ONE, ALICE, { text }, 30, { to: SECOND });
-  deck.send(3, ONE, SECOND, {}, 31, { re: root });
-  deck.send(5, ONE, SECOND, { markdown: "Done." }, 40, { re: root, thread: root });
+  const root = deck.send("prompt", ONE, ALICE, { text }, 30, { to: SECOND });
+  const start = deck.send("started", ONE, SECOND, {}, 31, { re: root });
+  deck.send("closing", ONE, SECOND, { texts: ["Done."] }, 40, { re: start, thread: root });
 }
 
 /** The window's device list with the second bot, the bots named as `notes` say. */

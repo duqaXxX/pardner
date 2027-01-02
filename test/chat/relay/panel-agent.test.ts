@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { toHex } from "../../../src/chat/relay/hex.ts";
 import type { AgentPanel } from "../../../src/chat/seam.ts";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import { E1, inc, OWNER_AND_ANOTHER, rig, wait } from "./inbound-rig.ts";
 
@@ -17,7 +18,7 @@ const PANEL: AgentPanel = {
   facts: { ended: false, status: "running", calls: 0, tokens: 0 },
   entries: [{ is: "prompt", text: "p" }],
 };
-const REQUEST = { text: "/agent", open: true, panel: "agent", about: ABOUT, run: "s/a" };
+const REQUEST = { panel: "agent", about: ABOUT, run: "s/a" };
 
 /** A request whose answer the test gives when it likes. */
 async function held(content: object = REQUEST) {
@@ -27,7 +28,7 @@ async function held(content: object = REQUEST) {
     new Promise((resolve) => {
       give = resolve;
     });
-  const request = r.prompt(content);
+  const request = r.control(content);
   await r.feed();
   await r.echo();
   await wait();
@@ -40,7 +41,7 @@ async function held(content: object = REQUEST) {
 }
 
 type R = ReturnType<typeof rig>;
-const answers = (r: R) => r.queued.filter((q) => q.draft.kind === 5);
+const answers = (r: R) => r.queued.filter((q) => rowOf(q.draft) === "control-answer");
 const said = (r: R) => answers(r).map((q) => JSON.parse(q.draft.content));
 
 test("a request is handed on with its run and its device, and answered as agent.json", async () => {
@@ -89,7 +90,6 @@ test("every refusal of this panel reads as any panel's: a sentence, no panel, no
     ],
     ["a malformed about", { ...REQUEST, about: 3 }, () => {}, texts.PANEL_NO_FOLDER],
     ["no run", { ...REQUEST, run: 5 }, () => {}, "The bot did not run this prompt."],
-    ["no text", { ...REQUEST, text: 5 }, () => {}, "The bot did not run this prompt."],
     [
       "a core that throws",
       REQUEST,
@@ -121,7 +121,7 @@ test("every refusal of this panel reads as any panel's: a sentence, no panel, no
   for (const [what, content, arrange, sentence] of cases) {
     const r = rig();
     arrange(r);
-    r.prompt(content);
+    r.control(content);
     await r.feed();
     await r.echo();
     await wait();
@@ -142,12 +142,12 @@ test("the owner is checked again before a held answer", async () => {
   assert.equal(answers(r)[0]?.draft.files, undefined);
 });
 
-test("a removed device's request is dropped and never answered", async () => {
+test("a removed device's request is dropped, and its control is answered that it is not known whether it was done", async () => {
   const { r, answer } = await held();
   r.inbound.take({ do: "removed", devices: [r.app.id], position: r.seq.items.length } as Out);
   assert.equal(r.panels.dropped[0]?.aborted, true);
   await answer();
-  assert.deepEqual(answers(r), []);
+  assert.deepEqual(said(r), [{ markdown: "Not known whether it was done.", unknown: true }]);
 });
 
 test("a deleted request is dropped and never answered", async () => {
@@ -175,8 +175,9 @@ test("a stop of the bot answers nothing, and the next start says the request cut
   await r.feed({ ...r.bot.place });
   r.inbound.take({ do: "rest", first: true } as Out);
   await wait();
-  assert.ok(
-    r.queued.some((q) => q.draft.kind === 6),
+  assert.deepEqual(
+    said(r),
+    [{ markdown: "Not known whether it was done.", unknown: true }],
     "said cut",
   );
   assert.ok(E1);

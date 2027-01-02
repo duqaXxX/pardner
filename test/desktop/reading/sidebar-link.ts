@@ -4,11 +4,13 @@
  */
 
 import type { Json, Reading } from "../../../app/host-interface.ts";
-import { fromHex, type Hex, toHex } from "../../../app/pages/shared/reading/ids.ts";
+import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
 import type { Section, SidebarSource } from "../../../app/pages/shared/reading/sidebar-types.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import type { Change, Harness } from "./sidebar-changes.ts";
 
@@ -33,7 +35,7 @@ export function linkEvents(): (change: Change) => Reading | undefined {
   type Reference = { device: Uint8Array; name: Uint8Array };
   const message = (
     channel: Hex,
-    kind: number,
+    row: RowName,
     sender: Uint8Array,
     content: unknown,
     more: Partial<MessageView> = {},
@@ -49,7 +51,7 @@ export function linkEvents(): (change: Change) => Reading | undefined {
       name,
       epoch: new Uint8Array(32).fill(9),
       time: 1_700_000_000_000 + position,
-      kind,
+      ...head(row),
       blobs: [],
       again: false,
       files: [],
@@ -58,7 +60,6 @@ export function linkEvents(): (change: Change) => Reading | undefined {
     };
   };
   const refOf = (view: MessageView): Reference => ({ device: view.sender, name: view.name });
-  const keyOf = (ref: Reference) => toHex(ref.device) + toHex(ref.name);
 
   /** The messages that bring the waiting threads of `channel` to `count`. */
   function waiting(channel: Hex, count: number): MessageView[] {
@@ -66,18 +67,19 @@ export function linkEvents(): (change: Change) => Reading | undefined {
     requests.set(channel, open);
     const views: MessageView[] = [];
     while (open.length < count) {
-      const prompt = message(channel, 2, ALICE, { text: "go" }, { to: BOT });
+      const prompt = message(channel, "prompt", ALICE, { text: "go" }, { to: BOT });
       const root = refOf(prompt);
-      const start = message(channel, 3, BOT, {}, { re: root });
-      const content = { thread: keyOf(root), title: "Allow?", request: { type: "permission" } };
-      const ask = message(channel, 9, BOT, content, { re: root, thread: root });
+      const start = message(channel, "started", BOT, {}, { re: root, thread: root });
+      const turn = refOf(start);
+      const content = { at: 0, title: "Allow?", request: { type: "permission" } };
+      const ask = message(channel, "request", BOT, content, { re: turn, thread: root });
       views.push(prompt, start, ask);
       open.push({ root, request: refOf(ask) });
     }
     while (open.length > count) {
       const { root, request } = open.pop() as (typeof open)[number];
-      const content = { thread: keyOf(root), withdrawn: true };
-      views.push(message(channel, 11, BOT, content, { re: request, thread: root }));
+      const content = { withdrawn: true };
+      views.push(message(channel, "outcome", BOT, content, { re: request, thread: root }));
     }
     return views;
   }
@@ -93,7 +95,6 @@ export function linkEvents(): (change: Change) => Reading | undefined {
       panels,
       current: true,
       behind: false,
-      notApplied: false,
     },
   });
 
@@ -102,7 +103,7 @@ export function linkEvents(): (change: Change) => Reading | undefined {
       case "add":
         if (held.has(change.channel)) return undefined;
         held.add(change.channel);
-        return delivered([message(change.channel, 1, ALICE, { text: "hello" })]);
+        return delivered([message(change.channel, "text", ALICE, { markdown: "hello" })]);
       case "remove":
       case "erase":
         // A channel leaves the model by its deletion or by a reset: there is no other way to take one out.
@@ -118,7 +119,9 @@ export function linkEvents(): (change: Change) => Reading | undefined {
       case "name":
         return {
           is: "names",
-          value: { names: [{ kind: 14, target: fromHex(change.channel), name: change.name }] },
+          value: {
+            names: [{ row: "channel-name", target: fromHex(change.channel), name: change.name }],
+          },
         };
       case "section": {
         const { is: _, ...section } = change;
@@ -134,7 +137,7 @@ export function linkEvents(): (change: Change) => Reading | undefined {
       case "nothing": {
         // A message that changes no count: the channel's own object is new, and nothing the sidebar reads is.
         const [first] = held;
-        return delivered(first ? [message(first, 1, ALICE, { text: "more" })] : []);
+        return delivered(first ? [message(first, "text", ALICE, { markdown: "more" })] : []);
       }
       case "reset":
         held.clear();

@@ -1,17 +1,17 @@
 /**
- * What the Devices and Bots panes say of the device list. A
- * label and the name of a pairing string are another device's text: they stay values, apart from the
- * app's words, for a page to draw in quotes with their hidden code points written as numbers.
+ * What the Devices and Bots panes say of the device list and of the add page. A label and the name a new
+ * device gives are another device's text: they stay values, apart from the app's words, or are quoted
+ * with their hidden code points written as numbers.
  */
 import { shown } from "../../../src/notification/marks.ts";
-import type { DeviceRow, DevicesState, Results } from "../../host-interface.ts";
+import type { DeviceRow, DevicesState, EntryPage, Results } from "../../host-interface.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { isLabel, namedBot } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import { NOT_READY } from "../shared/sentences.ts";
-import type { DevicePane, DevicesPaneState } from "./devices-model.ts";
+import type { DevicePane } from "./devices-model.ts";
 
-type Refused = Extract<Results["devices:inspect"], { is: "refused" }>["refusal"];
+type Refused = NonNullable<Results["devices:entry-add"]["refused"]>;
 type RemovalRefused = NonNullable<Results["devices:confirm-removal"]["refused"]>;
 
 /** The word for a device's kind. */
@@ -29,7 +29,7 @@ export const choices = (devices: DevicesState): DeviceRow[] =>
 export const shownName = (row: DeviceRow, reading: ReadingState): string | undefined =>
   row.kind === "bot" ? namedBot(row.id, reading) : row.label;
 
-/** Whether the name a row shows is a claim of a pairing string, which is drawn in quotes. */
+/** Whether the name a row shows is a claim of the device that entered, which is drawn in quotes. */
 export const isClaim = (row: DeviceRow, reading: ReadingState): boolean =>
   row.kind !== "bot" || isLabel(row.id, reading);
 
@@ -116,50 +116,66 @@ export function addingNote({
   return pendingEntry && removing.length === 0 ? { lead: "Adding a device" } : undefined;
 }
 
-/** What a new device is told to do, by the pane that opened the add page. */
-export const addIntro = (owner: DevicePane): string =>
-  owner === "Bots"
-    ? "On the bot's machine, give these three values: pardner setup asks for them as RELAY_ADDRESS, RELAY_KEY and RELAY_OWNER."
-    : "On the new Mac or iPhone, choose I already use Pardner on another device on its first screen, and give these three values.";
-
-/** Where the pairing string comes from. */
-export const addHint = (owner: DevicePane): string =>
-  owner === "Bots"
-    ? "Run pardner setup on the bot's machine. It prints this string at its end. Paste it here."
-    : "The new device shows it when its values are set. Paste it here.";
-
-// The refusals about the pasted text itself stand under its field.
-const OF_STRING: Partial<Record<Refused["is"], string>> = {
-  "not-a-pairing-string": "This is not a pairing string. Copy it again from the new device.",
-  "bad-name":
-    "The name in this string cannot be used. Make a new string on the device with another name.",
-  "other-person":
-    "This string was made for another person id. Check the values you gave the device.",
-  "already-added": "This device was already added once. Make a new string on it.",
+const REFUSALS: Partial<Record<Refused["is"], string>> = {
+  "wrong-code": "This is not the code the new device shows.",
+  ended: "This text has ended.",
+  "other-person": "The new device was made for another person. Make a new text.",
+  "already-added": "This device was already added once. Make a new text.",
+  "entry-pending": "A change to your devices is still being confirmed. Try again in a moment.",
+  "removal-running": "Finish removing first. A device is being removed, and an add waits for it.",
 };
 
-export interface Refusal {
-  readonly line: string;
-  /** About the pasted string: the line stands under its field. */
-  readonly field: boolean;
+/** What the add page says of a text or an add that was not taken. */
+export function refusalLine(refused: Refused): string {
+  if (refused.is === "failed")
+    return `The device could not be added: ${refused.why}. Try again in a moment.`;
+  return REFUSALS[refused.is] ?? NOT_READY;
 }
 
-/** What the add page says of a string or an add that was refused. */
-export function refusalLine(refused: Refused): Refusal {
-  const ofString = OF_STRING[refused.is];
-  if (ofString !== undefined) return { line: ofString, field: true };
-  if (refused.is === "failed")
-    return {
-      line: `The device could not be added: ${refused.why}. Try again in a moment.`,
-      field: false,
-    };
-  const line =
-    refused.is === "entry-pending"
-      ? "A change to your devices is still being confirmed. Try again in a moment."
-      : refused.is === "removal-running"
-        ? "Finish removing first. A device is being removed, and an add waits for it."
-        : NOT_READY;
-  return { line, field: false };
+/** The add page at the step of the link's page: its title and the line under it (entry design 6). */
+export function entryWords(
+  { entry, notice }: DevicesState,
+  owner: DevicePane,
+  step: EntryPage["step"],
+): { title: string; lead?: string } {
+  if (step === "open")
+    return owner === "Bots"
+      ? {
+          title: "Add a bot",
+          lead: "Run pardner setup on the bot's machine and paste this text there.",
+        }
+      : {
+          title: "Add a device",
+          lead: "Open Pardner on the new device. Scan this with an iPhone, or paste the text on a Mac.",
+        };
+  if (step === "ended") return { title: "This text has ended", lead: "A text works for one hour." };
+  const name = `“${shown(entry?.device?.name ?? "")}”`;
+  const bot = entry?.device?.kind === "bot";
+  const reads = bot ? {} : { lead: "It reads everything you can read." };
+  switch (step) {
+    case "asked":
+      return {
+        title: `${name} wants to join`,
+        lead: `It is ${bot ? "a bot" : "an app"}. Type the code it shows.`,
+      };
+    case "adding":
+      return { title: `Adding ${name}` };
+    case "added":
+      return { title: `${name} is added`, ...reads };
+    case "connected":
+      return { title: `${name} is added and connected`, ...reads };
+    case "not-added":
+      // The list's words for the log's refusal and for an entry not sent, else a removal of yours dropped the pending add.
+      return {
+        title: `${name} was not added`,
+        lead:
+          notice?.is === "add-refused"
+            ? DETAILS["add-refused"]
+            : notice?.is === "entry-invalid"
+              ? `${HEADLINES["entry-invalid"]}.`
+              : "Your devices changed meanwhile.",
+      };
+  }
 }
 
 const REMOVAL = {
@@ -179,14 +195,3 @@ export const removalLine = (refused: RemovalRefused): string =>
 /** The confirmation's button for `chosen` devices. */
 export const confirmLabel = (chosen: number): string =>
   chosen > 1 ? `Remove ${chosen} devices` : "Remove";
-
-/** The warning for chosen devices that alone hold the keys to some earlier messages. */
-export function soleWarning({ devices, chosen }: DevicesPaneState): string | undefined {
-  const count = choices(devices).filter(
-    (row) => chosen.has(row.id) && row.onlyHolderEpochs > 0,
-  ).length;
-  if (count === 0) return undefined;
-  const who =
-    count === 1 ? "A device you chose alone holds" : `${count} devices you chose alone hold`;
-  return `${who} the keys to some earlier messages. Only your recovery key will open them after the removal. The removal goes on either way.`;
-}

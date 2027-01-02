@@ -4,12 +4,14 @@
  * The bot's names are drawn as text.
  */
 import { Fragment, useId } from "react";
+import { Sentence } from "../../panels/column/sentence.tsx";
 import { Sparkles } from "../../shared/icons.tsx";
 import type { Switches } from "../../shared/reading/session-settings.ts";
 import type { Where } from "../model/availability.ts";
 import { chooseEffort, chooseModel, pressSwitch } from "../model/control.ts";
 import { type SettingsView, settingsView } from "../model/settings.ts";
 import type { Controller } from "./controller.ts";
+import { useComposer } from "./hooks.ts";
 import { Tool } from "./tool.tsx";
 
 function Pickers({
@@ -22,9 +24,8 @@ function Pickers({
   controller: Controller;
 }) {
   const ids = { model: useId(), effort: useId(), plan: useId(), bypass: useId() };
-  const send = (...prompts: (ReturnType<typeof chooseModel> | undefined)[]) => {
-    const words = prompts.filter((prompt) => prompt !== undefined);
-    if (words.length > 0) void controller.command(...words);
+  const send = (control: ReturnType<typeof chooseModel>) => {
+    if (control) void controller.command(control);
   };
   const { model, effort, mode, bypass } = view;
   const switches: readonly [keyof Switches, string, typeof mode | typeof bypass][] = [
@@ -74,7 +75,7 @@ function Pickers({
                   aria-pressed={control.value === option.value}
                   title={control.off || undefined}
                   disabled={control.off !== undefined}
-                  onClick={() => send(...pressSwitch(where, which, at === 1))}
+                  onClick={() => send(pressSwitch(where, which, at === 1))}
                 >
                   {option.name}
                 </button>
@@ -91,6 +92,7 @@ function Pickers({
 export function SessionSettings({ where, controller }: { where: Where; controller: Controller }) {
   const view = settingsView(where);
   const id = useId();
+  const { refusedSet } = useComposer(controller);
   return (
     <>
       <Tool label="Session settings" off={view.off} popoverTarget={id} anchored>
@@ -99,6 +101,11 @@ export function SessionSettings({ where, controller }: { where: Where; controlle
       <div id={id} popover="auto" className="pd-settings">
         <h2 className="pd-settings-heading">{view.heading}</h2>
         <Pickers view={view} where={where} controller={controller} />
+        {refusedSet !== undefined && (
+          <p className="pd-settings-note" role="status">
+            <Sentence words={refusedSet} />
+          </p>
+        )}
         {view.help !== undefined && <p className="pd-settings-help">{view.help}</p>}
         {view.planNote !== undefined && <p className="pd-settings-plan">{view.planNote}</p>}
         {view.model.off ? <p className="pd-settings-note">{view.model.off}</p> : null}

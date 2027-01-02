@@ -25,7 +25,7 @@ const CHOOSE = "button[aria-label='Choose a picture']";
 const REMOVE = "button[aria-label='Remove your picture']";
 const FIELDS: Fixtures = {
   setProfile: { is: "queued", name: "01".repeat(16) },
-  handoff: { relayAddress: "relay.example:8443", relayKey: "04", person: PERSON },
+  handoff: { person: PERSON },
   personNameFits: true,
   writeClipboard: undefined,
 };
@@ -39,7 +39,6 @@ const write = (more: Record<string, Json> = {}) =>
       current: true,
       behind: false,
       base: true,
-      notApplied: false,
       ...more,
     },
   });
@@ -48,7 +47,7 @@ const named = (name: string) =>
     is: "names",
     value: {
       do: "names",
-      names: [{ kind: 15, target: new Uint8Array(32).fill(1), name }],
+      names: [{ row: "person", target: new Uint8Array(32).fill(1), name }],
     } as unknown as Json,
   });
 
@@ -115,15 +114,10 @@ test("before the profile is read the field and the picture are off, with the lin
   assert.deepEqual(await texts(page, ".pd-picture-hint, .pd-settings-hint"), [
     "A square picture, 256 pixels at most. Click it to choose one, or drop an image on it.",
     "The name your other devices show for you. Your profile needs one before it can be saved.",
-    "Your person id on this relay. A new device is given it, with the relay's address and key, when it is paired.",
+    "Your person id on this relay. A new device is given it when it is paired.",
   ]);
   await write();
   await says(".pd-settings-hint", "The name your other devices show for you.");
-  await write({ notApplied: true });
-  await says(
-    ".pd-settings-note",
-    "Your last change to your profile was not applied. Make it again if you still want it.",
-  );
   assert.deepEqual(await problems(page), []);
 });
 

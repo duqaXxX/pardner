@@ -7,14 +7,24 @@
  *
  * | Direction | Message | Rule |
  * |---|---|---|
- * | main to link | `init { data, set, ownName?, pushFolder? }` | first and once; the link answers `ready`; `pushFolder` is the iPhone's alone |
+ * | main to link | `init { data, set, ownName?, version?, pushFolder? }` | first and once; the link answers `ready`; `pushFolder` is the iPhone's alone |
  * | main to link | `call { id, channel, window, argument }` | an argument the router passed; one `result` or `fault` per `id` |
  * | main to link | `network-up`, `stop` | `stop` is answered `stopped` |
  * | link to main | `result { id, value }`, `fault { id, why }` | `why` is a short word, never the argument |
  * | link to main | `event { event, payload, to? }` | one message per run of effects; `to` is a window id for a replay |
  */
+
+import {
+  int,
+  maybe,
+  type Of,
+  object,
+  type Shape,
+  text,
+  union,
+  word,
+} from "../src/protocol/shape.ts";
 import { type Channel, type Events, type LinkChannel, REQUESTS } from "./host-interface.ts";
-import { int, maybe, type Of, object, type Shape, text, union, word } from "./shape.ts";
 
 /** The events the link sends: `link:gate` is derived from the phase by the router, the others are the main process's. */
 export const LINK_EVENTS = [
@@ -61,6 +71,7 @@ const toLink = union(
     data: folder,
     set: word("release", "dev"),
     ownName: maybe(text(256, 1)),
+    version: maybe(text(64, 1)),
     pushFolder: maybe(folder),
   }),
   object({ is: word("call"), id, channel: linkChannel, window, argument: anything }),

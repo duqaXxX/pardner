@@ -4,6 +4,8 @@
  * are the model's A1 to A5 (`relay version (4)` in `model.test.mjs`); the version's own reading is `version.test.ts`.
  * A relay whose release declares a minimum app follows the `about-is` of a connection's second `about` with `min-app-is`
  * (#705, the model's N1 to N3, `min app (#705)`).
+ * A device says its own version with `my-version` before its proof, and the relay refuses one below what its
+ * release declares for that kind of device (messages design 11, rule 6).
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,10 +33,14 @@ const TOLD_ONCE = [{ type: "about-is", version: VERSION }];
 const TOLD = [...TOLD_ONCE, { type: "min-app-is", version: MIN_APP }];
 
 /** A relay with alice, whose first device is an app served as `me`; `version` and `minApp` are what its start read. */
-async function relayWith(version: string | null = VERSION, minApp: string | null = null) {
+async function relayWith(
+  version: string | null = VERSION,
+  minApp: string | null = null,
+  minBot: string | null = null,
+) {
   const w = await enrolled();
   await w.flush();
-  const relay = await relayOver(w, {}, undefined, version, minApp);
+  const relay = await relayOver(w, {}, undefined, version, minApp, undefined, minBot);
   const me = await relay.connect().prove(w.alice.first, w.alice);
   const join = async (kind: "app" | "bot") => {
     const key = keyed(kind);
@@ -204,6 +210,7 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
     nonce: fill(1, 32),
     binding: fill(2, 32),
     allow: () => {},
+    keepAlive: () => {},
     send: (f) => {
       sent.push(f);
       return true;
@@ -221,11 +228,12 @@ test("A4 about: a relay that failed closed proves no connection, so it answers n
   };
   const proofs = new Proofs({
     platform,
-    relayPublic: fill(3, 65),
+    keys: { id: fill(3), marked: () => false },
     limits,
     log: { info: () => {}, warning: () => {}, error: () => {} },
     version: VERSION,
     minApp: MIN_APP,
+    minBot: null,
     push: { send: async () => 0 },
     serving: null,
   });
@@ -312,4 +320,68 @@ test("A3 about: a relay process answers with the version of the package it runs,
   } finally {
     await relay.close();
   }
+});
+
+type Relay = Awaited<ReturnType<typeof relayWith>>;
+
+/** A new connection on which `key` says `version`, when it has one, and then proves itself. */
+async function saying(w: Relay, key: Keyed, version?: string) {
+  const d = w.connect();
+  if (version !== undefined) assert.equal(d.frame({ type: "my-version", version }), true);
+  d.session.frame(d.proveFrame(key, w.alice));
+  await settle();
+  return d;
+}
+
+const OUTDATED = [{ type: "refused", reason: 7 }];
+
+test("messages rule 6: an app or a bot below the minimum declared for its kind is refused with reason 7, one at it or above is served", async () => {
+  const w = await relayWith(VERSION, "0.16.0", "0.15.0");
+  const bot = await w.join("bot");
+  for (const [key, version, served] of [
+    [w.alice.first, "0.15.9", false],
+    [w.alice.first, "0.16.0-rc.1", false],
+    [w.alice.first, "0.16.0", true],
+    [w.alice.first, "1.0.0", true],
+    [bot, "0.14.9", false],
+    [bot, "0.15.0", true],
+    [bot, "0.15.9", true],
+  ] as const) {
+    const d = await saying(w, key, version);
+    const what = `${key === bot ? "bot" : "app"} ${version}`;
+    if (served) assert.equal(d.types().at(0), "served", what);
+    else assert.deepEqual(d.sent, OUTDATED, what);
+    assert.equal(d.calls.closed, !served, what);
+  }
+});
+
+test("messages rule 6: a device that says no version, or meets a relay that declares no minimum for its kind, is served", async () => {
+  const w = await relayWith(VERSION, "0.16.0", null);
+  const bot = await w.join("bot");
+  for (const d of [await saying(w, w.alice.first), await saying(w, bot, "0.0.1")])
+    assert.equal(d.types().at(0), "served");
+  const free = await relayWith();
+  assert.equal((await saying(free, free.alice.first, "0.0.1")).types().at(0), "served");
+});
+
+test("messages rule 6: only a device that proved itself is told the minimum: a bad proof, an unknown device and a removed one get their own reason", async () => {
+  const w = await relayWith(VERSION, "0.16.0", "0.16.0");
+  const stranger = keyed("app");
+  assert.deepEqual((await saying(w, stranger, "0.1.0")).sent, [{ type: "refused", reason: 2 }]);
+  const forged = { ...w.alice.first, sign: stranger.sign };
+  assert.deepEqual((await saying(w, forged, "0.1.0")).sent, [{ type: "refused", reason: 5 }]);
+  const gone = await w.join("app");
+  w.me.frame({ type: "submit", request: 1, kind: 1, ...w.alice.remove(w.log(), gone) });
+  await settle();
+  assert.deepEqual((await saying(w, gone, "0.1.0")).sent, [{ type: "refused", reason: 1 }]);
+});
+
+test("messages rule 6: a connection says its version once; a second my-version closes it with no answer", async () => {
+  const w = await relayWith();
+  const d = w.connect();
+  assert.equal(d.frame({ type: "my-version", version: "0.23.0" }), true);
+  assert.equal(d.frame({ type: "my-version", version: "0.23.0" }), false);
+  await settle();
+  assert.equal(d.calls.closed, true);
+  assert.deepEqual(d.sent, []);
 });

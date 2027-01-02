@@ -2,7 +2,6 @@
  * What the tests of a channel's two readings are built on (channel view paging design, section 11): the real link on a scripted relay,
  * the real reading store and the column's own pick of rows. Synthetic content.
  */
-import assert from "node:assert/strict";
 import { setImmediate as turn } from "node:timers/promises";
 import type { HostApi } from "../../../app/host-interface.ts";
 import { Hub } from "../../../app/link/hub.ts";
@@ -17,25 +16,15 @@ import {
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import type { WorkState } from "../../../src/protocol/fields.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
 import type { Reference } from "../../../src/protocol/messages.ts";
+import type { WorkState } from "../../../src/protocol/words.ts";
 import { fill } from "../../relay/world.ts";
 import { appScreens, bare, type Put, type World } from "./whole-threads-world.ts";
 
-/** The count of the reading events of an open rig's store, while it holds some it was given and has not taken. */
-const lagging = new Set<{ given: number; taken: number }>();
-
-/**
- * Lets every task the history and the scripted relay started run as far as it goes, and every store take what it was given: a batch with
- * a prompt waits for its answer names, which Web Crypto makes off the main thread, so on a loaded machine they can come after any count of turns.
- */
+/** Lets every task the history and the scripted relay started run as far as it goes. */
 export const settle = async (): Promise<void> => {
-  const end = Date.now() + 30_000;
-  do {
-    for (let i = 0; i < 200; i++) await turn();
-    assert.ok(Date.now() < end, "a store never took every reading event it was given");
-  } while (lagging.size > 0);
+  for (let i = 0; i < 200; i++) await turn();
 };
 
 export const shownStates = (done: boolean): readonly WorkState[] =>
@@ -53,14 +42,11 @@ export function open(w: World, options: Options = {}) {
   const drops: { upTo: number | undefined; gone: number }[] = [];
   /** While set, a floor read's answer waits for it. */
   const held: { floor?: Promise<void> | undefined } = {};
-  const fed = { given: 0, taken: 0 };
   const hub = new Hub((m: { is: string; event?: string; payload?: unknown }) => {
     if (m.is !== "event" || m.event !== "link:reading") return;
     const payload = m.payload as { is: string; views?: { do?: string }[] };
     if (payload.is === "delivered")
       step.told += payload.views?.filter((v) => v.do === "message").length ?? 0;
-    fed.given += readings.size;
-    if (fed.given > fed.taken) lagging.add(fed);
     for (const listener of readings) listener(payload as never);
   });
   const x = appScreens(w, {
@@ -125,7 +111,6 @@ export function open(w: World, options: Options = {}) {
           position: 0,
           active: true,
           isThisMac: kind === "app",
-          onlyHolderEpochs: 0,
           addedWhileRemoving: false,
           isEarlierKeys: false,
         });
@@ -142,9 +127,6 @@ export function open(w: World, options: Options = {}) {
     },
     { messages: true, pages: { page, floor, drop } },
   );
-  store.onValue(() => {
-    if (++fed.taken === fed.given) lagging.delete(fed);
-  });
   const history = () => store.snapshot().history;
   const c = (n: number) => toHex((w.channels[n] as World["channels"][number]).id);
   const viewId = (n: number, done: boolean) => keyOf(viewOf(c(n), done));
@@ -227,26 +209,18 @@ export function open(w: World, options: Options = {}) {
 }
 export type Screens = ReturnType<typeof open>;
 
-/** A session of channel `c`: a prompt, the bot's start, `parts` parts and an answer; `state` when told. Returns the prompt. */
+/** A session of channel `c`: a prompt, the bot's start, `parts` pieces and its closing; `state` when told. Returns the prompt. */
 export function session(w: World, c: number, parts = 2, state?: "done" | "active"): Put {
-  const prompt = w.put(c, w.app, 2, { text: "do" }, { to: w.bot.id });
+  const prompt = w.put(c, w.app, "prompt", { text: "do" }, { to: w.bot.id });
   const root = bare(prompt);
-  w.put(c, w.bot, 3, {}, { re: root, thread: root });
-  // A part names its bot's answer (`messages.ts`, `own`): one that names the prompt is refused by the reader and never told.
-  const name = Uint8Array.from([
-    250,
-    prompt.position >> 8,
-    prompt.position & 255,
-    c,
-    ...new Array(12).fill(6),
-  ]);
+  const turn = bare(w.put(c, w.bot, "started", {}, { re: root, thread: root }));
   for (let i = 0; i < parts; i++)
-    w.put(c, w.bot, 4, { markdown: "part" }, { re: { device: w.bot.id, name }, thread: root });
-  w.put(c, w.bot, 5, { markdown: "done" }, { re: root, thread: root, name });
+    w.put(c, w.bot, "piece", { at: 0, markdown: "part" }, { re: turn, thread: root });
+  w.put(c, w.bot, "closing", { texts: ["done"] }, { re: turn, thread: root });
   if (state) w.state(c, root, state);
   return prompt;
 }
 
 /** A text between people: it belongs to no thread. */
 export const text = (w: World, c: number): Put =>
-  w.put(c, w.app, 1, { say: "tell", markdown: "line" });
+  w.put(c, w.app, "text", { say: "tell", markdown: "line" });

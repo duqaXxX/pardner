@@ -66,6 +66,7 @@ import {
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { newThread, type Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { senderOf } from "../../../app/pages/shared/rows/sender.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { elapsed } from "../../../src/text.ts";
 import { lcg } from "../../support/lcg.ts";
 import { fakeLink, taken } from "./fake-link.ts";
@@ -99,7 +100,7 @@ const message = (options: ViewOptions): Message => {
 /** A thread whose opening message says `text`. */
 const rooted = (text: string): Thread => ({
   ...newThread("key"),
-  root: message({ kind: 1, text: { markdown: text } }),
+  root: message({ text: { markdown: text } }),
 });
 
 // MARK: names
@@ -113,7 +114,11 @@ test("names fall back to the short id", () => {
 });
 
 test("a channel is its name where one shows, else its short id", () => {
-  const model = withName(emptyReading(), { kind: 14, target: filled(1, 32), name: "ops" });
+  const model = withName(emptyReading(), {
+    row: "channel-name",
+    target: filled(1, 32),
+    name: "ops",
+  });
   assert.equal(channelName(id(1), model), "#ops");
   assert.equal(bareChannelName(id(1), model), "ops");
   assert.equal(channelName(id(1)), "#01010101", "where no names are read");
@@ -181,7 +186,7 @@ test("a sender that is a bot is named as a bot", () => {
 test("only a name that fell through to the pairing label is the label's", () => {
   let model = withProfile(emptyReading(), 3, "mini");
   model = setBotNames(model, new Map([[id(4), "Study"]]));
-  model = withName(model, { kind: 16, target: filled(5, 32), name: "Shelf" });
+  model = withName(model, { row: "device", target: filled(5, 32), name: "Shelf" });
   model = setBotLabels(model, new Map([2, 3, 4, 5].map((byte) => [id(byte), "paired"])));
   assert.deepEqual(
     [2, 3, 4, 5].map((byte) => isLabel(id(byte), model)),
@@ -213,7 +218,7 @@ test("a bot with neither name nor profile is drawn by its pairing label in quote
   assert.equal(senderName(id(2), model), "\u201cstudio\u201d", "a bot of the device log is a bot");
   assert.equal(senderName(id(9), model), shortId(id(9)));
   const prompted = readMessage(
-    messageView({ kind: 2, sender: 1, to: 2, text: { text: "go" } }),
+    messageView({ row: "prompt", sender: 1, to: 2, text: { text: "go" } }),
   ) as Message;
   assert.equal(mention(prompted, model), "@\u201cstudio\u201d");
 });
@@ -254,8 +259,13 @@ test("the bots of a list go by the bare name, each with the name drawn", () => {
 });
 
 test("an app of the person's is named by the person, any other device by its own name", () => {
-  let model = withName(emptyReading(), { kind: 15, target: filled(1, 32), name: "Ada" });
-  model = withName(model, { kind: 16, target: filled(5, 32), name: "MacBook" });
+  let model = withName(emptyReading(), {
+    row: "person",
+    target: filled(1, 32),
+    name: "Ada",
+    icon: null,
+  });
+  model = withName(model, { row: "device", target: filled(5, 32), name: "MacBook" });
   assert.equal(senderName(id(5), model), "MacBook", "not yet an own app");
   model = setOwn(model, new Set([id(5), id(6)]), new Set());
   assert.equal(senderName(id(5), model), "Ada");
@@ -285,15 +295,19 @@ test("an initial is the first character as it is read, upper-cased, and ? for no
 
 test("a prompt's mention is the @name of its bot, and nothing else has one", () => {
   const model = withProfile(emptyReading(), BOT, "mini");
-  const prompt = message({ kind: 2, text: { text: "go" }, to: BOT, sender: ALICE });
+  const prompt = message({ row: "prompt", text: { text: "go" }, to: BOT, sender: ALICE });
   assert.equal(mention(prompt, model), "@mini");
-  assert.equal(mention(message({ kind: 2, text: { text: "go" } }), model), undefined, "no bot");
   assert.equal(
-    mention(message({ kind: 2, to: BOT }), model),
+    mention(message({ row: "prompt", text: { text: "go" } }), model),
+    undefined,
+    "no bot",
+  );
+  assert.equal(
+    mention(message({ row: "prompt", to: BOT }), model),
     undefined,
     "a prompt that does not read",
   );
-  assert.equal(mention(message({ kind: 1, text: { markdown: "x" }, to: BOT }), model), undefined);
+  assert.equal(mention(message({ text: { markdown: "x" }, to: BOT }), model), undefined);
 });
 
 // MARK: pictures
@@ -324,7 +338,7 @@ test("a bot's pictures are its avatar then its profile's icon, and none for the 
 /** A model with the person's picture, `own` as their apps, and a bot with an icon. */
 const personModel = (picture: Uint8Array | undefined, own: number[]): ReadingState => {
   let model = withName(emptyReading(), {
-    kind: 15,
+    row: "person",
     target: filled(1, 32),
     name: "Ada",
     icon: picture ?? null,
@@ -478,22 +492,23 @@ test("a title as drawn writes a direction override as its number and counts the 
 });
 
 test("a message shows its own words, by its body", () => {
-  const shown = (kind: number, text?: unknown) => shownText(message({ kind, text }));
-  assert.equal(shown(1, { markdown: "**a**" }), "**a**");
-  assert.equal(shown(4, { markdown: "part" }), "part");
-  assert.equal(shown(5, { markdown: "answer" }), "answer");
-  assert.equal(shown(2, { text: "go" }), "go");
-  assert.equal(shown(9, { title: "Allow?", request: {} }), "Allow?");
-  assert.equal(shown(10, { answer: {} }), "Answered");
-  assert.equal(shown(11, { withdrawn: true, answered: true }), "Withdrawn");
-  assert.equal(shown(11, { answered: true, markdown: "x" }), "Answered");
-  assert.equal(shown(11, { markdown: "rewritten" }), "rewritten");
-  assert.equal(shown(11, {}), "");
-  assert.equal(shown(1), "This message cannot be read on this device.");
-  assert.equal(shown(1, { say: "task", task: { title: "Run", status: "pending" } }), "Run");
-  assert.equal(shown(11, { task: { title: "Ran", status: "complete" } }), "Ran");
-  assert.equal(shown(1, { say: "file", title: "notes.md" }), "notes.md");
-  assert.equal(shown(3, {}), "");
+  const shown = (row: RowName, text?: unknown) =>
+    shownText(message({ row, text, ...(row === "prompt" && { to: BOT }) }));
+  assert.equal(shown("text", { markdown: "**a**" }), "**a**");
+  assert.equal(shown("piece", { at: 0, markdown: "part" }), "part");
+  assert.equal(shown("closing", { texts: ["ans", "wer"] }), "answer");
+  assert.equal(shown("prompt", { text: "go" }), "go");
+  assert.equal(shown("request", { at: 0, title: "Allow?", request: {} }), "Allow?");
+  assert.equal(shown("decision", { answer: { type: "permission", allow: true } }), "Answered");
+  assert.equal(shown("outcome", { withdrawn: true, answered: true }), "Withdrawn");
+  assert.equal(shown("outcome", { answered: true, markdown: "x" }), "Answered");
+  assert.equal(shown("outcome", { markdown: "rewritten" }), "rewritten");
+  assert.equal(shown("outcome", {}), "");
+  assert.equal(shown("text"), "This message cannot be read on this device.");
+  assert.equal(shown("line", { at: 0, title: "Run", status: "pending" }), "Run");
+  assert.equal(shown("line-change", { title: "Ran", status: "complete" }), "Ran");
+  assert.equal(shown("text", { say: "file", title: "notes.md", markdown: "" }), "notes.md");
+  assert.equal(shown("started", {}), "");
 });
 
 test("the summary's last time is the newest of the answers and the messages", () => {
@@ -501,9 +516,15 @@ test("the summary's last time is the newest of the answers and the messages", ()
   const view = (position: number, options: ViewOptions) =>
     messageView({ position, name: position, time: position * 60_000, ...options });
   const answered = [
-    view(1, { kind: 2, sender: ALICE, to: BOT, text: { text: "go" } }),
-    view(2, { kind: 3, sender: BOT, re: root, text: {} }),
-    view(3, { kind: 5, sender: BOT, re: root, thread: root, text: { markdown: "Done." } }),
+    view(1, { row: "prompt", sender: ALICE, to: BOT, text: { text: "go" } }),
+    view(2, { row: "started", sender: BOT, re: root, text: {} }),
+    view(3, {
+      row: "closing",
+      sender: BOT,
+      re: [BOT, 2],
+      thread: root,
+      text: { texts: ["Done."] },
+    }),
   ];
   const threadOf = (state: ReadingState) =>
     state.channels.get(hexOf(CHANNEL, 32))?.threads.get(id(ALICE) + hexOf(1, 16)) as Thread;
@@ -511,7 +532,13 @@ test("the summary's last time is the newest of the answers and the messages", ()
   const thread = threadOf(model);
   assert.equal(lastTime(thread), thread.lastReply, "the answer landed after every message");
   assert.equal(lastTime(thread), 180_000);
-  const typed = view(4, { kind: 2, sender: ALICE, to: BOT, thread: root, text: { text: "more" } });
+  const typed = view(4, {
+    row: "prompt",
+    sender: ALICE,
+    to: BOT,
+    thread: root,
+    text: { text: "more" },
+  });
   const later = threadOf(takeViews(model, [typed]));
   assert.equal(lastTime(later), 240_000, "a message of a person counts too");
   const utc = { locale: "en-GB", timeZone: "UTC" };
@@ -809,7 +836,13 @@ test("a typed agent's task is named by its type and its task, any other by the t
 test("a held message names the busy session by its title, when this page holds its thread", () => {
   const words = "Another session is working in this folder";
   const root: [number, number] = [ALICE, 1];
-  const prompt = messageView({ kind: 2, sender: ALICE, name: 1, to: BOT, text: { text: "build" } });
+  const prompt = messageView({
+    row: "prompt",
+    sender: ALICE,
+    name: 1,
+    to: BOT,
+    text: { text: "build" },
+  });
   const model = takeViews(emptyReading(), [prompt]);
   const channel = hexOf(CHANNEL, 32);
   const key = id(root[0]) + hexOf(root[1], 16);
@@ -818,12 +851,12 @@ test("a held message names the busy session by its title, when this page holds i
   assert.equal(busy({ channel, key: "abcd" }, model), `${words}.`, "a thread not held");
   assert.equal(busy({ channel: id(9), key }, model), `${words}.`, "a channel not held");
   const blank = takeViews(emptyReading(), [
-    messageView({ kind: 2, sender: ALICE, name: 1, to: BOT, text: { text: "" } }),
+    messageView({ row: "prompt", sender: ALICE, name: 1, to: BOT, text: { text: "" } }),
   ]);
   assert.equal(busy({ channel, key }, blank), `${words}.`, "a thread with no words to name it");
   // As a whole sentence, for words that go on after it (#682): a title that ends its own takes no second mark.
   const sentence = (text: string) => {
-    const views = [messageView({ kind: 2, sender: ALICE, name: 1, to: BOT, text: { text } })];
+    const views = [messageView({ row: "prompt", sender: ALICE, name: 1, to: BOT, text: { text } })];
     return busySentence({ channel, key }, takeViews(emptyReading(), views));
   };
   assert.equal(sentence("build"), `${words}: build.`);

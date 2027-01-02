@@ -11,7 +11,7 @@ import { openPage } from "./page-driver.ts";
 import { pagesOfEveryKind, testPages } from "./pages.ts";
 import { runScenario } from "./run.ts";
 
-const FIXTURES = { appInfo: { version: "x", computerName: "Mac", userName: "Ana" } };
+const FIXTURES = { appInfo: { version: "x", userName: "Ana" } };
 
 /** A page of the sample, closed by `t.after`: the evidence is taken before it. */
 async function open(t: Parameters<typeof openApp>[0]): ReturnType<typeof openPage> {

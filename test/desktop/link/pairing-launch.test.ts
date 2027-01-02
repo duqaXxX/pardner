@@ -8,7 +8,6 @@ import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  JOIN_MISMATCH,
   KEYS_WITHOUT_STORE,
   LINK_FAULT,
   MALFORMED_STORE,
@@ -295,12 +294,6 @@ test("a refusal 1 removes this device, and nothing is erased until Pair again", 
   assert.deepEqual(again.phase(), { is: "unpaired" });
 });
 
-test("a device removed while joining is removed", async () => {
-  const r = await launched({ keys: true, state: stored("joining") });
-  r.link().emit(refused(1));
-  await r.wait((p) => p.is === "removed");
-});
-
 test("a submit answered removed (5) is this device removed; one of an ended connection is not", async () => {
   const r = await launched({ keys: true, state: stored("paired") });
   r.link().submitAnswer = 5;
@@ -369,7 +362,7 @@ test("Pair again for another key looks again once it has its turn", async () => 
 
 test("a failed write of what is sent ends the connection with its own words, and Retry builds another", async () => {
   const r = await launched({ keys: true, state: stored("paired") });
-  r.link().emit({ do: "channel-fault", channel: fill(4) }, { do: "store-failed" });
+  r.link().emit({ do: "channels-unreadable", channels: [fill(4)] }, { do: "store-failed" });
   await r.wait((p) => p.is === "fault");
   assert.deepEqual(r.phase(), { is: "fault", kind: "failed", advice: STORE_FAILED });
   assert.equal(
@@ -377,7 +370,7 @@ test("a failed write of what is sent ends the connection with its own words, and
     "Pardner could not save what it is sending (the disk may be full). Nothing was lost on the relay.",
   );
   assert.equal(r.link().stopped, true);
-  assert.deepEqual(r.last("link:channels")?.faulted, [], "what the ended connection told goes");
+  assert.deepEqual(r.last("link:channels")?.unreadable, [], "what the ended connection told goes");
   assert.equal(await r.table["pairing:retry"](null, 1), true);
   assert.equal(r.links.length, 2);
   assert.deepEqual(r.phase(), { is: "paired" });
@@ -464,110 +457,7 @@ test("an erase that fails is a fault with its words, and the action answers fals
   assert.notEqual(r.load(), undefined, "the pairing goes last");
 });
 
-// MARK: the join
-
-test("a pairing at joining resumes the join with the proof alone, and the same string at each launch", async () => {
-  const r = await launched({ keys: true, state: stored("joining") });
-  const at = r.phase();
-  assert.ok(at.is === "joining", at.is);
-  assert.equal(at.waiting, false);
-  assert.equal(at.name, "this Mac");
-  assert.match(at.shortForm, /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/);
-  assert.notEqual(at.pairingString, "");
-  assert.equal(r.link().options.enrol, undefined);
-  assert.equal(r.link().options.typedName, "this Mac");
-  await r.stop();
-  const again = await launched({ data: r.data });
-  const resumed = again.phase();
-  assert.equal(resumed.is === "joining" && resumed.shortForm, at.shortForm);
-});
-
-test("a join's pairing string that cannot be made is a fault: Retry resumes, Pair again starts over", async () => {
-  const r = await launched({ keys: true, state: stored("joining", { name: " no " }) });
-  const at = r.phase();
-  assert.equal(at.is === "fault" && at.kind, "join-unmade");
-  assert.equal(r.links.length, 0);
-  assert.equal(await r.table["pairing:retry"](null, 1), true);
-  assert.equal(r.phase().is, "fault");
-  assert.equal(await r.table["pairing:pair-again"](null, 1), true);
-  assert.equal(r.load(), undefined);
-});
-
-test("a join waits on a refusal 2, and is paired when the log holds this device", async () => {
-  const r = await launched({ keys: true, state: stored("joining") });
-  r.link().emit(refused(2));
-  await r.wait((p) => p.is === "joining" && p.waiting);
-  r.link().emit(refused(2));
-  await r.handled();
-  assert.equal(r.told("link:phase").filter((p) => p.is === "joining" && p.waiting).length, 1);
-  r.link().emit(devices(fill(9)));
-  await r.wait((p) => p.is === "paired");
-  assert.equal(r.load()?.stage, "paired");
-  assert.equal(toHex(r.load()?.device as Uint8Array), toHex(fill(9)));
-  assert.equal(r.load()?.proof, undefined);
-  assert.equal(r.load()?.name, "this Mac", "the name stays");
-});
-
-for (const [name, event] of [
-  ["does not hold this device", devices(fill(9), false)],
-  ["is another person's", devices(fill(9), true, fill(5))],
-] as const) {
-  test(`a join served a log that ${name} stops: join-mismatch`, async () => {
-    const r = await launched({ keys: true, state: stored("joining") });
-    r.link().emit(event);
-    await r.wait((p) => p.is === "fault");
-    assert.deepEqual(r.phase(), { is: "fault", kind: "join-mismatch", advice: JOIN_MISMATCH });
-    assert.equal(r.link().stopped, true);
-    assert.equal(r.load()?.stage, "joining");
-    assert.equal(await r.table["pairing:pair-again"](null, 1), true);
-    assert.equal(r.load(), undefined);
-  });
-}
-
-// MARK: Pair again and Retry together, on the one screen that offers both
-
-/** A join whose pairing string cannot be made, and then can. */
-async function unmade() {
-  const r = await launched({ keys: true, state: stored("joining", { name: " no " }) });
-  const at = r.phase();
-  assert.equal(at.is === "fault" && at.kind, "join-unmade");
-  const mend = () =>
-    writeFileSync(join(r.data, "pairing", "pairing.json"), encodePairing(stored("joining")));
-  return { r, mend };
-}
-
-test("Pair again then Retry at once: the pairing is erased and the Retry does nothing", async () => {
-  const { r, mend } = await unmade();
-  mend();
-  const again = r.table["pairing:pair-again"](null, 1);
-  const retried = r.table["pairing:retry"](null, 1);
-  assert.deepEqual(await Promise.all([again, retried]), [true, false]);
-  assert.deepEqual(r.phase(), { is: "unpaired" });
-  assert.equal(r.links.length, 0);
-  assert.ok(noKeys(r.has));
-  assert.equal(r.pairingFile(), false);
-});
-
-test("Retry then Pair again at once: the join goes on and nothing is erased", async () => {
-  const { r, mend } = await unmade();
-  mend();
-  const retried = r.table["pairing:retry"](null, 1);
-  const again = r.table["pairing:pair-again"](null, 1);
-  assert.deepEqual(await Promise.all([retried, again]), [true, false]);
-  assert.equal(r.phase().is, "joining");
-  assert.equal(r.link().stopped, false);
-  assert.equal(r.has(SIGN) && r.has(RECEIVE), true);
-  assert.equal(r.load()?.stage, "joining");
-});
-
-test("Retry then Pair again at once, with the cause still there: Pair again erases after it", async () => {
-  const { r } = await unmade();
-  const retried = r.table["pairing:retry"](null, 1);
-  const again = r.table["pairing:pair-again"](null, 1);
-  assert.deepEqual(await Promise.all([retried, again]), [true, true]);
-  assert.deepEqual(r.phase(), { is: "unpaired" });
-  assert.equal(r.pairingFile(), false);
-});
+// MARK: Pair again
 
 test("two Pair again at once erase once", async () => {
   const r = await launched({ keys: true });
@@ -587,7 +477,9 @@ test("two Pair again at once erase once", async () => {
 
 for (const when of ["before", "after"] as const) {
   test(`a quit that begins ${when} Pair again is pressed erases nothing`, async (t) => {
-    const r = await launched({ keys: true, state: stored("joining", { name: " no " }) });
+    const r = await launched({ keys: true, state: stored("paired") });
+    r.link().emit(refused(1));
+    await r.wait((p) => p.is === "removed");
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -604,7 +496,7 @@ for (const when of ["before", "after"] as const) {
     const stores = openStores(r.data, testHost());
     t.after(() => stores.close());
     assert.equal(stores.keys.has(SIGN), true);
-    assert.equal(stores.pairing.load()?.stage, "joining");
+    assert.equal(stores.pairing.load()?.stage, "paired");
   });
 }
 

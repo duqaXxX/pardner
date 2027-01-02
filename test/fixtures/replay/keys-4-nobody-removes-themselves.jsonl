@@ -1,0 +1,86 @@
+{"op":"prove","conn":"455230930f9d3b96ce6a","device":"455230930f9d3b96ce6a","enrol":"76721cd2564cdb94ee71","as":"88113e0d0cf9b790153f","expect":"served"}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"create","as":"create:88113e0d0cf9b790153f","expect":"result 0"}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":0,"head":"h1","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f"],"n":2,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":0,"head":"h2","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f"],"n":2,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"create","channel":"a03d5be8b67d04343ecf","space":true,"as":"a03d5be8b67d04343ecf","expect":"result 0"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["a03d5be8b67d04343ecf"],"n":3}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":2,"head":"h3","expect":{"items":["a03d5be8b67d04343ecf"],"n":3,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":3,"head":"h4","expect":{"items":[],"n":3,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"epoch","as":"3cf701fee5fffcbd0f0f","seq":0,"prevOf":null,"expect":"result 0","channel":"a03d5be8b67d04343ecf"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["3cf701fee5fffcbd0f0f"],"n":4}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":3,"head":"h5","expect":{"items":["3cf701fee5fffcbd0f0f"],"n":4,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":4,"head":"h6","expect":{"items":[],"n":4,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"epoch","as":"fcddc32ad164611c877f","seq":0,"prevOf":null,"expect":"result 0"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["fcddc32ad164611c877f"],"n":5}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":4,"head":"h7","expect":{"items":["fcddc32ad164611c877f"],"n":5,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":5,"head":"h8","expect":{"items":[],"n":5,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":5,"head":"h9","expect":{"items":[],"n":5,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"add","as":"1dadec82ca173dd9a21d","expect":"result 0","seq":1,"prevOf":"88113e0d0cf9b790153f","device":"17fd75df42464103ac65","bots":["17fd75df42464103ac65"]}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["1dadec82ca173dd9a21d"],"n":6}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":5,"head":"h10","expect":{"items":["1dadec82ca173dd9a21d"],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"prove","conn":"17fd75df42464103ac65","device":"17fd75df42464103ac65","expect":"served"}
+{"op":"read","conn":"17fd75df42464103ac65","from":0,"head":"h11","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f","a03d5be8b67d04343ecf","3cf701fee5fffcbd0f0f","fcddc32ad164611c877f","1dadec82ca173dd9a21d"],"n":6,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"read","conn":"17fd75df42464103ac65","from":0,"head":"h12","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f","a03d5be8b67d04343ecf","3cf701fee5fffcbd0f0f","fcddc32ad164611c877f","1dadec82ca173dd9a21d"],"n":6,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"read","conn":"17fd75df42464103ac65","from":6,"head":"h13","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":6,"head":"h14","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":6,"head":"h15","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":6,"head":"h16","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":6,"head":"h17","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":6,"head":"h18","expect":{"items":[],"n":6,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"add","as":"9cb0f1114aa599ace4cc","expect":"result 0","seq":2,"prevOf":"1dadec82ca173dd9a21d","device":"33fbb21b186e39676248"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["9cb0f1114aa599ace4cc"],"n":7}}
+{"op":"follow","conn":"17fd75df42464103ac65","wait":1000,"expect":{"items":["9cb0f1114aa599ace4cc"],"n":7}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":6,"head":"h19","expect":{"items":["9cb0f1114aa599ace4cc"],"n":7,"inc":"If0052acc368ffa219777"}}
+{"op":"prove","conn":"33fbb21b186e39676248","device":"33fbb21b186e39676248","expect":"served"}
+{"op":"read","conn":"33fbb21b186e39676248","from":0,"head":"h20","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f","a03d5be8b67d04343ecf","3cf701fee5fffcbd0f0f","fcddc32ad164611c877f","1dadec82ca173dd9a21d","9cb0f1114aa599ace4cc"],"n":7,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"read","conn":"33fbb21b186e39676248","from":0,"head":"h21","expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f","a03d5be8b67d04343ecf","3cf701fee5fffcbd0f0f","fcddc32ad164611c877f","1dadec82ca173dd9a21d","9cb0f1114aa599ace4cc"],"n":7,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"read","conn":"33fbb21b186e39676248","from":7,"head":"h22","expect":{"items":[],"n":7,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":7,"head":"h23","expect":{"items":[],"n":7,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":7,"head":"h24","expect":{"items":[],"n":7,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"message","as":"69c615c7b599f9d4b8fb","epoch":"fcddc32ad164611c877f","counter":1,"run":"167ff24aa5224187bdc3","kind":2,"name":"b1fbc696ad63159e4af8","expect":"result 0","to":"17fd75df42464103ac65","incarnation":"f0052acc368ffa219777"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["69c615c7b599f9d4b8fb"],"n":8}}
+{"op":"follow","conn":"17fd75df42464103ac65","wait":1000,"expect":{"items":["69c615c7b599f9d4b8fb"],"n":8}}
+{"op":"follow","conn":"33fbb21b186e39676248","wait":1000,"expect":{"items":["69c615c7b599f9d4b8fb"],"n":8}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":7,"head":"h25","expect":{"items":["69c615c7b599f9d4b8fb"],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":8,"head":"h26","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":8,"head":"h27","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":8,"head":"h28","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":8,"head":"h29","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":6,"head":"h30","expect":{"items":["9cb0f1114aa599ace4cc","69c615c7b599f9d4b8fb"],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":8,"head":"h31","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":8,"head":"h32","expect":{"items":[],"n":8,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"17fd75df42464103ac65","entry":"message","as":"463f6adc0abe572ccf7e","epoch":"fcddc32ad164611c877f","counter":1,"run":"d02dccaf582693da523e","kind":3,"name":"9e22d8b10b7a504be963","expect":"result 0","re":{"device":"455230930f9d3b96ce6a","name":"b1fbc696ad63159e4af8"},"incarnation":"f0052acc368ffa219777"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["463f6adc0abe572ccf7e"],"n":9}}
+{"op":"follow","conn":"17fd75df42464103ac65","wait":1000,"expect":{"items":["463f6adc0abe572ccf7e"],"n":9}}
+{"op":"follow","conn":"33fbb21b186e39676248","wait":1000,"expect":{"items":["463f6adc0abe572ccf7e"],"n":9}}
+{"op":"read","conn":"17fd75df42464103ac65","from":8,"head":"h33","expect":{"items":["463f6adc0abe572ccf7e"],"n":9,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"17fd75df42464103ac65","entry":"message","as":"6ca2710561f5725d6119","epoch":"3cf701fee5fffcbd0f0f","counter":1,"run":"d02dccaf582693da523e","kind":13,"name":"24b47f7428c4bb4d235e","expect":"result 0","channel":"a03d5be8b67d04343ecf","incarnation":"f0052acc368ffa219777"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["6ca2710561f5725d6119"],"n":10}}
+{"op":"follow","conn":"17fd75df42464103ac65","wait":1000,"expect":{"items":["6ca2710561f5725d6119"],"n":10}}
+{"op":"follow","conn":"33fbb21b186e39676248","wait":1000,"expect":{"items":["6ca2710561f5725d6119"],"n":10}}
+{"op":"read","conn":"17fd75df42464103ac65","from":9,"head":"h34","expect":{"items":["6ca2710561f5725d6119"],"n":10,"inc":"If0052acc368ffa219777"}}
+{"op":"submit","conn":"17fd75df42464103ac65","entry":"message","as":"bb3ea5f611a2b200448c","epoch":"fcddc32ad164611c877f","counter":2,"run":"d02dccaf582693da523e","kind":5,"name":"37a8b9d691e47e2d0a4b","expect":"result 0","re":{"device":"455230930f9d3b96ce6a","name":"b1fbc696ad63159e4af8"},"thread":{"device":"455230930f9d3b96ce6a","name":"b1fbc696ad63159e4af8"},"incarnation":"f0052acc368ffa219777"}
+{"op":"follow","conn":"455230930f9d3b96ce6a","wait":1000,"expect":{"items":["bb3ea5f611a2b200448c"],"n":11}}
+{"op":"follow","conn":"17fd75df42464103ac65","wait":1000,"expect":{"items":["bb3ea5f611a2b200448c"],"n":11}}
+{"op":"follow","conn":"33fbb21b186e39676248","wait":1000,"expect":{"items":["bb3ea5f611a2b200448c"],"n":11}}
+{"op":"read","conn":"17fd75df42464103ac65","from":10,"head":"h35","expect":{"items":["bb3ea5f611a2b200448c"],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":11,"head":"h36","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":7,"head":"h37","expect":{"items":["69c615c7b599f9d4b8fb","463f6adc0abe572ccf7e","6ca2710561f5725d6119","bb3ea5f611a2b200448c"],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h38","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h39","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h40","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":8,"head":"h41","expect":{"items":["463f6adc0abe572ccf7e","6ca2710561f5725d6119","bb3ea5f611a2b200448c"],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":11,"head":"h42","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":11,"head":"h43","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":11,"head":"h44","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":11,"head":"h45","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":11,"head":"h46","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":11,"head":"h47","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"17fd75df42464103ac65","from":11,"head":"h48","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h49","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h50","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h51","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"33fbb21b186e39676248","from":11,"head":"h52","expect":{"items":[],"n":11,"inc":"If0052acc368ffa219777"}}
+{"op":"read","conn":"455230930f9d3b96ce6a","from":0,"expect":{"items":["88113e0d0cf9b790153f","create:88113e0d0cf9b790153f","a03d5be8b67d04343ecf","3cf701fee5fffcbd0f0f","fcddc32ad164611c877f","1dadec82ca173dd9a21d","9cb0f1114aa599ace4cc","69c615c7b599f9d4b8fb","463f6adc0abe572ccf7e","6ca2710561f5725d6119","bb3ea5f611a2b200448c"],"n":11,"inc":"If0052acc368ffa219777","chained":true}}
+{"op":"submit","conn":"455230930f9d3b96ce6a","entry":"remove","as":"df4bd7f92d5d17900bd7","expect":"result 1","seq":3,"prevOf":"9cb0f1114aa599ace4cc","device":"455230930f9d3b96ce6a"}
+{"op":"submit","conn":"33fbb21b186e39676248","entry":"remove","as":"79ab47e91d0f636dc98a","expect":"result 1","seq":3,"prevOf":"9cb0f1114aa599ace4cc","device":"33fbb21b186e39676248"}

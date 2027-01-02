@@ -6,15 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import {
-  checkDeviceEntry,
-  type DeviceEntry,
-  type DeviceKeys,
-  encodeDeviceEntry,
-  type LoggedEntry,
-} from "../../src/protocol/device-log.ts";
-import { deviceId } from "../../src/protocol/ids.ts";
+import { checkDeviceEntry, type LoggedEntry } from "../../src/protocol/device-log.ts";
 import {
   checkMemberEntry,
   decodeMemberEntry,
@@ -27,58 +19,33 @@ import {
 } from "../../src/protocol/member-log.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
-import { makeProof } from "./proof.ts";
-
-const platform = createNodePlatform();
-let counter = 0;
+import { platform } from "../relay/support.ts";
+import { genesisLog, keyed, person } from "../relay/world.ts";
 
 /** A key pair the platform holds, and its id as a device. */
 function device() {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`member.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`member.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys = { signing: signing.value, receiving: receiving.value };
-  return { name: `member.${n}.s`, keys, id: deviceId(platform, keys.signing, keys.receiving) };
+  const k = keyed();
+  return { name: k.sign, keys: k, id: k.id };
 }
 
-/** Appends a device-log entry signed by `by`, checked as a device would check it. */
-function extend(devices: LoggedEntry[], by: { name: string }, entry: DeviceEntry) {
-  const bytes = encodeDeviceEntry(entry);
-  const signature = platform.sign(by.name, bytes);
-  assert.ok(signature.ok);
-  const verdict = checkDeviceEntry(platform, devices, bytes, signature.value);
+/** Appends a device-log entry to `devices`, checked as a device would check it. */
+function extend(devices: LoggedEntry[], entry: { signed: Bytes; sig: Bytes }) {
+  const verdict = checkDeviceEntry(platform, devices, entry.signed, entry.sig);
   assert.ok(verdict.ok);
   devices.push(verdict.value);
 }
 
 /** A person: one device, and the device log (entry 0 gives the person id) the member log's checks read. */
 function party() {
-  const first = device();
-  const recovery = device();
-  const devices: LoggedEntry[] = [];
-  extend(devices, first, {
-    seq: 0,
-    kind: "genesis",
-    device: { kind: "app", ...first.keys },
-    recovery: recovery.keys,
-    signer: first.id,
-  });
-  return { ...first, devices, person: (devices[0] as LoggedEntry).id };
+  const owner = person();
+  const { sign: name, id } = owner.first;
+  return { name, id, owner, devices: genesisLog(owner), person: owner.id };
 }
 /** A second device the person adds, or removes again; it makes its own proof of possession. */
 function addDevice(who: Party): ReturnType<typeof device> {
-  const other = device();
-  const head = { person: who.person, seq: who.devices.length, prev: who.devices.at(-1)?.id };
-  const named: DeviceKeys = { kind: "app", ...other.keys };
-  extend(who.devices, who, {
-    ...head,
-    kind: "add",
-    device: named,
-    proof: makeProof(platform, other.name, who.person, named),
-    signer: who.id,
-  });
-  return other;
+  const other = keyed();
+  extend(who.devices, who.owner.add(who.devices, other));
+  return { name: other.sign, keys: other, id: other.id };
 }
 type Party = ReturnType<typeof party>;
 
@@ -280,17 +247,7 @@ test("section 4, 6.2: the signer device is an active device of the signer person
   // a device the person added later signs; once the person removes it, it is not active
   const byTwo = { ...entry, signerDevice: second.id };
   assert.equal(log.verdict(second, byTwo, log.admin.devices).ok, true);
-  const head = {
-    person: log.admin.person,
-    seq: log.admin.devices.length,
-    prev: log.admin.devices.at(-1)?.id,
-  };
-  extend(log.admin.devices, log.admin, {
-    ...head,
-    kind: "remove",
-    device: second.id,
-    signer: log.admin.id,
-  });
+  extend(log.admin.devices, log.admin.owner.remove(log.admin.devices, second.keys));
   assert.deepEqual(log.verdict(second, byTwo, log.admin.devices), { ok: false, rule: "device" });
 });
 

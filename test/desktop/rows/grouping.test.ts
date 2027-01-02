@@ -3,6 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Message } from "../../../app/pages/shared/reading/message.ts";
 import { isBot } from "../../../app/pages/shared/reading/naming.ts";
 import { setOwn } from "../../../app/pages/shared/reading/reading.ts";
 import { showsSummary, type Thread } from "../../../app/pages/shared/reading/thread.ts";
@@ -71,24 +72,25 @@ test("a tinted block joins nothing and nothing joins it", () => {
 test("in the channel a summary or a word's answer stands between, a plain message does not", () => {
   const s = new Session();
   // Position 1 is the session's prompt, whose summary stands under it.
-  const first = s.put(1, ALICE, { markdown: "a" });
-  const second = s.put(1, ALICE, { markdown: "b" });
+  const first = s.put("text", ALICE, { markdown: "a" });
+  const second = s.put("text", ALICE, { markdown: "b" });
   assert.deepEqual([...channelJoins(s.channel, undefined)], [second[1]]);
   assert.ok(!channelJoins(s.channel, undefined).has(first[1]), "the summary stands above it");
   // A prompt answered as a word has its rows under it.
   const word = s.word();
-  const after = s.put(1, ALICE, { markdown: "c" });
+  const after = s.put("text", ALICE, { markdown: "c" });
   const joins = channelJoins(s.channel, undefined);
-  assert.ok(!showsSummary(s.channel.threads.get(keyOf(word)) as Thread, 2), "a word, no summary");
+  const answered = s.channel.threads.get(keyOf(word)) as Thread;
+  assert.ok(!showsSummary(answered, answered.root as Message), "a word, no summary");
   assert.ok(joins.has(word[1]), "the prompt joins the text above");
   assert.ok(!joins.has(after[1]), "what stands under the prompt separates the next");
 });
 
 test("the open thread's message neither joins nor is joined; a word's thread never opens", () => {
   const s = new Session();
-  s.put(1, ALICE, { markdown: "a" });
-  const second = s.put(1, ALICE, { markdown: "b" });
-  const third = s.put(1, ALICE, { markdown: "c" });
+  s.put("text", ALICE, { markdown: "a" });
+  const second = s.put("text", ALICE, { markdown: "b" });
+  const third = s.put("text", ALICE, { markdown: "c" });
   assert.deepEqual([...channelJoins(s.channel, keyOf(second))], []);
   assert.deepEqual([...channelJoins(s.channel, undefined)], [second[1], third[1]]);
   const [root] = s.channel.messages;

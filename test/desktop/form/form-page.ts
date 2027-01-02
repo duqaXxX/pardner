@@ -32,7 +32,6 @@ export const DEVICES: DevicesState = {
       position: 0,
       active: true,
       isThisMac: true,
-      onlyHolderEpochs: 0,
       addedWhileRemoving: false,
       isEarlierKeys: false,
     },
@@ -55,7 +54,8 @@ export const names = (page: Page, channels: Record<string, string>) =>
     value: {
       do: "names",
       names: Object.entries(channels).map(
-        ([target, name]) => ({ kind: 14, target: bytes(target), name }) satisfies NameShown,
+        ([target, name]) =>
+          ({ row: "channel-name", target: bytes(target), name }) satisfies NameShown,
       ),
     } as unknown as Json,
   });
@@ -77,7 +77,6 @@ export const panels = (page: Page, channel: string) =>
       panels: channel,
       current: true,
       behind: false,
-      notApplied: false,
     },
   });
 

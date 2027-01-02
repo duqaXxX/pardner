@@ -6,16 +6,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toHex } from "../../src/protocol/bytes.ts";
-import { recipientsOf } from "../../src/protocol/device-log.ts";
-import { sealEpochKey } from "../../src/protocol/epochs.ts";
 import type { AppEffect } from "../../src/protocol/index.ts";
+import { head } from "../../src/protocol/items.ts";
 import { spaceNonce } from "../../src/protocol/member-log.ts";
-import { answerName, type Reference } from "../../src/protocol/messages.ts";
+import type { Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
 import { fill, signedDeletion } from "../relay/world.ts";
-import { addChannel, kinds, play } from "./reading-world.ts";
+import { addChannel, kinds, play, wrongSeal } from "./reading-world.ts";
 import {
   answer,
   app,
@@ -36,44 +35,59 @@ import {
   world,
 } from "./search-world.ts";
 
-test("the candidates are the conversation channels' messages of kinds 1, 2, 5 and 9, newest first, with the header's fields [search 3.1]", () => {
+/** The start of a turn of the prompt `p`, and what an item of that turn takes: the start as `re`, the prompt as `thread`. */
+function turnOf(w: ReturnType<typeof world>, p: Reference) {
+  const start = w.bot("started", "{}", { re: p });
+  return { re: start.ref, thread: p };
+}
+
+test("the candidates are the conversation channels' texts, prompts, closing messages and requests, newest first, with the header's fields [search 3.1]", () => {
   const w = world();
   const one = w.say();
   const two = w.prompt();
-  w.bot(6, "{}", { re: two.ref }); // a cut notice
-  w.bot(7, "{}", { re: two.ref }); // a not-read notice
-  w.bot(11, "{}", { re: two.ref }); // an edit
-  w.bot(8); // a state
-  const five = w.bot(5, "{}", { re: two.ref, thread: two.ref });
-  const nine = w.bot(9, "{}", { re: two.ref, thread: two.ref });
-  w.inHome({ kind: 1 }); // a message of the person's space
+  const turn = turnOf(w, two.ref);
+  w.bot("ended", "{}", turn);
+  w.bot("not-run", "{}", { re: two.ref });
+  w.bot("change", "{}", turn); // an edit
+  w.bot("work", "{}", { thread: two.ref }); // a state
+  w.bot("piece", "{}", turn);
+  const closing = w.bot("closing", "{}", turn);
+  const request = w.bot("request", "{}", turn);
+  w.inHome(); // a message of the person's space
   const a = app(w);
   a.launch();
   const list = a.link.searchCandidates(EVERYWHERE, {}, 1);
-  assert.deepEqual(positionsOf(list), [nine.position, five.position, two.position, one.position]);
+  assert.deepEqual(positionsOf(list), [
+    request.position,
+    closing.position,
+    two.position,
+    one.position,
+  ]);
   const first = Array.isArray(list) ? list[0] : undefined;
   assert.deepEqual(first, {
-    position: nine.position,
+    position: request.position,
     channel: w.s.channel,
     thread: two.ref,
     root: two.position, // the thread's root prompt
     sender: w.s.bot.id,
-    time: T0 + 8 * 1000, // the eighth message put
-    kind: 9,
-    name: nine.ref.name,
+    time: T0 + 10 * 1000, // the tenth message put
+    row: "request",
+    name: request.ref.name,
   });
   const last = Array.isArray(list) ? list.at(-1) : undefined;
   assert.equal("thread" in (last ?? {}), false, "a message of no thread names none");
 });
 
-test("a candidate of a thread names the position of its root, a kind 2 stub with a `to` and no thread, and never a `to`; none when no root is held [search 3.1, P1]", () => {
+test("a candidate of a thread names the position of its root, a prompt's stub with a `to` and no thread, and never a `to`; none when no root is held [search 3.1, P1]", () => {
   const w = world();
   const root = w.prompt(); // `to` the bot
-  const title = w.bot(1, "{}", { thread: root.ref });
+  const re = { device: w.s.bot.id, name: named(900) }; // a turn of the bot's
+  const title = w.bot("request", "{}", { re, thread: root.ref });
   const reply = w.say("{}", { thread: root.ref }); // a member of another sender than the bot
   const plain = w.say(); // no thread, and its own `to` is none
-  const noRoot = w.bot(1, "{}", { thread: { device: w.s.alice.first.id, name: named(999) } });
-  const notRoot = w.bot(1, "{}", { thread: plain.ref }); // names a stub that is no root
+  const lost = { device: w.s.alice.first.id, name: named(999) };
+  const noRoot = w.bot("request", "{}", { re, thread: lost });
+  const notRoot = w.bot("request", "{}", { re, thread: plain.ref }); // names a stub that is no root
   const a = app(w);
   a.launch();
   const list = a.link.searchCandidates(EVERYWHERE, {}, 1);
@@ -92,61 +106,40 @@ test("a candidate of a thread names the position of its root, a kind 2 stub with
   assert.equal(scoped.find((c) => c.position === title.position)?.root, root.position);
 });
 
-test("a kind 4 part is a candidate unless a kind 5 stub is the answer its re names; a part's re names its kind 5 as the relay's provider writes it, and a stopped turn's parts are candidates [search 3.1, O3]", () => {
+test("a piece is never a candidate, closed or not: the closing message holds the whole text [search 3.1, messages design case 11]", () => {
   const w = world();
   const done = w.prompt();
-  const stopped = w.prompt();
-  // As `provider.ts` writes them: a part's `re` is the bot and the answer's name, which `answerName` derives from the prompt, and the kind 5 closing the answer has that name.
-  const answerOf = (p: Reference) => answerName(platform, p);
-  const part = (p: Reference, text: string) =>
-    w.bot(4, JSON.stringify({ markdown: text }), {
-      re: { device: w.s.bot.id, name: answerOf(p) },
-      thread: p,
-    });
-  const closed = [part(done.ref, "one "), part(done.ref, "two")];
-  const answer = w.bot(5, "{}", { name: answerOf(done.ref), re: done.ref, thread: done.ref });
-  assert.deepEqual(answer.ref.name, answerOf(done.ref), "the kind 5's name is the answer's name");
-  const open = [part(stopped.ref, "cut "), part(stopped.ref, "short")];
+  const open = w.prompt();
+  const piece = (turn: ReturnType<typeof turnOf>, text: string) =>
+    w.bot("piece", JSON.stringify({ markdown: text }), turn);
+  const turn = turnOf(w, done.ref);
+  piece(turn, "one ");
+  piece(turn, "two");
+  const closing = w.bot("closing", "{}", turn);
+  const running = turnOf(w, open.ref);
+  piece(running, "still ");
+  piece(running, "writing");
   const a = app(w);
   a.launch();
-  assert.deepEqual(
-    positionsOf(a.link.searchCandidates(EVERYWHERE, {}, 1)),
-    [...open.map((p) => p.position).reverse(), answer.position, stopped.position, done.position],
-    "the parts of the closed answer are skipped, the stopped turn's are kept",
-  );
-  assert.equal(
-    closed.every((p) => p.position < answer.position),
-    true,
-  );
+  assert.deepEqual(positionsOf(a.link.searchCandidates(EVERYWHERE, {}, 1)), [
+    closing.position,
+    open.position,
+    done.position,
+  ]);
 });
 
-test("a kind 5 closes only the answer whose name a part's re names: one of another name leaves the part a candidate [search 3.1]", () => {
-  const w = world();
-  const p = w.prompt();
-  const re = { device: w.s.bot.id, name: answerName(platform, p.ref) };
-  const part = w.bot(4, JSON.stringify({ markdown: "a" }), { re, thread: p.ref });
-  w.bot(5, "{}", { name: fill(99, 16), re: p.ref }); // the answer of another name
-  const a = app(w);
-  a.launch();
-  assert.equal(
-    positionsOf(a.link.searchCandidates(EVERYWHERE, {}, 1)).includes(part.position),
-    true,
-  );
-});
-
-test("the thread scope is the members of the root as membersOf counts them: the root, what names it as thread and the notices that name it by re [search 3.1]", () => {
+test("the thread scope is the members of the root as membersOf counts them: the root and what names it as thread or by re [search 3.1]", () => {
   const w = world();
   const root = w.prompt();
   w.say(); // another thread's, none
   const other = w.prompt();
   const reply = w.say("{}", { thread: root.ref });
-  const notice = w.bot(5, "{}", { re: root.ref }); // a notice names the root by re alone
-  const elsewhere = w.bot(5, "{}", { re: other.ref, thread: other.ref });
-  w.bot(6, "{}", { re: root.ref }); // a member that is no candidate
+  const closing = w.bot("closing", "{}", turnOf(w, root.ref)); // its start is a member and no candidate
+  const elsewhere = w.bot("closing", "{}", turnOf(w, other.ref));
   const a = app(w);
   a.launch();
   const list = a.link.searchCandidates({ channel: w.s.channel, root: root.ref }, {}, 1);
-  assert.deepEqual(positionsOf(list), [notice.position, reply.position, root.position]);
+  assert.deepEqual(positionsOf(list), [closing.position, reply.position, root.position]);
   assert.equal(positionsOf(list).includes(elsewhere.position), false);
 });
 
@@ -185,7 +178,7 @@ test("the channel scope keeps to that channel; everywhere takes every conversati
 test("the From filter keeps the senders it names, the Date filter the messages at or after its bound [search 3.1]", () => {
   const w = world();
   const mine = w.say();
-  const bots = w.bot(1);
+  const bots = w.bot("request", "{}", { re: { device: w.s.bot.id, name: named(900) } });
   const late = w.say();
   const a = app(w);
   a.launch();
@@ -258,7 +251,10 @@ test("a batch is asked ascending whatever order it is given; each message the re
   const [x, y, z] = [
     w.say(text("one")),
     w.prompt(text("two")),
-    w.bot(5, text("three"), { re: { device: w.s.alice.first.id, name: named(2) } }),
+    w.bot("closing", text("three"), {
+      re: { device: w.s.bot.id, name: named(900) },
+      thread: { device: w.s.alice.first.id, name: named(2) },
+    }),
   ];
   const a = app(w);
   a.launch();
@@ -307,11 +303,7 @@ test("a message under a key the device lacks is found as no-key, one that does n
   );
   // A second epoch whose seals hold another key than the epoch's own: this device cannot open its messages.
   const wrong = platform.random(32);
-  const sealed = recipientsOf(platform, w.s.log).map((x) => {
-    const r = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(r.ok);
-    return r.value;
-  });
+  const sealed = [wrongSeal(w.s, wrong)];
   const late = w.s.epoch({ seals: sealed });
   const nokey = w.put(w.s.alice.first, w.s.channel, late, {}, text("late"));
   const a = app(w);
@@ -333,11 +325,10 @@ test("a message under a key the device lacks is found as no-key, one that does n
     { do: "found", run: 1, position: nokey.position, unread: "no-key" },
     { do: "found", run: 1, done: true },
   ]);
-  assert.equal(has(fx, "channel-fault"), false, "a dropped message faults nothing");
   assert.equal(views(fx).length, 0);
 });
 
-test("P2: the found of a kind 2 root carries its signed `to` as bot, on a text and on both unread variants; a member, and a kind 2 with a thread carry none [search by title 2.1]", () => {
+test("P2: the found of a prompt root carries its signed `to` as bot, on a text and on both unread variants; a member, and a prompt with a thread carry none [search by title 2.1]", () => {
   const w = world();
   const root = w.prompt(text("root"));
   const member = w.say(text("member"), { thread: root.ref });
@@ -346,21 +337,17 @@ test("P2: the found of a kind 2 root carries its signed `to` as bot, on a text a
     w.s.alice.first,
     w.s.channel,
     { id: w.epoch.id, key: fill(77, 32) },
-    { kind: 2, to: w.s.bot.id },
+    { ...head("prompt"), to: w.s.bot.id },
     text("x"),
   );
   const wrong = platform.random(32);
-  const sealed = recipientsOf(platform, w.s.log).map((x) => {
-    const r = sealEpochKey(platform, w.s.channel, undefined, x.id, x.receiving, wrong);
-    assert.ok(r.ok);
-    return r.value;
-  });
+  const sealed = [wrongSeal(w.s, wrong)];
   const late = w.s.epoch({ seals: sealed });
   const nokey = w.put(
     w.s.alice.first,
     w.s.channel,
     late,
-    { kind: 2, to: w.s.bot.id },
+    { ...head("prompt"), to: w.s.bot.id },
     text("late"),
   );
   const a = app(w);
@@ -632,7 +619,7 @@ test("a batch the link cannot take is refused: before loaded, empty, over 256, a
 test("a batch with a position of the space or of the Panels channel is refused, as the candidates do not list them [search 3.1, 4.1]", () => {
   const w = world();
   const here = w.say(text("here"));
-  const space = w.inHome({ kind: 1 });
+  const space = w.inHome({ ...head("text") });
   const panels = w.channel();
   const hidden = panels.say(text("hidden"));
   const a = app(w);
@@ -812,7 +799,7 @@ test("searchOpen refuses a position of a spare of the person's space, which the 
   const here = w.say(text("here"));
   const spare = addChannel(w.s, spaceNonce(platform, w.s.alice.id), "bot");
   const spareEpoch = spare.epoch();
-  const rogue = w.put(w.s.bot, spare.id, spareEpoch, { kind: 1 }, text("spare text"));
+  const rogue = w.put(w.s.bot, spare.id, spareEpoch, { ...head("text") }, text("spare text"));
   const a = app(w);
   a.launch();
   const listed = a.link.searchCandidates({}, {}, 1);

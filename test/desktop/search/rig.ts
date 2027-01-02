@@ -6,6 +6,8 @@ import type { ArgOf, Candidate, Found, Reading, Results } from "../../../app/hos
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { ReadingSnapshot } from "../../../app/pages/shared/reading/store.ts";
 import type { Clock } from "../../../app/pages/shell/search/clock.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 
 export const A: Hex = "0a".repeat(32);
 export const B: Hex = "0b".repeat(32);
@@ -18,7 +20,8 @@ export function cand(
   p: number,
   over: {
     channel?: Hex;
-    kind?: number;
+    /** The row of the field table, a text by default. */
+    row?: RowName;
     thread?: { device: Hex; name: Hex };
     /** The position of the thread's root, as the link gives it with the candidate. */
     root?: number;
@@ -29,7 +32,7 @@ export function cand(
     channel: over.channel ?? A,
     sender: ALICE,
     time: 1_700_000_000_000 + p * 1000,
-    kind: over.kind ?? 1,
+    row: over.row ?? "text",
     name: nameOf(p),
     ...(over.thread && { thread: over.thread }),
     ...(over.root !== undefined && { root: over.root }),
@@ -80,7 +83,8 @@ export const delivered = (
   p: number,
   over: {
     channel?: Hex;
-    kind?: number;
+    /** The row of the field table, a text by default. */
+    row?: RowName;
     text: string;
     to?: Hex;
     thread?: { device: Hex; name: Hex };
@@ -92,7 +96,7 @@ export const delivered = (
   sender: bytes(ALICE),
   name: bytes(nameOf(p)),
   time: 1_700_000_000_000 + p * 1000,
-  kind: over.kind ?? 1,
+  ...head(over.row ?? "text"),
   text: over.text,
   again: false,
   ...(over.to && { to: bytes(over.to) }),

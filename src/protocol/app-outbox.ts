@@ -1,51 +1,48 @@
 /**
  * What `AppLink` keeps of its own, beside `Link`'s (new channel design 3.1): the channel being created,
- * the outbox of each channel and the channels stopped on a fault. Written whole by the app, as one file.
+ * the outbox of each channel and the names not read back. Written whole by the app, as one file.
  * `Boxes` is what is kept, `Outbox` its one writer while the link runs.
  */
 import type { AppEffect } from "./app-link-types.ts";
-import { bytesEqual, isBytes, isRecord, sized } from "./bytes.ts";
+import { bytesEqual, isBytes, isRecord, isSignature, sized } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { decodeDeletion } from "./deletion.ts";
 import { idKey } from "./device-log.ts";
-import {
-  KIND_ARRANGEMENT,
-  KIND_CHANNEL_NAME,
-  KIND_DEVICE_NAME,
-  KIND_PERSON_NAME,
-} from "./kinds.ts";
-import { decodeMessage, fits, type MessageHeader, type Reference } from "./messages.ts";
-import { deletionItem, KIND_DELETION, type OutboxItem, readBack } from "./outbox.ts";
+import { type ItemHead, mayQueue, rowOf } from "./items.ts";
+import { decodeMessage, type MessageHeader, type Reference } from "./messages.ts";
+import { DELETION_TYPE, deletionItem, deletionOf, type OutboxItem, readBack } from "./outbox.ts";
 import type { Bytes } from "./platform.ts";
-import { readArrangement, readName, readPersonProfile } from "./profile.ts";
+import { readName, readPersonProfile, readSidebar } from "./profile.ts";
+import { TABLE } from "./table.ts";
+
+/** The rows whose pending entry is kept: a name, the person's profile and their sidebar. */
+export type PendingRow = "channel-name" | "person" | "device" | "sidebar";
 
 /** A name the person set that this device has not read back (names design 4.4): its message name is chosen when it is set, and only a read-back of a message under it clears it. A channel's carries its `channel`; the person's and the device's go into the space. */
 export interface PendingName {
-  kind: number;
+  row: PendingRow;
   channel?: Bytes | undefined;
   name: Bytes;
   content: string;
   /** The first app's name asked at setup, dropped once the person has named themselves since (4.2). */
   setup: boolean;
-  /** A kind 16 set by a rename, whose push registration is not decided yet: the write puts in the one read back (push design 5). Without it, what `content` holds stands, none included. */
+  /** A device's name set by a rename, whose push registration is not decided yet: the write puts in the one read back (push design 5). Without it, what `content` holds stands, none included. */
   pushUndecided?: boolean | undefined;
-  /** A kind 17 the app wrote by itself, which the person never made: losing it raises no line (push design 6). */
+  /** A sidebar the app wrote by itself, which the person never made: losing it raises no line (push design 6). */
   unseen?: boolean | undefined;
 }
 
-/** The app outbox as the store keeps it: entry 0 of the channel being created, entry 0 of the person's space while it is made (a slot of its own, so it never blocks a new channel), each channel's items with their built bytes, and the faulted channels. */
+/** The app outbox as the store keeps it: entry 0 of the channel being created, entry 0 of the person's space while it is made (a slot of its own, so it never blocks a new channel), and each channel's items with their built bytes. */
 export interface AppOutbox {
   pending: { signed: Bytes; sig: Bytes } | null;
   space?: { signed: Bytes; sig: Bytes } | null;
   channels: { channel: Bytes; items: OutboxItem[] }[];
-  faults: Bytes[];
   names?: PendingName[];
 }
 
 /** An item as a screen draws it: `waiting` for the relay, `sent` (the relay holds it, not read back yet), or `refused` (not delivered, gone from the outbox). */
-export interface OutboxView {
+export interface OutboxView extends ItemHead {
   name: Bytes;
-  kind: number;
   to: Bytes | undefined;
   re: Reference | undefined;
   thread: Reference | undefined;
@@ -54,6 +51,10 @@ export interface OutboxView {
   /** The files it carries, by name and type: never a key (attachments design M6). */
   files: { name: string; type: string }[];
   state: "waiting" | "sent" | "refused";
+  /** On a `refused` item: the relay's result, when one refused it. */
+  code?: number;
+  /** On a refused deletion: the messages it named; none for the deletion of a channel. */
+  targets?: Reference[];
   /** On a `waiting` item with files: the sealed bytes of its files, and how many of them the relay took or the network stack wrote. `sent` reaches `size` only once the relay accepted every blob. */
   size?: number;
   sent?: number;
@@ -61,20 +62,21 @@ export interface OutboxView {
 
 /**
  * The item a stored value holds, or `undefined` when it lacks the shapes `queue` and `build` need: a stored value is the
- * file's, not ours, and a wrong one would throw in every later call. A null optional field is absent, as an omitted one.
+ * file's, not ours, and a wrong one would throw in every later call. So is one the app `self` may not queue; no channel is
+ * read at a load, so its class is the one its row asks, which `queue` checked. A null optional field is absent, as an
+ * omitted one.
  */
-function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
+function clean(raw: unknown, channel: Bytes, self: Bytes): OutboxItem | undefined {
   if (!isRecord(raw)) return undefined;
-  const { name, kind, to, re, thread, content, files, incarnation, built } = raw;
-  if (kind === KIND_DELETION) return cleanDeletion(raw, channel);
+  const { name, type, topic, closes, to, re, thread, content, files, incarnation, built } = raw;
+  if (type === DELETION_TYPE) return cleanDeletion(raw, channel);
   const ref = isRecord(re) ? { device: re.device, name: re.name } : undefined;
   const root = isRecord(thread) ? { device: thread.device, name: thread.name } : undefined;
-  // Damaged built bytes leave the item unbuilt: a refusal of them would be taken for a fault of the relay.
+  // Damaged built bytes leave the item unbuilt: the relay would refuse them, and the item would not be delivered.
   // Built again under a new run, an item the relay had already placed is placed twice (it keys a copy by
-  // sender, run and counter): rare, since it needs bytes damaged after they were accepted, and better than
-  // a channel stopped for good.
+  // sender, run and counter): rare, since it needs bytes damaged after they were accepted.
   const own = (b: unknown): b is { signed: Bytes; signature: Bytes } => {
-    if (!sized(name, 16) || !isRecord(b) || !isBytes(b.signed) || !sized(b.signature, 64))
+    if (!sized(name, 16) || !isRecord(b) || !isBytes(b.signed) || !isSignature(b.signature))
       return false;
     const m = decodeMessage(b.signed);
     return m.ok && bytesEqual(m.value.header.name, name as Bytes);
@@ -82,7 +84,9 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
   const b = own(built) ? { signed: built.signed, signature: built.signature } : undefined;
   const item = {
     name: name as Bytes,
-    kind: kind as number,
+    type: type as number,
+    topic: topic as number,
+    closes: closes as boolean,
     to: (to ?? undefined) as Bytes | undefined,
     re: ref as Reference | undefined,
     thread: root as Reference | undefined,
@@ -91,17 +95,24 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
     incarnation: (incarnation ?? undefined) as Bytes | undefined,
     built: b as OutboxItem["built"],
   };
+  const writable = () => {
+    const row = rowOf(item);
+    const space = row !== undefined && TABLE[row].place === "space";
+    return mayQueue(item, { sender: self, by: "app", space });
+  };
   const ok =
     sized(name, 16) &&
-    typeof kind === "number" &&
+    typeof type === "number" &&
+    typeof topic === "number" &&
+    typeof closes === "boolean" &&
     typeof content === "string" &&
     Array.isArray(files) &&
     files.length === 0 && // an item with files is never written (attachments design D1): none is loaded
     (to == null || sized(to, 32)) &&
     (re == null || (ref !== undefined && sized(ref.device, 32) && sized(ref.name, 16))) &&
     (thread == null || (root !== undefined && sized(root.device, 32) && sized(root.name, 16))) &&
-    fits(item) &&
-    (incarnation == null || sized(incarnation, 16));
+    (incarnation == null || sized(incarnation, 16)) &&
+    writable();
   return ok ? item : undefined;
 }
 
@@ -112,7 +123,12 @@ function clean(raw: unknown, channel: Bytes): OutboxItem | undefined {
  */
 function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem | undefined {
   const { name, built } = raw;
-  if (!sized(name, 16) || !isRecord(built) || !isBytes(built.signed) || !sized(built.signature, 64))
+  if (
+    !sized(name, 16) ||
+    !isRecord(built) ||
+    !isBytes(built.signed) ||
+    !isSignature(built.signature)
+  )
     return undefined;
   const d = decodeDeletion(built.signed);
   if (!d.ok || !bytesEqual(d.value.name, name as Bytes) || !bytesEqual(d.value.channel, channel))
@@ -120,32 +136,32 @@ function cleanDeletion(raw: Record<string, unknown>, channel: Bytes): OutboxItem
   return deletionItem(name as Bytes, built.signed, built.signature as Bytes);
 }
 
-/** The pending name a stored value holds, or `undefined` when it is not one; a kind 17 (sections design 3) or a kind 15 (person profile design 3) is kept when its content reads, so a name-only kind 15 stored before the profile is dropped (2.3). */
+/** The pending name a stored value holds, or `undefined` when it is not one; a sidebar (sections design 3) or a profile (person profile design 3) is kept when its content reads. */
 function cleanName(raw: unknown): PendingName | undefined {
   if (!isRecord(raw)) return undefined;
-  const { kind, channel, name, content, setup, pushUndecided, unseen } = raw;
-  const named = kind === KIND_CHANNEL_NAME;
-  const arranged = kind === KIND_ARRANGEMENT;
+  const { row, channel, name, content, setup, pushUndecided, unseen } = raw;
+  const named = row === "channel-name";
+  const arranged = row === "sidebar";
   const ok =
-    (named || arranged || kind === KIND_PERSON_NAME || kind === KIND_DEVICE_NAME) &&
+    (named || arranged || row === "person" || row === "device") &&
     sized(name, 16) &&
     typeof content === "string" &&
     (arranged
-      ? readArrangement(content).ok
-      : kind === KIND_PERSON_NAME
+      ? readSidebar(content).ok
+      : row === "person"
         ? readPersonProfile(content).ok
-        : readName(kind as number, content).ok) &&
+        : readName(row, content).ok) &&
     (named ? sized(channel, 32) : channel == null) &&
     typeof setup === "boolean" &&
-    (!arranged || setup === false); // a kind 17 is never a setup name
+    (!arranged || setup === false); // a sidebar is never a setup name
   return ok
     ? {
-        kind: kind as number,
+        row: row as PendingRow,
         channel: (channel ?? undefined) as Bytes | undefined,
         name: name as Bytes,
         content,
         setup,
-        ...(kind === KIND_DEVICE_NAME && pushUndecided === true && { pushUndecided }),
+        ...(row === "device" && pushUndecided === true && { pushUndecided }),
         ...(arranged && unseen === true && { unseen }),
       }
     : undefined;
@@ -157,29 +173,26 @@ export class Boxes {
   space: AppOutbox["pending"];
   names: PendingName[] = [];
   #items = new Map<string, { channel: Bytes; items: readonly OutboxItem[] }>();
-  #faults = new Map<string, Bytes>();
 
   /**
-   * Takes what the store holds and drops what does not have the shape of a stored value, never throwing: a bad entry, item,
-   * channel or fault is not kept. A missing optional field is omitted or null, both read as absent.
+   * Takes what the store of the app `self` holds and drops what does not have the shape of a stored value, never throwing: a bad entry,
+   * item or channel is not kept. A missing optional field is omitted or null, both read as absent.
    */
-  constructor(stored?: AppOutbox) {
+  constructor(stored: AppOutbox | undefined, self: Bytes) {
     const p: unknown = stored?.pending;
     this.pending =
-      isRecord(p) && isBytes(p.signed) && sized(p.sig, 64) ? (p as Boxes["pending"]) : null;
+      isRecord(p) && isBytes(p.signed) && isSignature(p.sig) ? (p as Boxes["pending"]) : null;
     const h: unknown = stored?.space;
     this.space =
-      isRecord(h) && isBytes(h.signed) && sized(h.sig, 64) ? (h as Boxes["space"]) : null;
+      isRecord(h) && isBytes(h.signed) && isSignature(h.sig) ? (h as Boxes["space"]) : null;
     const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
     for (const c of list(stored?.channels))
       if (isRecord(c) && sized(c.channel, 32))
         this.set(
           c.channel as Bytes,
-          list(c.items).flatMap((i) => clean(i, c.channel as Bytes) ?? []),
+          list(c.items).flatMap((i) => clean(i, c.channel as Bytes, self) ?? []),
         );
     this.names = list(stored?.names).flatMap((n) => cleanName(n) ?? []);
-    for (const f of list(stored?.faults))
-      if (sized(f, 32)) this.#faults.set(idKey(f as Bytes), f as Bytes);
   }
 
   /** The channels that hold items. */
@@ -195,18 +208,6 @@ export class Boxes {
     if (items.length) this.#items.set(idKey(channel), { channel, items });
     else this.#items.delete(idKey(channel));
   }
-  /** Whether `channel` is stopped on a fault. */
-  faulted(channel: Bytes): boolean {
-    return this.#faults.has(idKey(channel));
-  }
-  /** Stops `channel` on a fault. */
-  fault(channel: Bytes): void {
-    this.#faults.set(idKey(channel), channel);
-  }
-  /** Lets `channel` send again: its fault is dropped. */
-  unfault(channel: Bytes): void {
-    this.#faults.delete(idKey(channel));
-  }
   /** What the store writes: a copy, not changed by what follows. An item with files stays in memory: no file key or byte reaches the disk (attachments design D1). */
   snapshot(): AppOutbox {
     const channels = [...this.#items.values()].map((c) => ({
@@ -217,14 +218,13 @@ export class Boxes {
       pending: this.pending,
       ...(this.space && { space: this.space }),
       channels: channels.filter((c) => c.items.length),
-      faults: [...this.#faults.values()],
       ...(this.names.length && { names: [...this.names] }),
     };
   }
 }
 
 /** What a part reads of `Boxes`: a change goes through `Outbox`, whose method says whether it is stored and whether it is told. */
-type BoxesView = Pick<Boxes, "channels" | "items" | "faulted" | "snapshot"> & {
+type BoxesView = Pick<Boxes, "channels" | "items" | "snapshot"> & {
   readonly pending: AppOutbox["pending"];
   readonly space: AppOutbox["pending"];
   readonly names: readonly PendingName[];
@@ -233,13 +233,15 @@ type BoxesView = Pick<Boxes, "channels" | "items" | "faulted" | "snapshot"> & {
 /** What `Outbox` receives of the link: `boxes` is what the store held. */
 interface OutboxLink {
   self: Bytes;
-  reading: { deleted: Pick<Deleted, "release"> };
+  reading: { deleted: Pick<Deleted, "covers" | "release"> };
   boxes: Boxes;
 }
 
-const view = ({ name, kind, to, re, thread, content, files }: OutboxItem) => ({
+const view = ({ name, type, topic, closes, to, re, thread, content, files }: OutboxItem) => ({
   name,
-  kind,
+  type,
+  topic,
+  closes,
   to,
   re,
   thread,
@@ -256,7 +258,7 @@ export class Outbox {
   #dirty = false; // the outbox changed and no write holds it yet
   #failed = false; // a write failed: nothing is created or sent
   #changed = new Map<string, Bytes>(); // the channels whose items changed in this call
-  #refused = new Map<string, OutboxItem[]>(); // the items dropped as not delivered in this call, told once
+  #refused = new Map<string, { item: OutboxItem; code: number | undefined }[]>(); // the items dropped as not delivered in this call, told once
 
   constructor({ self, reading, boxes }: OutboxLink) {
     this.#self = self;
@@ -282,7 +284,7 @@ export class Outbox {
   put(channel: Bytes, items: readonly OutboxItem[]): void {
     // A deletion that leaves the outbox, read back or not, no longer hides anything (design 3.8, D7).
     for (const i of this.#boxes.items(channel))
-      if (i.kind === KIND_DELETION && !items.some((j) => bytesEqual(j.name, i.name)))
+      if (i.type === DELETION_TYPE && !items.some((j) => bytesEqual(j.name, i.name)))
         this.#reading.deleted.release(channel, i.name);
     this.mark(channel, items);
     this.#dirty = true;
@@ -312,26 +314,13 @@ export class Outbox {
     this.#boxes[slot] = entry;
     this.#dirty = true;
   }
-  /** Stops `channel` on a fault: stored. */
-  fault(channel: Bytes): void {
-    this.#boxes.fault(channel);
-    this.#dirty = true;
-  }
-  /**
-   * Lets `channel` send again, stored; true when it was stopped, for the caller to tell. Nothing once a write
-   * failed: the store still holds the fault, and the next start tells it again.
-   */
-  unfault(channel: Bytes): boolean {
-    if (this.#failed || !this.#boxes.faulted(channel)) return false;
-    this.#boxes.unfault(channel);
-    this.#dirty = true;
-    return true;
-  }
-
-  /** `gone` leave `channel` as not delivered, and the screen is told once. */
-  drop(channel: Bytes, gone: readonly OutboxItem[]): void {
+  /** `gone` leave `channel` as not delivered, on the relay's result `code` when one refused them, and the screen is told once (messages design 10). */
+  drop(channel: Bytes, gone: readonly OutboxItem[], code?: number): void {
     const k = idKey(channel);
-    this.#refused.set(k, [...(this.#refused.get(k) ?? []), ...gone]);
+    this.#refused.set(k, [
+      ...(this.#refused.get(k) ?? []),
+      ...gone.map((item) => ({ item, code })),
+    ]);
     this.put(
       channel,
       this.#boxes.items(channel).filter((i) => !gone.includes(i)),
@@ -342,20 +331,38 @@ export class Outbox {
     this.#changed.set(idKey(channel), channel);
   }
 
-  /** A message of this device read back leaves its outbox (SD 5.6), by name; the pending name that left with it, if one did. */
-  readBack(h: MessageHeader): PendingName | undefined {
+  /**
+   * Whether a deletion, held or read, covers `item`, a message of `channel`: it is neither sent nor shown. A held one
+   * keeps it here, and a refusal of the deletion finds it (messages design 10).
+   */
+  covered(channel: Bytes, { type, name, re, thread }: OutboxItem): boolean {
+    return (
+      type !== DELETION_TYPE &&
+      this.#reading.deleted.covers(channel, { sender: this.#self, name, re }, thread)
+    );
+  }
+  /** What was dropped under `name` in this call was delivered: nothing is told of it (messages design 10). */
+  forget(channel: Bytes, name: Bytes): void {
+    const k = idKey(channel);
+    const refused = this.#refused.get(k);
+    if (refused)
+      this.#refused.set(
+        k,
+        refused.filter(({ item }) => !bytesEqual(item.name, name)),
+      );
+  }
+
+  /** A message of this device read back leaves its outbox (SD 5.6), by name, and so does the pending name under it. */
+  readBack(h: MessageHeader): void {
+    if (bytesEqual(h.sender, this.#self)) this.forget(h.channel, h.name);
     const held = this.#boxes.items(h.channel);
     const rest = readBack([...held], this.#self, h);
     if (rest.length !== held.length) this.put(h.channel, rest);
     // Cleared only by a message of this device under the pending message name, never by the name's value (names design 4.4).
     const names = this.#boxes.names;
-    const cleared = bytesEqual(h.sender, this.#self)
-      ? names.find((n) => bytesEqual(n.name, h.name))
-      : undefined;
-    if (!cleared) return undefined;
+    if (!bytesEqual(h.sender, this.#self) || !names.some((n) => bytesEqual(n.name, h.name))) return;
     this.#boxes.names = names.filter((n) => !bytesEqual(n.name, h.name));
     this.#dirty = true;
-    return cleared;
   }
 
   /**
@@ -366,17 +373,17 @@ export class Outbox {
     state: (key: string, item: OutboxItem) => Pick<OutboxView, "state" | "size" | "sent">,
   ): AppEffect[] {
     const fx = [...this.#changed].map(([k, channel]): AppEffect => {
-      // A deletion is no message: no screen draws it as one.
+      // A deletion is no message: no screen draws it as one, unless it was refused.
       const items = this.#boxes
         .items(channel)
-        .filter((i) => i.kind !== KIND_DELETION)
+        .filter((i) => i.type !== DELETION_TYPE && !this.covered(channel, i))
         .map((i) => ({ ...view(i), ...state(k, i) }));
-      const refused = (this.#refused.get(k) ?? [])
-        .filter((i) => i.kind !== KIND_DELETION)
-        .map((i) => ({
-          ...view(i),
-          state: "refused" as const,
-        }));
+      const refused = (this.#refused.get(k) ?? []).map(({ item, code }) => ({
+        ...view(item),
+        state: "refused" as const,
+        ...(code !== undefined && { code }),
+        ...(item.type === DELETION_TYPE && { targets: deletionOf(item)?.targets ?? [] }),
+      }));
       return { do: "outbox", channel, items: [...items, ...refused] };
     });
     this.#changed.clear();

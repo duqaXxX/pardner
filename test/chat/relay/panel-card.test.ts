@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CardRequest } from "../../../src/chat/relay/card.ts";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { ProfileCard } from "../../../src/protocol/profile.ts";
 import { hex } from "../../protocol/bot.ts";
 import { icon } from "../../support/icon.ts";
@@ -29,7 +30,7 @@ async function asked(
     return held;
   };
   setup(r);
-  const item = r.prompt({ text: "/card", open: true, panel: "card", ...content }, r.bot.id, files);
+  const item = r.control({ panel: "card", ...content }, r.bot.id, files);
   await r.feed();
   for (const asked of r.fetching.asked) {
     const blob = (item.files as { id: Uint8Array; blob: Uint8Array }[]).find(
@@ -40,7 +41,7 @@ async function asked(
   }
   await r.echo();
   await wait();
-  const [answer] = r.queued.filter((q) => q.draft.kind === 5);
+  const [answer] = r.queued.filter((q) => rowOf(q.draft) === "control-answer");
   return { r, requests, answer, said: JSON.parse(answer?.draft.content ?? "{}") };
 }
 
@@ -69,8 +70,7 @@ test("two card requests are applied in the order they are read, each before anyt
     seen.push(request.card.name);
     return {};
   };
-  for (const name of ["first", "second"])
-    r.prompt({ text: "/card", open: true, panel: "card", card: { name } });
+  for (const name of ["first", "second"]) r.control({ panel: "card", card: { name } });
   await r.feed();
   await r.echo();
   await wait();
@@ -78,10 +78,11 @@ test("two card requests are applied in the order they are read, each before anyt
 });
 
 test("a card request that does not read, or that the bot could not store, changes nothing and says so", async () => {
+  // A name over the table's limit makes the whole control unreadable (messages design 11).
   const bad = await asked({ card: { name: "a".repeat(33) } });
   assert.deepEqual(bad.requests, []);
-  assert.equal(bad.said.markdown, texts.CARD_REFUSED);
-  assert.equal(bad.answer?.draft.files, undefined);
+  assert.equal(bad.answer, undefined);
+  assert.ok(bad.r.seq.items.some((m) => rowOf(m.header) === "not-run"));
   const noFile = await asked({ card: { picture: true } });
   assert.deepEqual([noFile.requests, noFile.said.markdown], [[], texts.CARD_REFUSED]);
   const unstored = await asked({ card: { name: "Rosie" } }, [], undefined, (r) => {

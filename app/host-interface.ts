@@ -15,22 +15,21 @@
  */
 
 import type { Note } from "../src/notification/notes.ts";
-import { MODES } from "../src/protocol/bot-state.ts";
-import { MAX_NOTE, WORK_STATES, type WorkState } from "../src/protocol/fields.ts";
+import { MODES, planBeside } from "../src/protocol/bot-state.ts";
+import type { EntryTextRefusal } from "../src/protocol/entry-text.ts";
 import { MAX_BLOB, SEAL_OVERHEAD } from "../src/protocol/files.ts";
 import { NOTIFY_TOGGLES } from "../src/protocol/notify-toggles.ts";
-import { MAX_CHANNEL_NAME, MAX_ICON } from "../src/protocol/profile.ts";
+import { MAX_CHANNEL_NAME, MAX_ICON } from "../src/protocol/profile-rules.ts";
 import {
   isPushToken,
   isPushTopic,
   PUSH_ENVELOPE_MAX,
   PUSH_ENVIRONMENTS,
 } from "../src/protocol/push.ts";
-import type { Entry } from "./composer-rules.ts";
-import type { JoinValues } from "./join-code.ts";
 import {
   bytes,
   codePoints,
+  type Form,
   flag,
   hex,
   int,
@@ -45,7 +44,17 @@ import {
   union,
   visibleCodePoints,
   word,
-} from "./shape.ts";
+} from "../src/protocol/shape.ts";
+import type { RowName } from "../src/protocol/table.ts";
+import {
+  MAX_NOTE,
+  PANELS,
+  REPOSITORY_LIMIT,
+  RUN_LIMIT,
+  WORK_STATES,
+  type WorkState,
+} from "../src/protocol/words.ts";
+import type { Entry } from "./composer-rules.ts";
 import { isAnswerWord } from "./word-rules.ts";
 
 /** What a thread asks of the owner: a request waits for an answer, or a reply is not read once the turn is over (`attentionOf`, the board's own rules). */
@@ -70,11 +79,8 @@ export const FIT = { least: 100, most: 4000 } as const;
 export const MAX_PICTURE = MAX_ICON;
 /** A bot's avatar, which the app alone keeps: a 256 pixel PNG of noise is 263,473 bytes (P9 design 4.1). */
 export const MAX_BOT_AVATAR = 300_000;
-/**
- * The longest text of a join code (`join-code.ts`), in UTF-16 units: what `devices:qr` draws and what
- * a scanned code may hold. The longest values the three fields take stay well under it.
- */
-export const MAX_JOIN_CODE = 1024;
+/** The longest text `devices:qr` draws, in UTF-16 units: an entry's text is about 170. */
+export const MAX_QR_TEXT = 1024;
 /** The picked picture file `picture:convert` takes. */
 export const MAX_PICTURE_SOURCE = 32_000_000;
 /** A message's files at most: the contract's own limit of `channels:send`. */
@@ -96,11 +102,11 @@ const channelName = text(MAX_CHANNEL_NAME, 1);
 const ref = object({ device: id, name: hex(16) });
 const file = object({ bytes: bytes(MAX_FILE), type: text(255, 1), name: text(255, 1) });
 // A folder's name, which is how a subfolder holding a repository is named.
-const folderName = text(255, 1);
+const folderName = text(REPOSITORY_LIMIT, 1);
 // Every toggle of `NOTIFY_TOGGLES`, so that one added there is taken here too
 const notifyFlags = Object.fromEntries(
   NOTIFY_TOGGLES.map((toggle) => [toggle, maybe(flag)]),
-) as Record<(typeof NOTIFY_TOGGLES)[number], ReturnType<typeof maybe<boolean>>>;
+) as Record<(typeof NOTIFY_TOGGLES)[number], Form<boolean | undefined>>;
 const subject = object({ channel: id, thread: maybe(text(200)), repository: maybe(folderName) });
 /**
  * A thread that has its own window: its channel, and the thread's key as the pages hold it (`refKey` of its root). The fields of a thread
@@ -109,7 +115,7 @@ const subject = object({ channel: id, thread: maybe(text(200)), repository: mayb
 export const detachedThread = { channel: id, thread: text(200, 1) };
 export type DetachedThread = { [K in keyof typeof detachedThread]: Of<(typeof detachedThread)[K]> };
 const about = maybe(subject); // a panel request's subject
-/** The bounds of the three fields of a join (`join-code.ts` reads a scanned code by them too). */
+/** The bounds of the three fields of a recovery. */
 export const address = text(255, 1);
 export const relayKey = text(200, 1);
 export const person = text(256, 1);
@@ -234,7 +240,7 @@ const textMessage = {
 };
 /**
  * What a new thread starts with, chosen in its window (new thread window design, section 4): the four values of a channel's defaults, in
- * the wire shape of kind 8 (`SessionChoice`): plan with bypass is mode `bypass` with `plan: true`, and `plan` is `true` beside `bypass` alone.
+ * the wire shape of a channel's state (`SessionChoice`): plan with bypass is mode `bypass` with `plan: true`, and `plan` is `true` beside `bypass` alone.
  * The two texts are counted in code points and refuse the hidden ones, as the bot's reader of a start does (`defaultsOf`).
  */
 const startFields = object({
@@ -245,8 +251,7 @@ const startFields = object({
 });
 export type StartChoice = Of<typeof startFields>;
 const startChoice: Shape<StartChoice> = {
-  is: (v): v is StartChoice =>
-    startFields.is(v) && (v.plan === undefined || (v.plan === true && v.mode === "bypass")),
+  is: (v): v is StartChoice => startFields.is(v) && planBeside(v.plan, v.mode),
 };
 const promptMessage = {
   is: word("prompt"),
@@ -255,17 +260,13 @@ const promptMessage = {
   thread: maybe(ref),
   text: text(MAX_TEXT),
   images: maybe(imageList),
-  control: maybe(flag), // a word of the channel, such as `/bind`
-  open: maybe(flag),
-  panel: maybe(text(64)), // a panel's request, through the Panels channel
   start: maybe(startChoice), // a new thread's own start: the main process writes it (`start:send`), no page's send carries one
-  about,
 };
 
 /**
- * What a panel's request carries beside its word (kind 2 with `panel`, `src/chat/relay/inbound.ts`):
- * `channels:send`'s alone, so a composer's draft carries none. A title and a text have the frame's
- * length, so that the writer's `too-long` and the bot's own limits are what answer a long one.
+ * What a panel's request carries beside its name (a control with `panel`, messages design 9): `channels:send`'s alone, so a
+ * composer's draft carries none. A title and a text have the frame's length, so that the writer's `too-long` and the bot's own
+ * limits are what answer a long one.
  */
 const panelFields = {
   sha: maybe(text(64, 1)), // `commit`
@@ -282,7 +283,7 @@ const panelFields = {
     record(union(text(MAX_TEXT), list(text(MAX_TEXT), 65_536), list(flag, 65_536)), 256),
   ),
   // `agent` (#617), the two below: the run its step's line names, and, after the first answer, what the agent's view already holds
-  run: maybe(text(256, 1)),
+  run: maybe(text(RUN_LIMIT, 1)),
   have: maybe(text(4096, 1)),
   // `card` (bot card design 2): the changed fields, and a Mac's old copy, which counts while the bot holds no card.
   // `picture: true` names the request's one file.
@@ -302,22 +303,44 @@ const panelFields = {
   ),
 };
 
+/** A button's or a menu's command to a bot, with its fields (messages design 9): a `set`, a `stop`, an `open` or a panel's request. */
+const controlMessage = {
+  is: word("control"),
+  channel: id,
+  bot: id,
+  thread: maybe(ref),
+  do: maybe(word("set", "stop", "open")),
+  folder: maybe(union(only(null), text(4096, 1))), // of a `set`: null sets none
+  model: maybe(visibleCodePoints(128, 1)),
+  effort: maybe(visibleCodePoints(32, 1)),
+  plan: maybe(flag),
+  bypass: maybe(flag),
+  path: maybe(text(MAX_TEXT, 1)), // of an `open`
+  panel: maybe(word(...PANELS)),
+  text: maybe(text(MAX_TEXT)), // the panel `word`'s: the line the owner typed
+  about,
+  ...panelFields,
+  files: list(file, MAX_FILES),
+};
+
 /** A message a page asks the link to write: the link makes the content and the header's `thread`. */
 const outgoing = union(
-  // Kind 1, a text (a composer with no bot)
+  // A text (a composer with no bot)
   object({ ...textMessage, files: list(file, MAX_FILES) }),
-  // Kind 2, a prompt to a bot
-  object({ ...promptMessage, ...panelFields, files: list(file, MAX_FILES) }),
-  // Kind 11, the thread's note (thread fields design 5): the link makes the field message of the root `thread` names; empty removes it
+  // A prompt to a bot
+  object({ ...promptMessage, files: list(file, MAX_FILES) }),
+  // A command of a button or a menu
+  object(controlMessage),
+  // The thread's note (thread fields design 5): the link makes the field message of the root `thread` names; empty removes it
   object({ is: word("note"), channel: id, thread: ref, text: codePoints(MAX_NOTE) }),
-  // Kind 11, the thread's state (thread state design 4): the link makes the field message of the root `thread` names
+  // The thread's state (thread state design 4): the link makes the field message of the root `thread` names
   object({
     is: word("state"),
     channel: id,
     thread: ref,
     state: word("active", "verify", "publish", "done"),
   }),
-  // Kind 10, the owner's answer to a bot's request, in a card's own words
+  // The owner's answer to a bot's request, in a card's own words
   object({
     is: word("reply"),
     channel: id,
@@ -328,7 +351,6 @@ const outgoing = union(
       object({
         type: word("question"),
         answers: maybe(record(union(text(MAX_TEXT), list(text(MAX_TEXT), 16)), 16)), // absent skips
-        notes: record(text(MAX_TEXT), 16),
       }),
       object({ type: word("shell"), run: flag }),
       object({ type: word("hold"), send: flag }),
@@ -624,19 +646,18 @@ export const REQUESTS = {
     object({ name: maybe(codePoints(64, 1)), picture: maybe(bytes(MAX_PICTURE)) }),
   ),
 
-  // Pairing: a first device, a joining one, a recovery
-  "pairing:set-up": toLink(
-    "setUp",
-    object({ address, relayKey, secret: text(256, 1), name: maybe(codePoints(64, 1)) }),
-  ),
-  "pairing:retype-secret": toLink("retypeSecret", object({ text: text(256, 1) })),
+  // Pairing: an entry by one text, and a recovery
   "pairing:cancel": toLink("cancel", object({ confirmedUnreachable: flag })),
   "pairing:pair-again": toLink("pairAgain", null),
   "pairing:retry": toLink("retry", null),
-  "pairing:join": toLink("join", object({ address, relayKey, person, name: codePoints(64, 1) })),
   "pairing:recover": toLink("recover", object({ person, address, relayKey })),
-  // The text of a scanned QR code, of which the link alone says whether it is a join code (`join-code.ts`)
-  "pairing:read-code": toLink("readJoinCode", object({ text: text(MAX_TEXT) })),
+  // A text of an entry just scanned or pasted (entry design 7 and 9); `name` is the person's, which the first device's text asks
+  "pairing:enter": toLink(
+    "enterText",
+    object({ text: text(MAX_TEXT), pasted: flag, name: maybe(codePoints(64, 1)) }),
+  ),
+  // `Yes` to "Does your other device say it is added?", at phase `entering` with `asking`
+  "pairing:confirm-entry": toLink("confirmEntry", null),
   // The devices the person kept, of those the list showed: none after `Yes`. The protocol bounds no device count and the link keeps
   // only the ids it showed, so the shape's bound is an input limit, never one a long list can pass.
   "pairing:answer-devices": toLink("answerDevices", object({ kept: list(id, 65_536) })),
@@ -654,8 +675,9 @@ export const REQUESTS = {
   "pairing:recovery-key": toLink("recoveryKey", null),
 
   // Devices and bots
-  "devices:inspect": toLink("inspectDevice", object({ pairingString: text(4096, 1) })),
-  "devices:confirm-add": toLink("confirmAdd", object({ token: text(64, 1) })),
+  "devices:entry-open": toLink("openEntry", null),
+  "devices:entry-add": toLink("addEntry", object({ code: text(64, 1) })),
+  "devices:entry-leave": toLink("leaveEntry", null),
   "devices:confirm-removal": toLink(
     "confirmRemoval",
     object({ chosen: list(id, 256), clicked: id }),
@@ -680,8 +702,8 @@ export const REQUESTS = {
   ),
   "push:leave": toLink("pushLeave", object({ leaving: flag })),
   "push:read": toLink("pushRead", object({ envelopes: list(bytes(PUSH_ENVELOPE_MAX), 4096) })),
-  // The QR code of a join code's text, as PNG bytes: the main process draws it (`desktop/native/`)
-  "devices:qr": toMain("deviceQr", object({ text: text(MAX_JOIN_CODE, 1) })),
+  // The QR code of an entry's text, as PNG bytes: the main process draws it (`desktop/native/`)
+  "devices:qr": toMain("deviceQr", object({ text: text(MAX_QR_TEXT, 1) })),
   // An absent name or description clears it
   "bots:set-note": toLink(
     "setBotNote",
@@ -832,8 +854,7 @@ export const REQUESTS = {
     }),
   ),
   "clipboard:write": toMain("writeClipboard", object({ text: text(MAX_TEXT) })),
-  // The iPhone's alone (design M8): the system's share sheet and the camera's scanner, each answered once it closed
-  "share:open": toMain("shareText", object({ text: text(MAX_TEXT, 1) })),
+  // The iPhone's alone (design M8): the camera's scanner, answered once it closed
   "qr:scan": toMain("scanCode", null),
   // With a `place`, for the main and composer windows alone, the files go to that place's draft (P7 plan 5.5)
   "dialog:open": toMain(
@@ -984,21 +1005,14 @@ type Ended = { is: "ended" };
 type Kind = "app" | "bot";
 /** What a pairing form refused. */
 export type Entered = {
-  refused?: "address" | "relayKey" | "enrolmentSecret" | "person" | "name" | "notReady";
+  refused?: "address" | "relayKey" | "person" | "name" | "notReady";
   /** Why the act failed, the whole sentence to show. */
   failed?: string;
 };
 export type Sent = { is: "queued"; name: string } | Why | Ended | { is: "not-saved" };
 export type DeviceRefusal =
   | {
-      is:
-        | "not-a-pairing-string"
-        | "bad-name"
-        | "other-person"
-        | "already-added"
-        | "not-ready"
-        | "entry-pending"
-        | "removal-running";
+      is: "other-person" | "already-added" | "not-ready" | "entry-pending" | "removal-running";
     }
   | { is: "failed"; why: string };
 export interface Prefs {
@@ -1047,13 +1061,10 @@ export interface Results {
     version: string;
     /** The commit a development app was packed from; a release has none. */
     build?: string;
-    computerName: string;
     userName: string;
     /** The device's camera can scan a QR code: an iPhone's alone, absent elsewhere. */
     scans?: true;
   };
-  "pairing:set-up": Entered;
-  "pairing:retype-secret": Entered & { retyped?: boolean };
   // `why` is the whole sentence to show
   "pairing:cancel":
     | {
@@ -1062,10 +1073,15 @@ export interface Results {
     | { is: "failed"; why: string };
   "pairing:pair-again": boolean;
   "pairing:retry": boolean;
-  "pairing:join": Entered;
   "pairing:recover": Entered;
-  "pairing:read-code": JoinValues | null; // null when the text is no join code
-  "share:open": undefined;
+  // `asksName`: the first device's text, to send again with the person's name. `retyped`: its secret, taken while enrolling.
+  "pairing:enter": {
+    refused?: Entered["refused"] | EntryTextRefusal | "first-device" | "device-text";
+    failed?: string;
+    asksName?: true;
+    retyped?: boolean;
+  };
+  "pairing:confirm-entry": undefined;
   "qr:scan": Scanned;
   "pairing:answer-devices": boolean;
   "pairing:answer-new-key": Entered;
@@ -1078,10 +1094,11 @@ export interface Results {
   "pairing:sheet-answer": undefined;
   "pairing:key-answer": undefined;
   "pairing:recovery-key": Uint8Array | null; // null when no sheet is showing
-  "devices:inspect":
-    | { is: "candidate"; token: string; kind: Kind; name: string; shortForm: string }
-    | { is: "refused"; refusal: DeviceRefusal };
-  "devices:confirm-add": { refused?: DeviceRefusal };
+  /** `text`: what to show, as characters and as a QR. A secret: it is this answer's alone, in no state other windows hear. */
+  "devices:entry-open": { text?: string; refused?: DeviceRefusal };
+  /** `ended`: the text's hour is over, or its page was left. */
+  "devices:entry-add": { refused?: DeviceRefusal | { is: "wrong-code" | "ended" } };
+  "devices:entry-leave": undefined;
   "devices:confirm-removal": {
     refused?:
       | "nothing-chosen"
@@ -1091,7 +1108,7 @@ export interface Results {
       | "not-ready"
       | { failed: string };
   };
-  "devices:handoff": { relayAddress: string; relayKey: string; person: string } | null;
+  "devices:handoff": { person: string } | null;
   "push:register": undefined;
   /** `taken`: the relay accepted the removal; `left`: it was not sent or not accepted. */
   "push:leave": "taken" | "left";
@@ -1252,7 +1269,8 @@ export interface Candidate {
   root?: number;
   sender: string;
   time: number;
-  kind: number;
+  /** The row of the message (`items.ts`, `rowOf`). */
+  row: RowName;
   name: string;
 }
 
@@ -1271,19 +1289,28 @@ export type Phase =
   // The recovery key to write down is `pairing:recovery-key`'s; the answer, `pairing:sheet-answer`. `recovering`: a recovery's new key.
   | { is: "sheet"; context: string; recovering?: true }
   | { is: "enrolling"; asksSecret: boolean }
-  | { is: "joining"; pairingString: string; shortForm: string; waiting: boolean; name: string }
+  // Entering by a text, until this device reads itself in the log; `pairing:cancel` ends it. `code` is there from the relay's
+  // first `waiting`; `asking`: the question after a paste; `closed`: the relay's last answer; `unanswered`: the relay gave none;
+  // `unlisted`: a read of the log did not hold this device, or failed, and the knock goes on.
+  | {
+      is: "entering";
+      address: string;
+      name: string;
+      code?: string;
+      asking: boolean;
+      reading: boolean; // the log is being read
+      closed: boolean;
+      unanswered: boolean;
+      unlisted?: true;
+    }
   | { is: "recovering"; step: RecoveryStep }
   | { is: "put-back" | "link-faulted"; advice: string }
   | {
       is: "fault";
-      kind:
-        | "malformed-store"
-        | "newer-store"
-        | "keys-without-store"
-        | "join-mismatch"
-        | "join-unmade"
-        | "failed";
+      kind: "malformed-store" | "newer-store" | "keys-without-store" | "failed";
       advice: string;
+      /** Of a `failed` fault that Retry alone would not end: `Pair again` is offered beside it. */
+      pairAgain?: true;
     };
 /** The phase of a fault that no other kind names, which says `advice`. */
 export const failedPhase = (advice: string): Phase => ({ is: "fault", kind: "failed", advice });
@@ -1340,11 +1367,17 @@ export interface DeviceRow {
   active: boolean;
   isThisMac: boolean;
   seenAt?: number;
-  onlyHolderEpochs: number;
   addedWhileRemoving: boolean;
   isEarlierKeys: boolean;
 }
+/** The page that lets a device or a bot in (entry design 6), while it is open. */
+export interface EntryPage {
+  step: "open" | "asked" | "adding" | "added" | "connected" | "not-added" | "ended";
+  /** Who asks to join, from `asked` on. */
+  device?: { name: string; kind: Kind };
+}
 export interface DevicesState {
+  entry?: EntryPage;
   rows: DeviceRow[];
   pendingEntry: boolean;
   pendingAddName?: string;
@@ -1370,13 +1403,20 @@ export interface PendingCard {
 }
 export interface OutboxItem {
   name: string;
-  kind: number;
+  /** The message's header: its type, its topic and whether it closes what it names; a deletion's type is 0. */
+  type: number;
+  topic: number;
+  closes: boolean;
   to?: string;
   re?: Ref;
   thread?: Ref;
   content: string;
   state: "waiting" | "sent" | "refused";
   files: { name: string; type: string }[];
+  /** On a `refused` item: the relay's result, when one refused it. */
+  code?: number;
+  /** On a refused deletion: the messages it named; none for the deletion of a channel. */
+  targets?: Ref[];
   sent?: number;
   size?: number;
 }
@@ -1384,7 +1424,6 @@ export interface ChannelsState {
   creating?: string;
   outboxes: Record<string, OutboxItem[]>;
   refusal?: { channel: string; code: number };
-  faulted: string[];
   /** The channels the link could not read (the protocol's `channels-unreadable`): the whole list, replaced as it changes. A send there is not refused. */
   unreadable: string[];
   undelivered: Record<string, OutboxItem[]>;
@@ -1428,7 +1467,15 @@ export interface Events {
   // version or none declared; `silent`: the relay did not answer the ask, so it never will until the mark clears
   "link:relay": {
     reachable: boolean;
-    relay?: { address: string; key: string; version?: string; minApp?: string; silent?: true };
+    relay?: {
+      address: string;
+      key: string;
+      version?: string;
+      minApp?: string;
+      silent?: true;
+      /** The link stopped until a newer Pardner: the relay refused this one, or holds an entry this one cannot read. */
+      update?: "required" | "to-go-on";
+    };
   };
   "link:devices": DevicesState;
   "link:channels": ChannelsState;
@@ -1586,7 +1633,8 @@ export const WINDOWS = {
     // The columns at their least widths (sidebar 200, conversation 420, panel 320) and two 1 px dividers; 560 high.
     least: { width: 942, height: 560 },
     may: names(
-      "app:info pairing:set-up pairing:retype-secret pairing:cancel pairing:pair-again pairing:retry pairing:join",
+      "app:info pairing:cancel pairing:pair-again pairing:retry",
+      "pairing:enter pairing:confirm-entry",
       "pairing:recover pairing:answer-devices pairing:answer-new-key pairing:another-key pairing:quit-recovery",
       "pairing:recovery-done pairing:earlier-key pairing:give-up pairing:sheet-answer pairing:key-answer pairing:recovery-key",
       "channels:create channels:alone",
@@ -1609,14 +1657,16 @@ export const WINDOWS = {
     ...kind("app://settings", "settings", { width: 900, height: 720 }, false),
     least: { width: 760, height: 560 },
     may: names(
-      "devices:inspect devices:confirm-add devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
+      "devices:confirm-removal devices:handoff devices:qr pairing:change-relay profile:set",
+      "devices:entry-open devices:entry-add devices:entry-leave",
       "pairing:pair-again channels:person-name-fits window:open dialog:open picture:convert prefs:set login-item:get",
+      "channels:acknowledge",
       "sections:arrange",
       `login-item:set notifications:access versions:act clipboard:write ${SYNC} ${SYSTEM}` as const,
     ),
-    // No channel is drawn here, so none is heard of.
+    // `link:channels` is for the names and settings the relay refused (messages design 10).
     hears: names(
-      "window:content-changed versions:changed link:light link:present link:relay link:devices link:reading prefs:changed",
+      "window:content-changed versions:changed link:light link:present link:relay link:devices link:channels link:reading prefs:changed",
     ),
   },
   form: {
@@ -1624,7 +1674,7 @@ export const WINDOWS = {
     // `setup:step` is a set-up's alone, `start:send` the message window's, and `window:open` a channel's settings form's (`senderMayCall`)
     may: names(
       "channels:create channels:set-name bots:set-note bots:set-card",
-      `dialog:open picture:convert window:fit setup:step start:send window:open channels:send ${SYNC} ${SYSTEM}` as const,
+      `dialog:open picture:convert window:fit setup:step start:send window:open channels:send channels:acknowledge ${SYNC} ${SYSTEM}` as const,
     ),
     // `versions:changed` is for the Edit bot form, which shows the bot's version.
     hears: names(`versions:changed link:light link:present ${LIVE}` as const),
@@ -1700,7 +1750,8 @@ export const WINDOWS = {
   phone: {
     ...kind("app://phone", "phone", { width: 393, height: 852 }, false),
     may: names(
-      "app:info pairing:join pairing:read-code pairing:cancel pairing:pair-again pairing:retry qr:scan share:open",
+      "app:info pairing:cancel pairing:pair-again pairing:retry qr:scan",
+      "pairing:enter pairing:confirm-entry",
       `${MESSAGES} files:fetch history:page history:floor history:drop channels:alone` as const,
       "composer:draft composer:set composer:attach composer:remove composer:send composer:dismiss composer:settled",
       "composer:close-update composer:setup composer:start start:send",
@@ -1778,35 +1829,28 @@ export const setupOf = (kind: WindowKind, binding: Binding | null) =>
     ? { channel: binding.channel, bot: binding.bot }
     : undefined;
 
-/** What a set-up's window sends of the form kind's list; its `channels:send` is one of the words below. */
+/** What a set-up's window sends of the form kind's list; its `channels:send` is a `set` of its bot (`maySetUp`). */
 const SETUP: readonly Channel[] = names(
-  `setup:step channels:send window:fit ${SYSTEM} ${SYNC}` as const,
+  `setup:step channels:send channels:acknowledge window:fit ${SYSTEM} ${SYNC}` as const,
 );
-const LINE = "[^\\p{Cc}\\u2028\\u2029]";
-/**
- * The words of a set-up, each the whole of a one line prompt: the folder, and what
- * new threads start with, with the lengths the contract gives a model and an effort.
- */
-const SETUP_WORD = new RegExp(
-  `^/(?:bind [^\\s\\p{Cc}]${LINE}{0,4095}|model [^\\s\\p{Cc}]${LINE}{0,127}|effort [^\\s\\p{Cc}]${LINE}{0,63}|(?:plan|bypass) (?:on|off))$`,
-  "u",
-);
+/** The fields a set-up's `set` may hold: the folder, and what new threads start with. */
+const SETUP_FIELDS = "is channel bot do folder model effort plan bypass files".split(" ");
 
-/** Whether `argument` is a set-up's word to its bot in its channel: a control prompt with nothing else in it. */
+/** Whether `m` holds nothing but the fields of `held`. */
+const holdsOnly = (m: Record<string, unknown>, held: readonly string[]): boolean =>
+  Object.entries(m).every(([key, value]) => value === undefined || held.includes(key));
+
+/** Whether `argument` is a set-up's `set` to its bot in its channel: a control with nothing else in it. */
 function maySetUp(bound: { channel: string; bot: string }, argument: unknown): boolean {
   const m = messageOf(argument);
-  if (m.is !== "prompt" || typeof m.text !== "string" || !SETUP_WORD.test(m.text)) return false;
   return (
+    m.is === "control" &&
+    m.do === "set" &&
     m.channel === bound.channel &&
     m.bot === bound.bot &&
-    m.control === true &&
-    // Not `marksPanel`: a set-up's word may say `open: false`.
-    !m.open &&
-    !namesPanel(argument) &&
-    m.thread === undefined &&
-    m.start === undefined &&
+    m.folder !== null && // a set-up binds a folder and never sets none
     (m.files as unknown[]).length === 0 &&
-    ((m.images as unknown[] | undefined) ?? []).length === 0
+    holdsOnly(m, SETUP_FIELDS)
   );
 }
 
@@ -1848,32 +1892,19 @@ const messageOf = (argument: unknown): Record<string, unknown> =>
   (argument as { message?: Record<string, unknown> } | undefined)?.message ?? {};
 
 /**
- * Whether `m` is the whole of a request of the panel `panel`: the prompt `/<panel>` (or a text `takes` answers for) with that panel
- * and `open`, no thread, no `control`, no start, no attachment and no panel field but `fields`. A daemon word in any other text
- * (`/bypass on`, `/bind`, `!ls`) would run with no confirmation.
+ * Whether `m` is the whole of a request of the panel `panel`: a control with that panel, no command, no thread, no attachment
+ * and no field but its subject and `fields`. A `set` would run with no confirmation.
  */
-function isPanelRequest(
-  m: Record<string, unknown>,
-  panel: string,
-  fields: string[],
-  takes: (text: string) => boolean = (text) => text === `/${panel}`,
-): boolean {
+function isPanelRequest(m: Record<string, unknown>, panel: string, fields: string[]): boolean {
   return (
-    m.is === "prompt" &&
-    typeof m.text === "string" &&
-    takes(m.text) &&
+    m.is === "control" &&
     m.panel === panel &&
-    m.open === true &&
-    !m.control &&
-    m.thread === undefined &&
-    m.start === undefined &&
     (m.files as unknown[]).length === 0 &&
-    ((m.images as unknown[] | undefined) ?? []).length === 0 &&
-    PANEL_FIELDS.every((field) => m[field] === undefined || fields.includes(field))
+    holdsOnly(m, ["is", "channel", "bot", "panel", "about", "files", ...fields])
   );
 }
 
-/** Whether `argument` is a prompt the issue window sends: the request of `issue` or of `issue-templates`. */
+/** Whether `argument` is a request the issue window sends: of `issue` or of `issue-templates`. */
 function mayAskIssue(argument: unknown): boolean {
   const m = messageOf(argument);
   return isPanelRequest(m, "issue", ISSUE_FIELDS) || isPanelRequest(m, "issue-templates", []);
@@ -1891,9 +1922,11 @@ const namesPanel = (argument: unknown): boolean => {
   return asksPanel(argument) || m.panel !== undefined || m.about !== undefined;
 };
 
-/** Whether a message to send holds anything of a panel's request: what makes the bot answer with its machine's data. */
-const marksPanel = (argument: unknown): boolean =>
-  namesPanel(argument) || messageOf(argument).open !== undefined;
+/** Whether a message to send asks for data of the bot's machine: a panel's request, or an `open` of a path. */
+const marksPanel = (argument: unknown): boolean => {
+  const m = messageOf(argument);
+  return namesPanel(argument) || m.do === "open" || m.path !== undefined;
+};
 
 /**
  * Whether the phone's page may send `argument` by `request`: it draws no panel but an agent's view (#617) and the card of a word's
@@ -1907,7 +1940,7 @@ function mayFromPhone(request: Channel, argument: unknown): boolean {
   if (request !== "channels:send") return false;
   return (
     (m.run !== undefined && isPanelRequest(m, "agent", AGENT_FIELDS)) ||
-    isPanelRequest(m, "word", [], isAnswerWord)
+    (isPanelRequest(m, "word", ["text"]) && typeof m.text === "string" && isAnswerWord(m.text))
   );
 }
 
@@ -1970,16 +2003,17 @@ function mayFromThread(binding: Binding | null, request: Channel, argument: unkn
  * in an agent's view's request (`mayFromPhone`);
  * a file's window is opened by the main and thread windows alone; a thread's window is narrowed further by
  * `mayFromThread`; and the issue window (a form a broken page
- * could use) writes only the prompts of `mayAskIssue` and names no channel or bot but its own, and
+ * could use) writes only the requests of `mayAskIssue` and names no channel or bot but its own, and
  * no subject but the one it was opened with. An issue window with no binding may send nothing.
  *
  * The phone's page is bound to nothing and draws every screen: of the windows it opens a set-up's screen alone (the others are its
  * own), and it tells that set-up's steps and the message screen's Send, which the main process holds to the screen it follows. Of
- * the panels it asks the agent's alone, and no send of it carries `open`, `panel`, `about` or a panel's field otherwise.
+ * the panels it asks the agent's and a word's answer alone, and no send of it carries an `open`, a `path`, a `panel`, an
+ * `about` or a panel's field otherwise.
  *
  * The form kind's rules hang on the binding, since its other forms have none. A set-up (it draws a
- * bot's folder list and can send `/bypass on`) sends only what `SETUP` lists, and its words; no
- * other form tells a set-up's step. The composer's window opens no window (its set-up goes through
+ * bot's folder list and can set bypass) sends only what `SETUP` lists, and its `set`, and takes off the link only what its own
+ * sends queued (`queued`); no other form tells a set-up's step. The composer's window opens no window (its set-up goes through
  * `composer:setup`); of the forms, only a channel's settings open one, a set-up of their channel. `start:send` is a bound
  * form's: the message window is one, and the main process answers it only to the window it follows. No page's send carries a `start`.
  *
@@ -1991,6 +2025,7 @@ export function senderMayCall(
   binding: Binding | null,
   request: Channel,
   argument: unknown,
+  queued: ReadonlySet<string> = new Set(),
 ): boolean {
   if (!(WINDOWS[kind].may as readonly Channel[]).includes(request)) return false;
   // The two windows that draw a thread: the main window's panel and a thread's own.
@@ -2016,9 +2051,16 @@ export function senderMayCall(
   if (kind === "menu-panel" && request === "sections:arrange") return actOf(argument) === "notify";
   if (kind === "phone") return mayFromPhone(request, argument);
   const setup = setupOf(kind, binding);
-  if (setup)
+  if (setup) {
+    // It takes away the refusal of its own `set` alone, which it says itself (messages design 10).
+    if (request === "channels:acknowledge") {
+      const { channel, names } = argument as ArgOf<"channels:acknowledge">;
+      return channel === setup.channel && names.every((name) => queued.has(name));
+    }
     return SETUP.includes(request) && (request !== "channels:send" || maySetUp(setup, argument));
-  if (request === "setup:step") return false;
+  }
+  if (request === "setup:step" || (kind === "form" && request === "channels:acknowledge"))
+    return false;
   // The message window is a form bound to its channel; the main process follows one window, so this only keeps the other forms out.
   if (request === "start:send") return binding !== null;
   // A pick with a place fills a composer's draft: the windows that hold one alone may ask it.

@@ -3,9 +3,11 @@
  * summary, the `Status` entry of the block's right click, where no session stands neither, and a status that changes drawing its own block
  * alone. The pick's own moves are the head's tests (`thread/state.window.ts`). Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
@@ -86,7 +88,7 @@ test("a right click on a session's block offers Status, and a pick is written an
       [CHANNEL_ID]: [
         {
           name: NAME,
-          kind: 11,
+          ...head("state"),
           thread: refOfKey(keyOf(talk.prompt)),
           content: JSON.stringify({ state: "verify" }).padEnd(32),
           state: "waiting",
@@ -94,7 +96,6 @@ test("a right click on a session's block offers Status, and a pick is written an
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -111,9 +112,14 @@ test("a text between people with replies and a typed word have a summary or none
   const talk = new Talk();
   talk.answer();
   const said = talk.said("Shall we ship?", ALICE);
-  talk.put(1, ALICE, { markdown: "Yes." }, { thread: said });
+  talk.put("text", ALICE, { markdown: "Yes." }, { thread: said });
   const word = talk.prompted("/status");
-  talk.put(5, BOT, { markdown: "Idle.", session: false }, { re: word, thread: word });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: ["Idle."], session: false },
+    { re: talk.turnOf(word), thread: word },
+  );
   await column(talk);
   assert.equal(await count(page, `${block(said)} .pd-summary`), 1, "precondition: a summary");
   assert.equal(await count(page, `${block(said)} .pd-state`), 0);
@@ -130,13 +136,13 @@ test("a status that arrives draws its own block alone, and reads in its tag", as
   const talk = new Talk();
   talk.answer();
   const second = talk.prompted("and the other one");
-  talk.put(3, BOT, {}, { re: second, thread: second });
+  talk.put("started", BOT, {}, { re: second, thread: second });
   await column(talk);
   await settle();
   await page.eval("globalThis.__renders.length = 0");
   const from = talk.views.length;
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "done" },
     {
@@ -159,13 +165,13 @@ test("each status chip reads at 4.5:1 in both themes, on the block's ground, hov
   const talk = new Talk();
   talk.answer();
   const second = talk.prompted("the second one");
-  talk.put(3, BOT, {}, { re: second, thread: second });
+  talk.put("started", BOT, {}, { re: second, thread: second });
   const third = talk.prompted("the third one");
-  talk.put(3, BOT, {}, { re: third, thread: third });
+  talk.put("started", BOT, {}, { re: third, thread: third });
   const threads = { verify: talk.prompt, publish: second, done: third };
   for (const state of CHIP_STATES) {
     talk.put(
-      11,
+      "state",
       ALICE,
       { state },
       { thread: threads[state], re: [ALICE, 0xf1], field: { slot: "state", senderKind: "app" } },

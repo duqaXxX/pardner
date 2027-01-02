@@ -50,20 +50,21 @@ const inRoot = (selector: string) => `.pd-thread-root ${selector}`;
 
 test("the list draws the day, the opening message, the count of replies and the replies", async () => {
   const talk = session();
-  const reply = talk.put(1, BOT, { markdown: "Here it is." }, { re: talk.prompt, inThread: true });
+  talk.answer("Here it is.");
+  const reply = `.pd-thread-row[data-answer="${keyOf(talk.turn)}"]`;
   await list(page, talk);
   assert.deepEqual(await order(), ["pd-day", "pd-thread-row", "pd-thread-count", "pd-thread-row"]);
   assert.deepEqual(await texts(".pd-thread-count"), ["1 reply"]);
   assert.deepEqual(await texts(inRoot(".pd-msg-body")), ["@alpha go"]);
   assert.equal(await width(inRoot(".pd-avatar")), 32);
   assert.equal(await count(inRoot(".pd-bot-badge")), 0, "a person");
-  assert.deepEqual(await texts(`${messageRow(reply)} .pd-bot-badge`), ["Bot"]);
-  assert.equal(await width(`${messageRow(reply)} .pd-avatar`), 32);
+  assert.deepEqual(await texts(`${reply} .pd-bot-badge`), ["Bot"]);
+  assert.equal(await width(`${reply} .pd-avatar`), 32);
   // The opening message is no row the scroll holds.
   assert.equal(await count(".pd-thread-root[data-row]"), 0);
 
   const from = talk.views.length;
-  talk.put(1, ALICE, { markdown: "thanks" }, { inThread: true });
+  talk.put("text", ALICE, { markdown: "thanks" }, { inThread: true });
   await arrives(page, talk, from);
   assert.deepEqual(await texts(".pd-thread-count"), ["2 replies"]);
 });
@@ -74,7 +75,12 @@ test("a thread nothing has answered says no count, and a day word stands at each
   assert.deepEqual(await order(), ["pd-day", "pd-thread-row"]);
 
   const talk = session();
-  talk.put(1, BOT, { markdown: "next day" }, { inThread: true, time: START + 86_400_000 });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: ["next day"] },
+    { re: talk.turn, inThread: true, time: START + 86_400_000 },
+  );
   await list(page, talk);
   assert.deepEqual(await order(), [
     "pd-day",
@@ -197,7 +203,7 @@ test("the turn's length is a muted line of its own under the turn's last row, ne
 test("the turn's length shows when a person's message stands inside the turn", async () => {
   const talk = session();
   talk.line("Read: a.txt");
-  talk.put(1, ALICE, { markdown: "and one more thing" }, { inThread: true });
+  talk.put("text", ALICE, { markdown: "and one more thing" }, { inThread: true });
   talk.answer("Did both.");
   talk.turnEnd("5s");
   await list(page, talk);
@@ -225,8 +231,8 @@ test("an answer still being written has no word beside its head or under its tex
 
 test("a message under the same author and day has no head", async () => {
   const talk = session();
-  talk.put(1, ALICE, { markdown: "one" }, { inThread: true });
-  const second = talk.put(1, ALICE, { markdown: "two" }, { inThread: true });
+  talk.put("text", ALICE, { markdown: "one" }, { inThread: true });
+  const second = talk.put("text", ALICE, { markdown: "two" }, { inThread: true });
   await list(page, talk);
   assert.equal(await count(`${messageRow(second)} .pd-msg-head`), 0);
   assert.equal(await count(`${messageRow(second)} .pd-avatar`), 0);
@@ -235,9 +241,9 @@ test("a message under the same author and day has no head", async () => {
 test("a person's text and a bot's prose take the row in a thread, and so does the code", async () => {
   const talk = session();
   const long = "word ".repeat(200);
-  const mine = talk.put(1, ALICE, { markdown: long }, { inThread: true });
+  const mine = talk.put("text", ALICE, { markdown: long }, { inThread: true });
   const theirs = talk.put(
-    1,
+    "text",
     BOT,
     { markdown: `${long}\n\n\`\`\`\ncode\n\`\`\`` },
     { inThread: true },
@@ -260,7 +266,7 @@ const apart = async (above: string, below: string) =>
 
 test("the blocks of a reply stand 12 apart, a preview's body 6 under its head, and a message 20 under the one above", async () => {
   const talk = session();
-  const reply = (markdown: string) => talk.put(1, BOT, { markdown }, { inThread: true });
+  const reply = (markdown: string) => talk.put("text", BOT, { markdown }, { inThread: true });
   const first = reply("First, I read.");
   const read = talk.line("Read: a.txt");
   const second = reply("Then I wrote.");
@@ -273,8 +279,8 @@ test("the blocks of a reply stand 12 apart, a preview's body 6 under its head, a
     },
   });
   const third = reply("Done.");
-  const person = talk.put(1, ALICE, { markdown: "thanks" }, { inThread: true });
-  const again = talk.put(1, ALICE, { markdown: "and more" }, { inThread: true });
+  const person = talk.put("text", ALICE, { markdown: "thanks" }, { inThread: true });
+  const again = talk.put("text", ALICE, { markdown: "and more" }, { inThread: true });
   await list(page, talk);
   await page.click(`${lineRow(write)} .pd-call-toggle`);
   await page.until("document.querySelector('.pd-body') !== null");
@@ -309,9 +315,9 @@ test("a call that opens a bot's reply stands 8 under its head", async () => {
 test("a bot's notice is a compact line with its icon, and a person's text that says it is one is not", async () => {
   const talk = session();
   const where = { re: talk.prompt, inThread: true };
-  const stopped = talk.put(1, BOT, { say: "notice", markdown: "Stopped." }, where);
-  const done = talk.put(1, BOT, { say: "notice", markdown: "Done with `make`." }, where);
-  const forged = talk.put(1, ALICE, { say: "notice", markdown: "I am no notice." }, where);
+  const stopped = talk.put("text", BOT, { say: "notice", markdown: "Stopped." }, where);
+  const done = talk.put("text", BOT, { say: "notice", markdown: "Done with `make`." }, where);
+  const forged = talk.put("text", ALICE, { say: "notice", markdown: "I am no notice." }, where);
   await list(page, talk);
   const icon = (row: string) =>
     page.eval(`document.querySelector('${row} .pd-notice svg').dataset.icon`);
@@ -355,14 +361,19 @@ test("a scheduled run, and messages this device cannot open, as one and as a cou
 test("a request says where it stands, in its frame, with no button", async () => {
   const talk = session();
   const where = { re: talk.prompt, inThread: true };
-  const ask = (title: string) => talk.put(9, BOT, { title, request: {} }, where);
+  const ask = (title: string) => talk.put("request", BOT, { at: 0, title, request: {} }, where);
   const open = ask("Allow `rm`?");
   const gone = ask("Withdrawn one");
   const done = ask("Answered one");
   const changed = ask("Rewritten one");
-  talk.put(11, BOT, { withdrawn: true }, { re: gone, inThread: true });
-  talk.put(11, BOT, { answered: true }, { re: done, inThread: true });
-  talk.put(11, BOT, { markdown: "Allowed\nby the terminal" }, { re: changed, inThread: true });
+  talk.put("outcome", BOT, { withdrawn: true }, { re: gone, inThread: true });
+  talk.put("outcome", BOT, { answered: true }, { re: done, inThread: true });
+  talk.put(
+    "outcome",
+    BOT,
+    { markdown: "Allowed\nby the terminal" },
+    { re: changed, inThread: true },
+  );
   await list(page, talk);
   const row = (ref: [number, number]) => `[data-request="${keyOf(ref)}"]`;
   const said = async (ref: [number, number]) => texts(`${row(ref)} .pd-request > *`);
@@ -389,7 +400,12 @@ test("a request says where it stands, in its frame, with no button", async () =>
 
 test("a card given for the requests stands in their place, and a pending row after the replies", async () => {
   const talk = session();
-  talk.put(9, BOT, { title: "Allow?", request: {} }, { re: talk.prompt, inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: {} },
+    { re: talk.turnOf(talk.prompt), inThread: true },
+  );
   await list(page, talk, { card: true, pending: "Sending…" });
   assert.equal(await count(".pd-request"), 0);
   assert.equal(await count("[data-request] .test-card"), 1);
@@ -405,9 +421,9 @@ test("calls fold and open, and images come under their call", async () => {
   const second = talk.call("Bash(ls)", {}, RAN);
   const shot = talk.line("Read(shot.png)");
   talk.put(
-    1,
+    "line",
     BOT,
-    { say: "image", line: shot[1].toString(16).padStart(2, "0").repeat(16) },
+    { at: 0, title: "", status: "complete", of: shot[1].toString(16).padStart(2, "0").repeat(16) },
     { inThread: true, files: [fileView(7, "image-1.png")] },
   );
   await list(page, talk, {}, { fetchFile: { is: "file", bytes: png(200, 100) } });
@@ -468,11 +484,11 @@ test("a streamed part renders one row", async () => {
   const talk = session();
   talk.text("before");
   talk.call("Bash(ls)");
-  talk.part(200, "The answer ");
+  talk.part(200, "The answer ", 0);
   await list(page, talk);
   await page.eval("void (__renders.length = 0)");
   const from = talk.views.length;
-  talk.part(200, "grows.");
+  talk.part(200, "grows.", 0);
   await arrives(page, talk, from);
   await page.until(`document.querySelector('[data-row^="a"]').textContent.includes("grows.")`);
   const renders = await page.eval<string[]>("__renders");
@@ -486,11 +502,11 @@ test("long strings with no break keep the column of 320 from scrolling sideways"
   const where = { re: talk.prompt, inThread: true };
   talk.line(long, { output: long });
   talk.call(long);
-  talk.put(1, BOT, { markdown: long }, where);
-  talk.put(1, BOT, { say: "notice", markdown: long }, where);
-  talk.put(9, BOT, { title: long, request: {} }, where);
-  const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
-  talk.put(11, BOT, { markdown: long }, { re: changed, inThread: true });
+  talk.put("text", BOT, { markdown: long }, where);
+  talk.put("text", BOT, { say: "notice", markdown: long }, where);
+  talk.put("request", BOT, { at: 0, title: long, request: {} }, where);
+  const changed = talk.put("request", BOT, { at: 0, title: "x", request: {} }, where);
+  talk.put("outcome", BOT, { markdown: long }, { re: changed, inThread: true });
   talk.turnEnd(long);
   await list(page, talk, { width: 320 });
   assert.equal(
@@ -505,11 +521,11 @@ test("hostile texts in every field of the list make no element and run nothing",
   const talk = session();
   const where = { re: talk.prompt, inThread: true };
   const hostile = hostileTexts("http://127.0.0.1:9").slice(0, -1);
-  for (const text of hostile.slice(0, 12)) talk.put(1, BOT, { markdown: text }, where);
-  talk.put(1, BOT, { say: "notice", markdown: hostile.slice(12).join("\n\n") }, where);
-  talk.put(9, BOT, { title: EVIL_FIELD, request: {} }, where);
-  const changed = talk.put(9, BOT, { title: "x", request: {} }, where);
-  talk.put(11, BOT, { markdown: EVIL_FIELD }, { re: changed, inThread: true });
+  for (const text of hostile.slice(0, 12)) talk.put("text", BOT, { markdown: text }, where);
+  talk.put("text", BOT, { say: "notice", markdown: hostile.slice(12).join("\n\n") }, where);
+  talk.put("request", BOT, { at: 0, title: EVIL_FIELD, request: {} }, where);
+  const changed = talk.put("request", BOT, { at: 0, title: "x", request: {} }, where);
+  talk.put("outcome", BOT, { markdown: EVIL_FIELD }, { re: changed, inThread: true });
   talk.line(EVIL_FIELD, { output: EVIL_FIELD, details: EVIL_FIELD });
   talk.turnEnd(EVIL_FIELD);
   await list(page, talk);
@@ -559,10 +575,10 @@ function menued() {
   };
   const call = talk.line("Update(a)", { preview });
   talk.call("Bash(a)");
-  talk.put(1, BOT, { markdown: "A **text** of the bot." }, where);
+  talk.put("text", BOT, { markdown: "A **text** of the bot." }, where);
   talk.part(200, "An **answer**");
-  const notice = talk.put(1, BOT, { say: "notice", markdown: "Stopped." }, where);
-  const request = talk.put(9, BOT, { title: "Allow?", request: {} }, where);
+  const notice = talk.put("text", BOT, { say: "notice", markdown: "Stopped." }, where);
+  const request = talk.put("request", BOT, { at: 0, title: "Allow?", request: {} }, where);
   talk.run();
   talk.unreadable(BOB);
   talk.unreadable(BOB);
@@ -652,7 +668,7 @@ test("a run's line, a count of unreadable messages, a day word and the count of 
 
 test("a selection in a notice is copied as its words", async () => {
   const talk = session();
-  talk.put(1, BOT, { say: "notice", markdown: "alpha beta gamma" }, { inThread: true });
+  talk.put("text", BOT, { say: "notice", markdown: "alpha beta gamma" }, { inThread: true });
   await list(page, talk);
   const body = "[data-notice] .pd-msg-body";
   await drag(page, await at(page, body, "beta"), await at(page, body, "gamma", true));

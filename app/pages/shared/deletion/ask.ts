@@ -2,7 +2,7 @@
 import type { Hex, Ref } from "../reading/ids.ts";
 
 export interface Ask {
-  readonly subject: "message" | "prompt" | "exchange" | "thread" | "channel";
+  readonly subject: "message" | "prompt" | "exchange" | "reply" | "thread" | "channel";
   readonly channel: Hex;
   /** The messages to delete; none for a whole channel. */
   readonly targets: readonly Ref[];
@@ -14,6 +14,7 @@ const TITLES: Record<Ask["subject"], string> = {
   message: "Delete this message?",
   prompt: "Delete this message?",
   exchange: "Delete this exchange?",
+  reply: "Delete this reply?",
   thread: "Delete this thread?",
   channel: "Delete this channel?",
 };
@@ -27,8 +28,9 @@ const TEXTS: Record<Ask["subject"], string> = {
   message: `It is ${REMOVED}`,
   prompt: `The bot's answer is deleted with it. Both are ${REMOVED}`,
   exchange: `Your prompt is deleted with it. Both are ${REMOVED}`,
+  reply: `Everything the bot wrote in it, steps and files included, is ${REMOVED}`,
   thread: `Every message in it, the bot's answers included, is ${REMOVED}`,
-  channel: `Every thread and message in it is ${REMOVED}`,
+  channel: `Every thread and message in it is ${REMOVED} Your project files and Claude Code's own history on the bot's computer stay.`,
 };
 
 /** What the deletion removes, and that a turn at work is stopped. */

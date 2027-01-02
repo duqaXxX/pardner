@@ -14,7 +14,9 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 2,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
@@ -33,7 +35,9 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 3,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -55,7 +59,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
@@ -70,7 +76,7 @@
               "name": "notes.md"
             }
           ],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"file\",\"title\":\"notes.md\"}"
+          "text": "{\"markdown\":\"\",\"title\":\"notes.md\"}"
         }
       ]
     },
@@ -84,7 +90,9 @@
           "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 1,
+          "type": 1,
+          "topic": 0,
+          "closes": false,
           "blobs": [],
           "again": false,
           "thread": {
@@ -92,7 +100,7 @@
             "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" }
           },
           "files": [],
-          "text": "{\"thread\":\"02020202020202020202020202020202020202020202020202020202020202020a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a\",\"say\":\"tell\",\"title\":\"notes.md\",\"markdown\":\"notes.md could not be sent.\"}"
+          "text": "{\"say\":\"tell\",\"markdown\":\"notes.md could not be sent.\"}"
         }
       ]
     }

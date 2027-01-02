@@ -107,7 +107,6 @@ export function neighbourOf(
 const FILE_WORDS: PanelWords = {
   unreadable: "This file can no longer be read.",
   notSent: "The request could not be sent. Click the path again.",
-  restarted: (bot) => `${bot} restarted before sending the file. Click the path again.`,
   notRead: (bot) => `${bot} could not read the request. Click the path again.`,
 };
 

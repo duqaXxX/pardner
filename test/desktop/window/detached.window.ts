@@ -53,7 +53,7 @@ const FIXTURES: Fixtures = {
 function talked(): Talk {
   const talk = new Talk();
   talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "see" },
     { inThread: true, files: [fileView(0x24, "mine.pdf", "application/pdf")] },
@@ -218,7 +218,7 @@ test("the page tells the app the thread its column draws: none under Files, and 
 test("the thread beside a file is the one the page tells, also with none in the column", async () => {
   const talk = new Talk();
   const files = [fileView(0x24, "mine.pdf", "application/pdf")];
-  const read = talk.put(2, ALICE, { text: "read this" }, { to: BOT, files });
+  const read = talk.put("prompt", ALICE, { text: "read this" }, { to: BOT, files });
   await app(talk);
   await told({});
   await page.click(`button.pd-file-card`);
@@ -230,7 +230,7 @@ test("the thread beside a file is the one the page tells, also with none in the 
 test("with another thread chosen in the column, the thread beside the file is still the one the page tells", async () => {
   const talk = talked();
   const files = [fileView(0x25, "theirs.pdf", "application/pdf")];
-  const read = talk.put(2, ALICE, { text: "read this" }, { to: BOT, files });
+  const read = talk.put("prompt", ALICE, { text: "read this" }, { to: BOT, files });
   await app(talk);
   await column();
   await told(shows(talk));

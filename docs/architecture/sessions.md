@@ -79,12 +79,13 @@ closed when the start returns (`ThreadSession.connect`).
   `/status` and the channel list both read it.
 - The daemon never chooses the mode a thread runs in with bypass off: it is the one the owner's
   Claude Code settings give (`permissions.defaultMode`). `PermissionModes.mode` holds the mode the
-  session runs in: what the start left, then each `mode_changed` event (and, when a client in plan goes away, the mode the next one starts in), which the back end makes of
-  the `permissionMode` Claude Code reports in a `status` system record after every change of mode
-  (measured: "Permission mode status"). The `Mode:` line of `/status` shows it; the turn-end message and the
-  channel list mark bypass alone. When Claude Code refuses the mode `/bypass-permissions off` returns to (auto
-  mode on a model that has none), `PermissionModes.setBypass` sets `default`, since the refusal leaves
-  bypass running.
+  session runs in: what the agent said it started in, then each mode a call or an approval set and
+  each one the agent moved to by itself, which the back end tells through `ModeMoved` from the
+  `permissionMode` of Claude Code's `status` records (measured: "Permission mode status"), and, when a
+  client in plan goes away, the mode the next one starts in. The `Mode:` line of `/status` shows it,
+  read under the setup lock; the turn-end message and the channel list mark bypass alone. When
+  Claude Code refuses the mode `/bypass-permissions off` returns to (auto mode on a model that has
+  none), `default` is set instead, since the refusal leaves bypass running.
 - If the thread's stored session cannot be resumed (its transcript was deleted), the back end's
   start fails with `ResumeRefused`: Claude Code answers the start with an error result, and
   `ClaudeSession.ready` reads the stream to its end to tell that from a process that failed to start
@@ -156,6 +157,9 @@ closed when the start returns (`ThreadSession.connect`).
   with how it ended. After the run the worker connects again and checks `settled` and the drain
   once more, in the same step as the send. A `/stop` during the run ends it and stops the rest as
   any `/stop` does: the reply shows the run as stopped and the agent is sent nothing.
+- `/stop` and the context read of a turn's end (`ThreadSession.readTurnEnd`, for a reply and for
+  a run's card), which may never answer: a stop ends the wait of a read that is out, and the end is
+  drawn as for a process that is not asked, with the context last read. The process stays.
 - Thread start: a session's first prompt is held before the same-folder hold and before anything is
   sent, and asks the owner nothing. It runs for a top-level message that opens a session (a prompt,
   files, or a `/name` passthrough), and for a reply in a thread where nothing was ever sent
@@ -168,19 +172,23 @@ closed when the start returns (`ThreadSession.connect`).
   reads as `default`; an agent that lists no model takes a level from its own `effortLevels`) and
   against the modes the agent has (a `plan` or `bypass` it has no word for reads as `normal`).
   `ThreadSession.start` applies it, and the start is authoritative: effort and bypass are
-  written from the choice whatever `state.json` held (a restart can have left either; `/bypass-permissions` in
-  the thread is refused before the start, `ThreadSession.beforeStart` and
-  `texts.BYPASS_BEFORE_START`, and one typed while the start is applied waits for it,
-  `PermissionModes.switchBypass`). The mode `normal` applies and stores nothing, so the owner's own
-  Claude Code settings decide, a folder that starts in bypass included; `bypass` is stored and
-  applied as `/bypass-permissions on` does; `plan` goes through `PermissionModes.startPlan` before the first turn and is not
-  stored (measured: "Plan set before the first prompt"). A channel's plan with bypass after it
-  (`Choice.bypass`, only beside `plan`) stores the switch explicit off and sets `afterPlan` to the
-  owner's word before plan is asked, so bypass is never set at the start; an answer that is not
-  plan drops what waited, leaves the switch stored off, moves a session that is in bypass to the
-  normal mode (the start fails if it stays in bypass) and tells the thread `PLAN_START_NOT_SET`.
-  `startChoice` keeps it only for an
-  agent that has both modes: with no plan it is `normal`, with no bypass plan alone. An effort the live session does not run at is
+  written from the choice whatever `state.json` held (a restart can have left either). Before the
+  start (`ThreadSession.beforeStart`) `/bypass-permissions on` and `/plan` are refused
+  (`texts.BYPASS_BEFORE_START`, `texts.PLAN_BEFORE_START`) and a bypass off goes into the kept start
+  choice, where it also cancels a bypass on still being made; a word typed while the start is applied waits for it. A start that reads its choice again
+  after the connect lays the switches the words named over the one it began with, so a switch no
+  word named follows the channel's defaults. The modes
+  are written before the start waits for the setup lock (`PermissionModes.startChoosing`) and made
+  under it (`startModes`). The mode `normal` applies and stores nothing, so the owner's own Claude
+  Code settings decide, a folder that starts in bypass included; `bypass` is stored and applied as
+  `/bypass-permissions on` does, also in a folder that starts in plan; `plan` is set before the first
+  turn and is not stored (measured: "Plan set before the first prompt"). A channel's plan with bypass
+  after it (`Choice.bypass`, only beside `plan`) stores the switch off and keeps the owner's word for
+  the approval before plan is asked, so bypass is never set at the start; when plan is not taken, what
+  waited is dropped, a session in bypass is moved to the normal mode (the start fails if it stays in
+  bypass) and the thread is told `PLAN_START_NOT_SET`. `startChoice` keeps it only for an
+  agent that has both modes: with no plan it is `normal`, with no bypass plan alone, and an off the
+  owner said (`bypass: false`) is kept with any mode. An effort the live session does not run at is
   stored and set on the live session with `AgentSession.setEffort`: the Claude back end declares
   the capability `liveEffort`, and no session is reconnected for it (measured: "Effort set on a
   live session"). A back end without that capability would get a fresh session, which loses
@@ -209,15 +217,14 @@ closed when the start returns (`ThreadSession.connect`).
   (probe claim P27, 2026-12-15). The command's turn stays out of the thread, but the session
   holds it: the model sees it (measured 2026-10-16, SDK 0.3.301, Claude Code 2.1.301) and it enters
   the session's transcript, so a terminal `--resume` of the session lists `/model <model>` and
-  `Set model to <name>`. Bypass goes
-  through `PermissionModes.setBypass` when the choice differs from what the live session effectively
-  runs (`PermissionModes.clientBypass`: the choice, or the folder's own bypass). The choice stays on
+  `Set model to <name>`. The choice stays on
   the session until its first prompt is queued: whatever an unsent start applied (stored effort,
   bypass, the agent session with its effort and model) is undone by `ThreadSession.forgetSetup`,
   called when the start fails, when a stop comes before the prompt is sent, when the same-folder
   hold cancels after the start, and before each new start, but `startChoice` is not, so the thread's
   next message applies the same choice again. A choice from the channel's defaults is read again
-  at the next start, and a restart before the first turn keeps none. The choice the owner made
+  after the connect, where a plan or bypass switch that a word or a `set` chose meanwhile is left
+  as it is, and at the next start; a restart before the first turn keeps none. The choice the owner made
   with the thread's first message (the app's `Send Message` window) is kept in the thread's entry in
   `state.json` as `start`, in the shape of the channel's `defaults`, written when the message
   opens the thread (`routeRead`, only for a thread that never ran and holds no choice yet) and

@@ -7,28 +7,43 @@ import Foundation
 
 struct SoftwareEnclave: EnclaveBackend {
     private static let magic = Data("pardner-software-key".utf8)
+    private static let mldsaMagic = Data("pardner-software-mldsa".utf8)
+    private static let mlkemMagic = Data("pardner-software-mlkem".utf8)
 
     var available: Bool { true }
 
-    /// The use is not in the blob, as the Secure Enclave's does not hold it either: the key store
-    /// keeps it in the file's name.
-    private func scalar(_ blob: Data) throws -> Data {
-        guard blob.count == Self.magic.count + 32, blob.starts(with: Self.magic)
+    /// The scalar of a P-256 agreement key.
+    private func scalar(_ blob: Data) throws -> Data { try held(blob, Self.magic, 32) }
+
+    /// What follows `magic` in a blob of one kind.
+    private func held(_ blob: Data, _ magic: Data, _ length: Int) throws -> Data {
+        guard blob.count == magic.count + length, blob.starts(with: magic)
         else { throw EnclaveError.fault("the software key store failed (not a key)") }
-        return Data(blob.suffix(32))
+        return Data(blob.suffix(length))
     }
 
-    func makeSigning() throws -> Data { Self.magic + P256.Signing.PrivateKey().rawRepresentation }
+    private func mldsa(_ blob: Data) throws -> MLDSA65.PrivateKey {
+        try MLDSA65.PrivateKey(seedRepresentation: held(blob, Self.mldsaMagic, 32), publicKey: nil)
+    }
+
+    private func mlkem(_ blob: Data) throws -> MLKEM768.PrivateKey {
+        try MLKEM768.PrivateKey(seedRepresentation: held(blob, Self.mlkemMagic, 64), publicKey: nil)
+    }
+
+    func makeMldsa() throws -> Data { try Self.mldsaMagic + MLDSA65.PrivateKey().seedRepresentation }
+    func makeMlkem() throws -> Data { try Self.mlkemMagic + MLKEM768.PrivateKey().seedRepresentation }
+    func mldsaPublic(_ blob: Data) throws -> Data { try mldsa(blob).publicKey.rawRepresentation }
+    func mlkemPublic(_ blob: Data) throws -> Data { try mlkem(blob).publicKey.rawRepresentation }
+    func mldsaSign(_ blob: Data, message: Data) throws -> Data { try mldsa(blob).signature(for: message) }
+
+    func mlkemDecapsulate(_ blob: Data, ciphertext: Data) throws -> Data {
+        try mlkem(blob).decapsulate(ciphertext).withUnsafeBytes { Data($0) }
+    }
+
     func makeAgreement() throws -> Data { Self.magic + P256.KeyAgreement.PrivateKey().rawRepresentation }
 
-    func publicKey(_ blob: Data, receive: Bool) throws -> Data {
-        receive
-            ? try P256.KeyAgreement.PrivateKey(rawRepresentation: scalar(blob)).publicKey.x963Representation
-            : try P256.Signing.PrivateKey(rawRepresentation: scalar(blob)).publicKey.x963Representation
-    }
-
-    func sign(_ blob: Data, message: Data) throws -> Data {
-        try P256.Signing.PrivateKey(rawRepresentation: scalar(blob)).signature(for: message).rawRepresentation
+    func publicKey(_ blob: Data) throws -> Data {
+        try P256.KeyAgreement.PrivateKey(rawRepresentation: scalar(blob)).publicKey.x963Representation
     }
 
     func agree(_ blob: Data, peer: Data) throws -> Data {

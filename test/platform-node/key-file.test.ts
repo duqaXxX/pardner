@@ -75,8 +75,7 @@ test("a recovery key held by enterRecovery never reaches the key file", () => {
     { show: () => true, enter: () => Uint8Array.from(secret) },
     { keyFile },
   );
-  const info = (text: string) => new TextEncoder().encode(text);
-  assert.ok(platform.enterRecovery("recovery", info("a"), info("b")).ok);
+  assert.ok(platform.enterRecovery("recovery").ok);
   platform.makeKeyPair("device.s", "sign");
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(keyFile, "utf8"))), ["device.s"]);
   platform.deleteKey("device.s");
@@ -126,7 +125,7 @@ test("a key file with a key that cannot be read is refused whole", () => {
   for (const bad of [
     { use: "sign", sk: "01" },
     { use: "other", sk: good },
-    { use: "sign", sk: "00".repeat(32) },
+    { use: "p256-sign", sk: "00".repeat(32) }, // no scalar; as an ML-DSA seed any 32 bytes read
     null,
   ]) {
     writeFileSync(keyFile, JSON.stringify({ a: { use: "sign", sk: good }, b: bad }), {

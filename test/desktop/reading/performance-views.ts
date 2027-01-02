@@ -9,7 +9,6 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import type { MessageView } from "../../../src/protocol/index.ts";
-import { answerNamesOf } from "./parity/reading-fold.ts";
 import { ALICE, BOT, type Reference, refOf, threadViews, view } from "./performance-corpus.ts";
 
 export * from "./performance-corpus.ts";
@@ -25,7 +24,7 @@ export function fold(
   let state = from;
   for (let i = 0; i < views.length; i += size) {
     const batch = views.slice(i, i + size);
-    state = takeViews(state, batch, answerNamesOf(batch));
+    state = takeViews(state, batch);
   }
   return state;
 }
@@ -45,8 +44,16 @@ export const startSet = (): MessageView[] =>
 export function sessionChannel(): { base: ReadingState; root: Reference } {
   const root = refOf(1, ALICE, 1);
   const session = [
-    view({ channel: 1, position: 1, kind: 2, to: BOT, text: { text: "go" } }),
-    view({ channel: 1, position: 2, kind: 3, sender: BOT, re: root, text: {} }),
+    view({ channel: 1, position: 1, row: "prompt", to: BOT, text: { text: "go" } }),
+    view({
+      channel: 1,
+      position: 2,
+      row: "started",
+      sender: BOT,
+      re: root,
+      thread: root,
+      text: {},
+    }),
     ...Array.from({ length: 4998 }, (_, i) =>
       view({ channel: 1, position: 3 + i, thread: root, text: { markdown: `line ${i}` } }),
     ),
@@ -60,9 +67,10 @@ export const streamedPart = (root: Reference, i: number): MessageView =>
   view({
     channel: 1,
     position: 10_001 + i,
-    kind: 4,
+    row: "piece",
     sender: BOT,
-    re: refOf(1, BOT, 20_000),
+    // The turn's start, at position 2 of `sessionChannel`.
+    re: refOf(1, BOT, 2),
     thread: root,
-    text: { markdown: `part ${i} `, thread: hexRef(root) },
+    text: { at: 0, markdown: `part ${i} ` },
   });

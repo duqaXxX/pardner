@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json } from "../../../app/host-interface.ts";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, RAN, READ, type Ref, START, task } from "../rows/session.ts";
@@ -80,10 +81,10 @@ async function press(selector: string) {
 const fill = (talk: Talk, n: number): Ref[] =>
   Array.from({ length: n }, () =>
     talk.put(
-      1,
+      "text",
       BOT,
       { markdown: `m${talk.position} ${"word ".repeat(40)}` },
-      { re: talk.prompt, inThread: true },
+      { re: talk.turnOf(talk.prompt), inThread: true },
     ),
   );
 
@@ -108,16 +109,21 @@ test("the end is followed while an answer streams, a request arrives and images 
   fill(talk, 20);
   await list(page, talk, {}, { fetchFile: { is: "file", bytes: png(400, 300) } });
   let from = talk.views.length;
-  talk.part(200, "first ");
+  talk.part(200, "first ", 0);
   await arrives(page, talk, from);
   for (let n = 0; n < 5; n++) {
     from = talk.views.length;
-    talk.part(200, `\n\nparagraph ${n}`);
+    talk.part(200, `\n\nparagraph ${n}`, 0);
     await arrives(page, talk, from);
     assert.ok((await gap()) <= 1, `part ${n}: ${await gap()}`);
   }
   from = talk.views.length;
-  talk.put(9, BOT, { title: "Allow?", request: {} }, { re: talk.prompt, inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: {} },
+    { re: talk.turnOf(talk.prompt), inThread: true },
+  );
   await arrives(page, talk, from, ".pd-request");
   assert.ok((await gap()) <= 1);
 
@@ -126,7 +132,12 @@ test("the end is followed while an answer streams, a request arrives and images 
   from = talk.views.length;
   const shot = talk.line("Read(shot.png)");
   const line = shot[1].toString(16).padStart(2, "0").repeat(16);
-  talk.put(1, BOT, { say: "image", line }, { inThread: true, files: [fileView(7, "a.png")] });
+  talk.put(
+    "line",
+    BOT,
+    { at: 0, title: "", status: "complete", of: line },
+    { inThread: true, files: [fileView(7, "a.png")] },
+  );
   await arrives(page, talk, from);
   await page.until(`document.querySelector(".pd-thumb img")?.getBoundingClientRect().height > 50`);
   await frames(page);
@@ -136,15 +147,15 @@ test("the end is followed while an answer streams, a request arrives and images 
 test("a reader who scrolled up is not moved by a reply, and another thread opens at its end", async () => {
   const talk = new Talk();
   const first = fill(talk, 30);
-  const other = talk.put(2, ALICE, { text: "another" }, { to: BOT });
-  talk.put(3, BOT, {}, { re: other });
+  const other = talk.put("prompt", ALICE, { text: "another" }, { to: BOT });
+  talk.put("started", BOT, {}, { re: other });
   for (let n = 0; n < 30; n++)
-    talk.put(1, BOT, { markdown: `other ${n} ${"word ".repeat(40)}` }, { thread: other });
+    talk.put("text", BOT, { markdown: `other ${n} ${"word ".repeat(40)}` }, { thread: other });
   await list(page, talk);
   await readerAt(`${messageRow(first[5] as Ref)} .pd-msg-body`);
   const was = await scrollTop();
   const from = talk.views.length;
-  const added = talk.put(1, BOT, { markdown: "one more" }, { inThread: true });
+  const added = talk.put("text", BOT, { markdown: "one more" }, { inThread: true });
   await arrives(page, talk, from, messageRow(added));
   assert.equal(await scrollTop(), was);
 
@@ -262,7 +273,8 @@ for (const [what, put, content] of [
   ["a bot's notice", (talk: Talk) => talk.say("notice", "Stopped."), "[data-notice] .pd-msg-body"],
   [
     "a request",
-    (talk: Talk) => talk.put(9, BOT, { title: "Allow?", request: {} }, { inThread: true }),
+    (talk: Talk) =>
+      talk.put("request", BOT, { at: 0, title: "Allow?", request: {} }, { inThread: true }),
     ".pd-request",
   ],
 ] as const)
@@ -318,7 +330,7 @@ test("asked to go to a call, the list puts its row at the top and no longer foll
   await frames(page);
   assert.ok(Math.abs(await offset(lineRow(run))) < 1);
   const from = talk.views.length;
-  const added = talk.put(1, BOT, { markdown: "one more" }, { inThread: true });
+  const added = talk.put("text", BOT, { markdown: "one more" }, { inThread: true });
   await arrives(page, talk, from, messageRow(added));
   assert.ok(Math.abs(await offset(lineRow(run))) < 1);
   assert.ok((await gap()) > 1);
@@ -347,11 +359,11 @@ const ROOT = refKey({ device: hexOf(ALICE, 32), name: Buffer.from(named(1)).toSt
 function view(
   position: number,
   sender: number,
-  kind: number,
+  row: RowName,
   text: object,
   more: Record<string, unknown> = {},
 ) {
-  const made = messageView({ kind, sender, position, text, time: START + position * 1000 });
+  const made = messageView({ row, sender, position, text, time: START + position * 1000 });
   return {
     ...made,
     name: named(position),
@@ -364,30 +376,29 @@ function view(
 function turn(at: number) {
   const prompt = refTo(ALICE, at);
   const to = { to: filled(BOT, 32) };
-  const re = { re: prompt };
+  // The bot's start of the turn, which its items name.
+  const re = { re: refTo(BOT, at + 1) };
   const line = (n: number, title: string, fields: Record<string, unknown>) =>
-    view(n, BOT, 1, { say: "task", task: task(title, fields) }, re);
+    view(n, BOT, "line", { at: 0, ...task(title, fields) }, re);
   const text =
     at % 2 === 0
       ? `Step ${at}\n\n\`\`\`ts\nconst a = ${at};\nconst b = a + 1;\n\`\`\``
       : `Step ${at}\n\n| a | b |\n|---|---|\n| ${at} | ${"cell ".repeat(8)} |`;
   return [
-    view(at, ALICE, 2, { text: `Please check item ${at} in \`src/a.ts\`` }, to),
-    view(at + 1, BOT, 3, {}, re),
+    view(at, ALICE, "prompt", { text: `Please check item ${at} in \`src/a.ts\`` }, to),
+    view(at + 1, BOT, "started", {}, { re: prompt }),
     line(at + 2, `Read(a${at})`, { fold: READ }),
     line(at + 3, `Bash(ls ${at})`, { fold: RAN }),
-    view(at + 4, BOT, 1, { markdown: text }, re),
+    view(at + 4, BOT, "text", { markdown: text }, re),
     line(at + 5, `Read(shot-${at}.png)`, {}),
     view(
       at + 6,
       BOT,
-      1,
-      { say: "image", line: Buffer.from(named(at + 5)).toString("hex") },
-      {
-        files: [fileView(7, "image-1.png")],
-      },
+      "line",
+      { at: 0, title: "", status: "complete", of: Buffer.from(named(at + 5)).toString("hex") },
+      { ...re, files: [fileView(7, "image-1.png")] },
     ),
-    view(at + 7, BOT, 9, { title: `Allow ${at}?`, request: {} }, re),
+    view(at + 7, BOT, "request", { at: 0, title: `Allow ${at}?`, request: {} }, re),
   ];
 }
 
@@ -395,7 +406,7 @@ const turns = (from: number, n: number) =>
   Array.from({ length: n }, (_, at) => turn(from + at * 8)).flat() as unknown as Json[];
 
 test("a thread of 1,000 rows is painted within the limit, stays at its end and holds under an older page", async (t) => {
-  const root = view(1, ALICE, 2, { text: "go" }, { to: filled(BOT, 32) }) as unknown as Json;
+  const root = view(1, ALICE, "prompt", { text: "go" }, { to: filled(BOT, 32) }) as unknown as Json;
   await load(page, new Talk(), { fetchFile: { is: "file", bytes: png(400, 300) } });
   await tell(page, { is: "reset" });
   await show(page, { channel: CHANNEL_ID, thread: ROOT });
@@ -417,7 +428,13 @@ test("a thread of 1,000 rows is painted within the limit, stays at its end and h
     await tell(page, {
       is: "delivered",
       views: [
-        view(5000 + n, BOT, 4, { markdown: `part ${n}\n\n` }, { re: refTo(BOT, 9999) }),
+        view(
+          5000 + n,
+          BOT,
+          "piece",
+          { at: n, markdown: `part ${n}\n\n` },
+          { re: refTo(BOT, 9999) },
+        ),
       ] as unknown as Json[],
     });
     await page.until(`${LIST}.textContent.includes("part ${n}")`);
@@ -546,10 +563,10 @@ test("a fold or a message's code block opened at the end stays where it was clic
       ".pd-md-fold",
       (talk: Talk) => {
         talk.put(
-          1,
+          "text",
           BOT,
           { markdown: `\`\`\`\n${code}\n\`\`\`` },
-          { re: talk.prompt, inThread: true },
+          { re: talk.turnOf(talk.prompt), inThread: true },
         );
       },
     ],

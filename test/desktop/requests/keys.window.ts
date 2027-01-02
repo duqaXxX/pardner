@@ -40,7 +40,7 @@ after(() => page.close());
 
 const ALLOW = { type: "permission", allow: true };
 const DENY = { type: "permission", allow: false };
-const SKIP = { type: "question", notes: {} };
+const SKIP = { type: "question" };
 const BUSY = fixture("terminal cancel");
 const SINGLE = fixture("question skip");
 const MULTI = {
@@ -222,9 +222,7 @@ test("Return on a focused option answers once and does not toggle it", async () 
   await page.click(OPTION);
   await page.until(`document.querySelector(".pd-card-option").matches(":focus")`);
   await key(page, "Enter");
-  assert.deepEqual(await sent(page), [
-    { type: "question", answers: { "Which?": ["x"] }, notes: {} },
-  ]);
+  assert.deepEqual(await sent(page), [{ type: "question", answers: { "Which?": ["x"] } }]);
   assert.deepEqual(await checked(), ["true", "false"]);
 });
 
@@ -279,8 +277,8 @@ for (const [what, request, answer] of [["an approval", bash("mkdir ring-test"), 
     const { talk, ref } = await card(request);
     await focusCard(page);
     const from = talk.views.length;
-    const reply = talk.put(10, ALICE, { answer }, { re: ref, inThread: true });
-    talk.put(5, 3, { thread: "", markdown: "" }, { re: reply, inThread: true });
+    talk.put("decision", ALICE, { answer }, { re: ref, inThread: true });
+    talk.put("outcome", 3, { answered: true }, { re: ref, inThread: true });
     await tell(page, delivered(talk, from));
     await page.until(`!document.querySelector(${literal(CARD)}).hasAttribute("data-open")`);
     await page.until(`document.activeElement === document.body`);

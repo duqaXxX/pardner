@@ -13,6 +13,7 @@ import { createPlatform } from "../../src/platform-js/platform.ts";
 import type { Primitives } from "../../src/platform-js/primitives.ts";
 import { nodePrimitives } from "../../src/platform-node/primitives.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
+import { head } from "../../src/protocol/items.ts";
 import { sealMessage } from "../../src/protocol/messages.ts";
 
 const hex = (s: string) => new Uint8Array(Buffer.from(s, "hex"));
@@ -173,6 +174,74 @@ test("a primitive takes an empty array wherever bytes of any length go", () => {
   assert.equal(p.utf8Decode(none()), "");
 });
 
+test("a post-quantum primitive reads views, writes to no argument and returns memory of its own", () => {
+  const p = nodePrimitives;
+  const { view, given } = views();
+  const [seed, signingSeed, message] = [p.random(64), p.random(32), p.random(40)];
+  const publicKey = p.mlkemPublic(view(seed));
+  const verifying = p.mldsaPublic(view(signingSeed));
+  const { shared, ciphertext } = p.mlkemEncapsulate(view(publicKey));
+  const opened = p.mlkemDecapsulate(view(seed), view(ciphertext));
+  const signature = p.mldsaSign(view(signingSeed), view(message));
+  assert.equal(p.mldsaVerify(view(verifying), view(message), view(signature)), true);
+  assert.deepEqual(opened, shared);
+  assert.deepEqual(publicKey, p.mlkemPublic(seed));
+  assert.deepEqual(verifying, p.mldsaPublic(signingSeed));
+
+  const out = { publicKey, verifying, shared, ciphertext, opened, signature };
+  const sizes = {
+    publicKey: 1184,
+    verifying: 1952,
+    shared: 32,
+    ciphertext: 1088,
+    opened: 32,
+    signature: 3309,
+  };
+  for (const [name, bytes] of Object.entries(out)) {
+    assert.equal(Object.getPrototypeOf(bytes), Uint8Array.prototype, name);
+    assert.equal(bytes.length, sizes[name as keyof typeof sizes], name);
+    assert.equal(bytes.buffer.byteLength, bytes.length, `${name} shares its memory`);
+  }
+  for (const { view: argument, whole } of given)
+    assert.deepEqual(new Uint8Array(argument.buffer), whole, "an argument was written to");
+});
+
+test("SHA3-256 reads a view and takes an empty array", {}, () => {
+  const p = nodePrimitives;
+  const { view } = views();
+  const data = p.random(40);
+  const out = p.sha3_256(view(data));
+  assert.deepEqual(out, p.sha3_256(data));
+  assert.equal(out.buffer.byteLength, 32);
+  assert.equal(
+    toHex(p.sha3_256(view(new Uint8Array(0)))),
+    "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a",
+  );
+});
+
+test("a post-quantum primitive refuses an input of another size", () => {
+  const p = nodePrimitives;
+  const seed = p.random(64);
+  const signingSeed = p.random(32);
+  for (const length of [0, 63, 65]) {
+    assert.throws(() => p.mlkemPublic(new Uint8Array(length)));
+    assert.throws(() => p.mlkemDecapsulate(new Uint8Array(length), new Uint8Array(1088)));
+  }
+  for (const length of [0, 31, 33]) {
+    assert.throws(() => p.mldsaPublic(new Uint8Array(length)));
+    assert.throws(() => p.mldsaSign(new Uint8Array(length), seed));
+  }
+  for (const length of [0, 1183, 1185])
+    assert.throws(() => p.mlkemEncapsulate(new Uint8Array(length)));
+  for (const length of [0, 1087, 1089])
+    assert.throws(() => p.mlkemDecapsulate(seed, new Uint8Array(length)));
+  // an empty message is signed as any other; a signature of another length never verifies
+  const verifying = p.mldsaPublic(signingSeed);
+  const signature = p.mldsaSign(signingSeed, new Uint8Array(0));
+  assert.equal(p.mldsaVerify(verifying, new Uint8Array(0), signature), true);
+  assert.equal(p.mldsaVerify(verifying, new Uint8Array(0), signature.subarray(0, 3308)), false);
+});
+
 /** The Node primitives with the first `refused` candidate scalars refused, and the ones asked. */
 function refusing(refused: number) {
   const asked: Uint8Array[] = [];
@@ -276,7 +345,7 @@ test("a clock with a fraction of a millisecond gives the package a whole one", (
     sealMessage(
       platform,
       id,
-      { ...header, time: platform.now(), kind: 1, name: short },
+      { ...header, time: platform.now(), ...head("text"), name: short },
       { files: [], content: "hello" },
     ),
   );

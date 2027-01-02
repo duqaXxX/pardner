@@ -50,8 +50,9 @@ test("what the link told before the form was drawn reaches the set-up, and the l
 
   let told = 0;
   const off = world.subscribe(() => told++);
-  emit("channels", { outboxes: {}, undelivered: {}, faulted: [PICO_ID] });
-  assert.deepEqual(world.get().faulted, [PICO_ID]);
+  const channels = { outboxes: {}, undelivered: { [PICO_ID]: [] }, unreadable: [] };
+  emit("channels", channels);
+  assert.deepEqual(world.get().channels, channels);
   assert.equal(told, 1);
   off();
   emit("light", "reconnecting");

@@ -99,12 +99,9 @@ function system() {
       followed.push([channel]);
       return (name) => followed.push([channel, name]);
     },
-    // The channel is faulted: it takes no message window, so a labelled message goes as a send.
-    world: () => ({
-      reading: conversation(),
-      devices: devices(),
-      channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
-    }),
+    // A labelled text of the channel goes straight to the send where it is a command of the agent, as these tests type: any other one is
+    // the message window's.
+    world: () => ({ reading: conversation(), devices: devices() }),
     changes: () => () => {},
     frame: (run) => {
       frames.push(run);
@@ -149,7 +146,7 @@ test("a channel's send is followed from its start to the name it was queued unde
 
 test("a send that fails is told with no name", async () => {
   const s = system();
-  await send(s, "hello");
+  await send(s, "/hello");
   s.linkCalls[0]?.answer({ is: "not-saved" });
   await s.pump();
   assert.deepEqual(s.followed, [[CHANNEL_ID], [CHANNEL_ID, undefined]]);
@@ -192,7 +189,7 @@ test("a word of the bot, a text for people, a thread's send and a panel's send a
   const place = { channel: CHANNEL_ID, panel: true, bot: id(MINI) };
   // A panel's draft goes to the bot its panel addresses it to.
   panel.store.address(MAIN, { place, label: id(MINI) });
-  await send(panel, "hello", place);
+  await send(panel, "/hello", place);
   for (const s of [word, people, thread, panel]) {
     assert.equal(s.linkCalls.length, 1, "the message was sent");
     assert.deepEqual(s.followed, []);
@@ -214,10 +211,10 @@ test("T1 normal: type, send, link queued", async () => {
   const c = s.composers.of(CHANNEL_PLACE);
   void c.load();
   await s.pump();
-  c.edit(say("hello"));
+  c.edit(say("/hello"));
   s.frame();
   await s.pump();
-  assert.equal(s.store.draft(MAIN, { place: CHANNEL_PLACE }).text, "hello");
+  assert.equal(s.store.draft(MAIN, { place: CHANNEL_PLACE }).text, "/hello");
   const sent = c.send();
   await s.pump();
   await sent;
@@ -231,7 +228,7 @@ test("T2 failure restore reaches the field and matches main", async () => {
   const c = s.composers.of(CHANNEL_PLACE);
   void c.load();
   await s.pump();
-  c.edit(say("hello"));
+  c.edit(say("/hello"));
   s.frame();
   await s.pump();
   const sent = c.send();
@@ -240,7 +237,7 @@ test("T2 failure restore reaches the field and matches main", async () => {
   s.linkCalls[0]?.answer({ is: "refused", why: "offline" } as never);
   await s.pump();
   const main = s.store.draft(MAIN, { place: CHANNEL_PLACE });
-  assert.equal(main.text, "hello");
+  assert.equal(main.text, "/hello");
   assert.equal(c.get().text, main.text, "page shows what main restored");
   assert.equal(c.get().generation, main.generation);
 });
@@ -250,20 +247,20 @@ test("T3 typing during the send round trip is kept and ends in main", async () =
   const c = s.composers.of(CHANNEL_PLACE);
   void c.load();
   await s.pump();
-  c.edit(say("hello"));
+  c.edit(say("/hello"));
   s.frame();
   await s.pump();
   const sent = c.send();
   await settle(); // send is in the pipe, not answered
-  c.edit(say("next"));
+  c.edit(say("/next"));
   s.frame(); // read, not set: the send's end sets it
   await s.pump();
   await sent;
   s.frame();
   await s.pump();
   const main = s.store.draft(MAIN, { place: CHANNEL_PLACE });
-  assert.equal(c.get().text, "next");
-  assert.equal(main.text, "next", "main ends with the text typed during the send");
+  assert.equal(c.get().text, "/next");
+  assert.equal(main.text, "/next", "main ends with the text typed during the send");
 });
 
 test("T4 a refused answer does not overwrite the text typed during the call, in the page or in main", async () => {
@@ -271,7 +268,7 @@ test("T4 a refused answer does not overwrite the text typed during the call, in 
   const c = s.composers.of(CHANNEL_PLACE);
   void c.load();
   await s.pump();
-  c.edit(say("hello"));
+  c.edit(say("/hello"));
   s.frame();
   await s.pump();
   const real = s.host.sendDraft;
@@ -279,17 +276,17 @@ test("T4 a refused answer does not overwrite the text typed during the call, in 
     real({ ...a, files: ["nofile"] } as never);
   const sent = c.send();
   await settle();
-  c.edit(say("typed during"));
+  c.edit(say("/typed during"));
   s.frame();
   await s.pump();
   await sent;
   s.frame();
   await s.pump();
   const main = s.store.draft(MAIN, { place: CHANNEL_PLACE });
-  assert.equal(c.get().text, "typed during");
+  assert.equal(c.get().text, "/typed during");
   assert.equal(
     main.text,
-    "typed during",
+    "/typed during",
     "text typed during a refused call must not be overwritten (U1b row 5 rule)",
   );
 });
@@ -305,13 +302,13 @@ test("T5 a failed composer:set is sent again by the pagehide flush", async () =>
     if (failures-- > 0) throw new Error("ipc dropped");
     return real(a);
   };
-  c.edit(say("important words"));
+  c.edit(say("/important words"));
   s.frame();
   await s.pump();
   c.flush(); // pagehide / blur / hidden document
   await s.pump();
   const main = s.store.draft(MAIN, { place: CHANNEL_PLACE });
-  assert.equal(main.text, "important words", "the flush after one transient failure reaches main");
+  assert.equal(main.text, "/important words", "the flush after one transient failure reaches main");
 });
 
 test("T6 a draft that failed to load is read again at the next event", async () => {
@@ -328,7 +325,7 @@ test("T6 a draft that failed to load is read again at the next event", async () 
   s.store.draft(MAIN, { place: CHANNEL_PLACE });
   s.store.refresh({ channel: CHANNEL_PLACE.channel });
   await s.pump();
-  c.edit(say("typed"));
+  c.edit(say("/typed"));
   assert.equal(c.get().loaded, true, "the next event makes the field available");
 });
 
@@ -337,7 +334,8 @@ test("T6 a draft that failed to load is read again at the next event", async () 
 const FAIL = { is: "refused", why: "offline" } as never;
 /** A field with no bot label, as a thread's and a panel's composer are. */
 const plain = (text: string) => ({ read: () => shows({ text }) });
-const PANEL_PLACE: Place = { channel: CHANNEL_ID, panel: true, bot: id(MINI) };
+// A thread's panel: files alone go to the send there, where the channel's would ask the message window.
+const PANEL_PLACE: Place = { channel: CHANNEL_ID, thread: MINE, panel: true, bot: id(MINI) };
 
 /** The composer of `PANEL_PLACE`, loaded and addressed to its bot as the panel that draws it does. */
 async function addressed(s: ReturnType<typeof system>) {
@@ -367,12 +365,12 @@ async function arrive(s: ReturnType<typeof system>) {
   await s.pump();
 }
 /**
- * "first" has gone from `place` and its call is open: the field is empty, at the generation the send answered. The
+ * "/first" has gone from `place` and its call is open: the field is empty, at the generation the send answered. The
  * channel's composer sends it to a bot; a thread's and a panel's field write none.
  */
 async function gone(s: ReturnType<typeof system>, place: Place) {
   if (place.panel) await addressed(s);
-  await send(s, "first", place, place.thread === undefined && !place.panel ? say : plain);
+  await send(s, "/first", place, place.thread === undefined && !place.panel ? say : plain);
   assert.equal(s.linkCalls.length, 1);
   return s.composers.of(place);
 }
@@ -415,20 +413,20 @@ for (const [name, place] of [
   test(`${name}: one press of Send as the failure arrives sends the newer message, before any frame`, async () => {
     const s = system();
     const c = await gone(s, place);
-    c.edit(plain("second"));
+    c.edit(plain("/second"));
     s.linkCalls[0]?.answer(FAIL);
     await settle();
     const sent = c.send();
     await s.pump();
     await sent;
     await arrive(s);
-    assert.deepEqual(sentTexts(s), ["first", "second"], told(s, place));
+    assert.deepEqual(sentTexts(s), ["/first", "/second"], told(s, place));
   });
 
   test(`${name}: the same press with the frame's set still on its way`, async () => {
     const s = system();
     const c = await gone(s, place);
-    c.edit(plain("second"));
+    c.edit(plain("/second"));
     s.linkCalls[0]?.answer(FAIL);
     await settle();
     s.frame();
@@ -436,13 +434,13 @@ for (const [name, place] of [
     await s.pump();
     await sent;
     await arrive(s);
-    assert.deepEqual(sentTexts(s), ["first", "second"], told(s, place));
+    assert.deepEqual(sentTexts(s), ["/first", "/second"], told(s, place));
     // The failed text stays in its row.
     assert.deepEqual(
       draftAt(s, place)
         .entries.filter((entry) => entry.phase === "failed")
         .map((entry) => entry.text),
-      ["first"],
+      ["/first"],
     );
   });
 }
@@ -450,24 +448,24 @@ for (const [name, place] of [
 test("a channel's composer: one press of Send as the failure arrives sends the newer message to its bot", async () => {
   const s = system();
   const c = await gone(s, CHANNEL_PLACE);
-  c.edit(say("second"));
+  c.edit(say("/second"));
   s.linkCalls[0]?.answer(FAIL);
   await settle();
   const sent = c.send();
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual(sentTexts(s), ["first", "second"], told(s, CHANNEL_PLACE));
+  assert.deepEqual(sentTexts(s), ["/first", "/second"], told(s, CHANNEL_PLACE));
 });
 
 test("text typed and not yet read as the send fails stays in the field and reaches main", async () => {
   const s = system();
   const c = await gone(s, CHANNEL_PLACE);
-  c.edit(say("second"));
+  c.edit(say("/second"));
   s.linkCalls[0]?.answer(FAIL);
   await s.pump();
   await arrive(s);
-  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["second", "second"]);
+  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["/second", "/second"]);
 });
 
 test("a set on its way behind the failure is kept", async () => {
@@ -475,11 +473,11 @@ test("a set on its way behind the failure is kept", async () => {
   const c = await gone(s, CHANNEL_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await settle();
-  c.edit(say("second"));
+  c.edit(say("/second"));
   s.frame();
   await s.pump();
   await arrive(s);
-  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["second", "second"]);
+  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["/second", "/second"]);
 });
 
 test("text whose set failed stays in the field and reaches main when the send then fails", async () => {
@@ -491,7 +489,7 @@ test("text whose set failed stays in the field and reaches main when the send th
     if (failures-- > 0) throw new Error("ipc dropped");
     return real(a);
   };
-  c.edit(say("second, a long text"));
+  c.edit(say("/second, a long text"));
   s.frame();
   await s.pump();
   s.linkCalls[0]?.answer(FAIL);
@@ -499,7 +497,7 @@ test("text whose set failed stays in the field and reaches main when the send th
   await arrive(s);
   assert.deepEqual(
     [c.get().text, draftAt(s, CHANNEL_PLACE).text],
-    ["second, a long text", "second, a long text"],
+    ["/second, a long text", "/second, a long text"],
   );
 });
 
@@ -510,54 +508,54 @@ test("the page types on after the frame's set and goes before it hears the resto
   s.linkCalls[0]?.answer(FAIL);
   await settle();
   s.frame();
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   c.flush();
   c.close();
   await s.pump();
-  assert.equal(draftAt(s, THREAD_PLACE).text, "second");
+  assert.equal(draftAt(s, THREAD_PLACE).text, "/second");
 });
 
 test("a page that goes before it hears the restore leaves its newer text in main", async () => {
   const s = system();
   const c = await gone(s, CHANNEL_PLACE);
-  c.edit(say("second"));
+  c.edit(say("/second"));
   s.linkCalls[0]?.answer(FAIL);
   await settle();
   c.flush(); // pagehide
   c.close();
   await s.pump();
-  assert.equal(draftAt(s, CHANNEL_PLACE).text, "second");
+  assert.equal(draftAt(s, CHANNEL_PLACE).text, "/second");
 });
 
 test("text typed after that press, with the frame's set on its way, is the next message's", async () => {
   const s = system();
   const c = await gone(s, THREAD_PLACE);
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   s.linkCalls[0]?.answer(FAIL);
   await settle();
   s.frame();
   const sent = c.send();
   await settle();
-  c.edit(plain("third"));
+  c.edit(plain("/third"));
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual([sentTexts(s), c.get().text], [["first", "second"], "third"]);
+  assert.deepEqual([sentTexts(s), c.get().text], [["/first", "/second"], "/third"]);
 });
 
 test("a third text typed during the round trip of that press: the message Send was pressed on goes", async () => {
   const s = system();
   const c = await gone(s, CHANNEL_PLACE);
-  c.edit(say("second"));
+  c.edit(say("/second"));
   s.linkCalls[0]?.answer(FAIL);
   await settle();
   const sent = c.send();
   await settle();
-  c.edit(say("third"));
+  c.edit(say("/third"));
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual([sentTexts(s), c.get().text], [["first", "second"], "third"]);
+  assert.deepEqual([sentTexts(s), c.get().text], [["/first", "/second"], "/third"]);
 });
 
 test("a field emptied, then written and sent, as the failure arrives: what is typed after the press stays", async () => {
@@ -565,19 +563,19 @@ test("a field emptied, then written and sent, as the failure arrives: what is ty
   const c = await gone(s, THREAD_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await settle();
-  c.edit(plain("x"));
+  c.edit(plain("/x"));
   c.edit(plain(""));
   s.frame();
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   const sent = c.send();
   await settle();
-  c.edit(plain("third"));
+  c.edit(plain("/third"));
   await s.pump();
   await sent;
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, THREAD_PLACE).text],
-    [["first", "second"], "third", "third"],
+    [["/first", "/second"], "/third", "/third"],
   );
 });
 
@@ -609,12 +607,12 @@ test("a repeat of the send made at the replaced generation reaches the link once
       is: "text" as const,
       channel: CHANNEL_ID,
       thread: { device: MINE.slice(0, 64), name: MINE.slice(64) },
-      text: "second",
+      text: "/second",
     },
   };
   const first = s.store.send(MAIN, argument) as { is: string };
   const again = s.store.send(MAIN, argument) as { is: string };
-  assert.deepEqual([first.is, again.is, sentTexts(s)], ["sent", "stale", ["first", "second"]]);
+  assert.deepEqual([first.is, again.is, sentTexts(s)], ["sent", "stale", ["/first", "/second"]]);
 });
 
 test("a text whose set is on its way, deleted before the restore is heard: the field and main hold the same text", async () => {
@@ -622,7 +620,7 @@ test("a text whose set is on its way, deleted before the restore is heard: the f
   const c = await gone(s, THREAD_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await settle();
-  c.edit(plain("x"));
+  c.edit(plain("/x"));
   s.frame();
   c.edit(plain(""));
   s.toMain.shift()?.();
@@ -635,12 +633,12 @@ test("a text whose set is on its way, deleted before the restore is heard: the f
 test("a character typed and deleted as the send fails: the failed text comes back to the empty field", async () => {
   const s = system();
   const c = await gone(s, CHANNEL_PLACE);
-  c.edit(say("x"));
+  c.edit(say("/x"));
   c.edit(say(""));
   s.linkCalls[0]?.answer(FAIL);
   await s.pump();
   await arrive(s);
-  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["first", "first"]);
+  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["/first", "/first"]);
 });
 
 test("the text of the composer's own window, set after the restore, is taken when the window closes", async () => {
@@ -657,20 +655,20 @@ test("the text of the composer's own window, set after the restore, is taken whe
     if (failures-- > 0) throw new Error("ipc dropped");
     return real(a);
   };
-  c.edit(say("card"));
+  c.edit(say("/card"));
   s.frame();
   await s.pump();
   c.changed({ ...draftAt(s, CHANNEL_PLACE), window: true });
   s.store.set(
     { id: 2, kind: "composer", binding: null },
-    { place: CHANNEL_PLACE, generation, text: "from the window" },
+    { place: CHANNEL_PLACE, generation, text: "/from the window" },
   );
   s.store.refresh(CHANNEL_PLACE);
   await s.pump();
   await arrive(s);
   assert.deepEqual(
     [c.get().text, draftAt(s, CHANNEL_PLACE).text],
-    ["from the window", "from the window"],
+    ["/from the window", "/from the window"],
   );
 });
 
@@ -679,22 +677,22 @@ test("a move after the restore is taken over what the card typed and main never 
   const c = await gone(s, CHANNEL_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await s.pump();
-  c.edit(say("card"));
+  c.edit(say("/card"));
   s.store.rewritten(CHANNEL_PLACE);
   await s.pump();
   await arrive(s);
-  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["first", "first"]);
+  assert.deepEqual([c.get().text, draftAt(s, CHANNEL_PLACE).text], ["/first", "/first"]);
 });
 
 test("a send whose answer waits, with typing main refuses meanwhile, sets and reads nothing again and again", async () => {
   const s = system();
   const c = await gone(s, THREAD_PLACE);
   const held = holding(s, "sendDraft");
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   const sent = c.send();
   await settle();
   s.linkCalls[0]?.answer(FAIL);
-  c.edit(plain("third"));
+  c.edit(plain("/third"));
   // A blur sets while the send is in flight, at the generation it is about to leave behind.
   c.flush();
   await s.pump();
@@ -707,7 +705,7 @@ test("a send whose answer waits, with typing main refuses meanwhile, sets and re
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, THREAD_PLACE).text],
-    [["first", "second"], "third", "third"],
+    [["/first", "/second"], "/third", "/third"],
   );
 });
 
@@ -715,11 +713,11 @@ test("typing main refuses while a send's answer waits is set once the send ends"
   const s = system();
   const c = await gone(s, THREAD_PLACE);
   const held = holding(s, "sendDraft");
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   const sent = c.send();
   await settle();
   // A blur sets at the generation the send is about to leave behind.
-  c.edit(plain("third"));
+  c.edit(plain("/third"));
   c.flush();
   await s.pump();
   held.release();
@@ -728,7 +726,7 @@ test("typing main refuses while a send's answer waits is set once the send ends"
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), draftAt(s, THREAD_PLACE).text],
-    [["first", "second"], "third"],
+    [["/first", "/second"], "/third"],
     told(s, THREAD_PLACE),
   );
 });
@@ -736,19 +734,19 @@ test("typing main refuses while a send's answer waits is set once the send ends"
 test("another window's text that main moved in during a send is not overwritten by the page's older typing", async () => {
   const s = system();
   const c = await gone(s, THREAD_PLACE);
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   s.frame();
-  c.edit(plain("second!"));
+  c.edit(plain("/second!"));
   s.frame();
   const sent = c.send();
   await settle();
-  c.edit(plain("third"));
+  c.edit(plain("/third"));
   s.store.set(
     { id: 2, kind: "composer", binding: null },
     {
       place: THREAD_PLACE,
       generation: draftAt(s, THREAD_PLACE).generation,
-      text: "from the window",
+      text: "/from the window",
     },
   );
   s.store.rewritten(THREAD_PLACE);
@@ -757,7 +755,7 @@ test("another window's text that main moved in during a send is not overwritten 
   await arrive(s);
   assert.deepEqual(
     [draftAt(s, THREAD_PLACE).text, c.get().text],
-    ["from the window", "from the window"],
+    ["/from the window", "/from the window"],
   );
 });
 
@@ -773,13 +771,13 @@ test("a restore told during a press that sends nothing is shown once the press e
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual([draftAt(s, PANEL_PLACE).text, c.get().text], ["first", "first"]);
+  assert.deepEqual([draftAt(s, PANEL_PLACE).text, c.get().text], ["/first", "/first"]);
 });
 
 test("the same press, with an emptied field's set refused meanwhile: the restored text is not emptied", async () => {
   const s = system();
   const c = await gone(s, PANEL_PLACE);
-  c.edit(plain("x"));
+  c.edit(plain("/x"));
   c.edit(plain(""));
   s.linkCalls[0]?.answer(FAIL);
   await settle();
@@ -792,7 +790,7 @@ test("the same press, with an emptied field's set refused meanwhile: the restore
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual([draftAt(s, PANEL_PLACE).text, c.get().text], ["first", "first"]);
+  assert.deepEqual([draftAt(s, PANEL_PLACE).text, c.get().text], ["/first", "/first"]);
 });
 
 test("a send that fails before its own answer is heard: the restored text is shown", async () => {
@@ -801,7 +799,7 @@ test("a send that fails before its own answer is heard: the restored text is sho
   void c.load();
   await s.pump();
   const held = holding(s, "sendDraft");
-  c.edit(plain("first"));
+  c.edit(plain("/first"));
   const sent = c.send();
   await s.pump();
   s.linkCalls[0]?.answer(FAIL);
@@ -810,12 +808,12 @@ test("a send that fails before its own answer is heard: the restored text is sho
   await s.pump();
   await sent;
   await arrive(s);
-  assert.deepEqual([draftAt(s, THREAD_PLACE).text, c.get().text], ["first", "first"]);
+  assert.deepEqual([draftAt(s, THREAD_PLACE).text, c.get().text], ["/first", "/first"]);
 });
 
 for (const [name, place] of [
   ["a thread's composer", THREAD_PLACE],
-  ["a panel whose two sends go to one bot", { channel: CHANNEL_ID, panel: true, bot: id(MINI) }],
+  ["a panel whose two sends go to one bot", PANEL_PLACE],
 ] as const) {
   test(`${name}: files alone and a text fail in turn before the page hears: one press sends what was typed`, async () => {
     const s = system();
@@ -836,13 +834,13 @@ for (const [name, place] of [
     const files = c.send();
     await s.pump();
     await files;
-    c.edit(plain("second"));
+    c.edit(plain("/second"));
     s.frame();
     await s.pump();
     const second = c.send();
     await s.pump();
     await second;
-    c.edit(plain("third"));
+    c.edit(plain("/third"));
     for (const call of s.linkCalls.slice()) {
       call.answer(FAIL);
       await settle();
@@ -851,7 +849,7 @@ for (const [name, place] of [
     await s.pump();
     await third;
     await arrive(s);
-    assert.deepEqual(sentTexts(s), ["", "second", "third"], told(s, place));
+    assert.deepEqual(sentTexts(s), ["", "/second", "/third"], told(s, place));
   });
 }
 
@@ -860,7 +858,7 @@ test("typed, deleted, the page closed before it hears of the restore: main holds
   const c = await gone(s, THREAD_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await settle();
-  c.edit(plain("x"));
+  c.edit(plain("/x"));
   s.frame();
   c.edit(plain(""));
   c.flush(); // pagehide
@@ -888,7 +886,7 @@ test("a bot chosen then removed, the page closed before it hears of the restore:
 const wrapped = (s: ReturnType<typeof system>) =>
   s.host as unknown as Record<"sendDraft" | "draft", (argument: never) => Promise<unknown>>;
 
-/** "third" is typed as the page reads main's draft after a press that sent nothing; `framed` lets a frame set it. */
+/** "/third" is typed as the page reads main's draft after a press that sent nothing; `framed` lets a frame set it. */
 function typedAsItReads(s: ReturnType<typeof system>, c: Controller, framed = false) {
   const host = wrapped(s);
   const { sendDraft, draft } = host;
@@ -902,7 +900,7 @@ function typedAsItReads(s: ReturnType<typeof system>, c: Controller, framed = fa
     const read = draft(argument);
     if (answered) {
       answered = false;
-      c.edit(plain("third"));
+      c.edit(plain("/third"));
       if (framed) s.frame();
     }
     return read;
@@ -931,7 +929,7 @@ for (const [when, framed] of [
   test(`a press that sends nothing keeps its message over what is typed as main's draft is read, ${when}`, async () => {
     const s = system();
     const c = await gone(s, PANEL_PLACE);
-    c.edit(plain("second"));
+    c.edit(plain("/second"));
     s.linkCalls[0]?.answer(FAIL);
     await settle();
     s.frame();
@@ -945,7 +943,7 @@ for (const [when, framed] of [
     await arrive(s);
     assert.deepEqual(
       [sentTexts(s), c.get().text, draftAt(s, PANEL_PLACE).text],
-      [["first"], "second", "second"],
+      [["/first"], "/second", "/second"],
     );
   });
 }
@@ -953,8 +951,8 @@ for (const [when, framed] of [
 test("a press that sends nothing keeps what is typed as main's draft is read over a restored text of another message", async () => {
   const s = system();
   const c = await gone(s, THREAD_PLACE);
-  c.edit(plain("second"));
-  // A move this page has not heard of, then the failure: main holds "first", and the press is of a draft two moves old.
+  c.edit(plain("/second"));
+  // A move this page has not heard of, then the failure: main holds "/first", and the press is of a draft two moves old.
   s.store.rewritten(THREAD_PLACE);
   s.linkCalls[0]?.answer(FAIL);
   await settle();
@@ -965,7 +963,7 @@ test("a press that sends nothing keeps what is typed as main's draft is read ove
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, THREAD_PLACE).text],
-    [["first"], "third", "third"],
+    [["/first"], "/third", "/third"],
   );
 });
 
@@ -999,7 +997,7 @@ test("a press of files alone that sends nothing keeps what is typed as main's em
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, PANEL_PLACE).text],
-    [[""], "third", "third"],
+    [[""], "/third", "/third"],
   );
 });
 
@@ -1018,14 +1016,14 @@ function tickedByThePage(s: ReturnType<typeof system>, c: Controller) {
   };
 }
 
-/** "third" is typed, and a frame reads it, as the send goes out. */
+/** "/third" is typed, and a frame reads it, as the send goes out. */
 function typedAsItSends(s: ReturnType<typeof system>, c: Controller) {
   const host = wrapped(s);
   const { sendDraft } = host;
   host.sendDraft = (argument) => {
     const answer = sendDraft(argument);
     queueMicrotask(() => {
-      c.edit(plain("third"));
+      c.edit(plain("/third"));
       s.frame();
     });
     return answer;
@@ -1039,7 +1037,7 @@ for (const [when, twice] of [
   test(`a press the page's own tick refuses keeps its message over what a frame reads ${when}`, async () => {
     const s = system();
     const c = await addressed(s);
-    c.edit(plain("second"));
+    c.edit(plain("/second"));
     s.frame();
     await s.pump();
     tickedByThePage(s, c);
@@ -1051,7 +1049,7 @@ for (const [when, twice] of [
     await arrive(s);
     assert.deepEqual(
       [sentTexts(s), c.get().text, draftAt(s, PANEL_PLACE).text],
-      [[], "second", "second"],
+      [[], "/second", "/second"],
     );
   });
 }
@@ -1075,14 +1073,14 @@ test("a press of files alone the page's own tick refuses keeps what was typed du
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, PANEL_PLACE).text],
-    [[], "third", "third"],
+    [[], "/third", "/third"],
   );
 });
 
 test("a press refused for its items, with nothing typed since, shows the text main holds", async () => {
   const s = system();
   const c = await addressed(s);
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   s.frame();
   await s.pump();
   const host = wrapped(s);
@@ -1096,7 +1094,7 @@ test("a press refused for its items, with nothing typed since, shows the text ma
         {
           place: PANEL_PLACE,
           generation: draftAt(s, PANEL_PLACE).generation,
-          text: "from the window",
+          text: "/from the window",
         },
       ),
     );
@@ -1108,7 +1106,7 @@ test("a press refused for its items, with nothing typed since, shows the text ma
   await arrive(s);
   assert.deepEqual(
     [sentTexts(s), c.get().text, draftAt(s, PANEL_PLACE).text],
-    [[], "from the window", "from the window"],
+    [[], "/from the window", "/from the window"],
   );
 });
 
@@ -1117,7 +1115,7 @@ test("a page that closes during a send hands main what a frame read and did not 
   const c = s.composers.of(THREAD_PLACE);
   void c.load();
   await s.pump();
-  c.edit(plain("first"));
+  c.edit(plain("/first"));
   s.frame();
   await s.pump();
   // Main refuses this one, so its draft does not move under the page's set.
@@ -1126,11 +1124,11 @@ test("a page that closes during a send hands main what a frame read and did not 
     real({ ...a, files: ["nofile"] } as never);
   const sent = c.send();
   await settle();
-  c.edit(plain("second"));
+  c.edit(plain("/second"));
   s.frame();
   c.flush(); // pagehide
   c.close();
   await s.pump();
   await sent;
-  assert.equal(draftAt(s, THREAD_PLACE).text, "second");
+  assert.equal(draftAt(s, THREAD_PLACE).text, "/second");
 });

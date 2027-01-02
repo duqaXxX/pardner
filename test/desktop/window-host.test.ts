@@ -177,8 +177,8 @@ test("the Mac's carrier invokes the channel, and gives each listener the payload
   const { exposed, invoked, listening } = await inDocument(WINDOWS.main.origin);
   const host = exposed[0]?.[1] as Methods;
   await host.appInfo?.("unasked");
-  await host.setUp?.("first", "second");
-  assert.deepEqual(invoked, [["app:info"], ["pairing:set-up", "first"]]);
+  await host.enterText?.("first", "second");
+  assert.deepEqual(invoked, [["app:info"], ["pairing:enter", "first"]]);
 
   const heard: unknown[][] = [];
   const listener = (...all: unknown[]) => heard.push(all);

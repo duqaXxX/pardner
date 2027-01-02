@@ -1040,6 +1040,8 @@ export interface PlainAgentOptions {
   readonly suggestions?: true;
   /** The agent declares `scheduledJobs`; a turn's `scheduledRun` step then reaches the core. */
   readonly scheduledJobs?: true;
+  /** The commands the agent answers as a report (`reports`). */
+  readonly reports?: AgentBackend["reports"];
   /** What each live session has loaded (`loadedContext`), as `/memory` and `/skills` list it. */
   readonly loaded?: LoadedContext;
   /** The agent lists these models (`models`, even an empty list), which a session takes with `setModel`. */
@@ -1077,6 +1079,7 @@ export function plainShellPrompt(run: ShellRun): string {
 
 export class PlainAgent implements AgentBackend {
   readonly name = PLAIN_NAME;
+  readonly reports?: AgentBackend["reports"];
   readonly words: AgentWords;
   readonly tools = PLAIN_TOOLS;
   readonly capabilities: Capabilities;
@@ -1149,6 +1152,7 @@ export class PlainAgent implements AgentBackend {
         ...(this.#signedOut && { signedOut: true as const }),
       });
     }
+    if (options.reports !== undefined) this.reports = options.reports;
     if (this.loaded !== null) {
       this.capabilities = Object.freeze({ ...this.capabilities, loadedContext: true });
     }

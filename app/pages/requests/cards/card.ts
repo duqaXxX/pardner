@@ -223,11 +223,10 @@ export function cardControls(
               type: "question",
               // `fromEntries`, so that a question whose text is `__proto__` is a key like any other.
               answers: Object.fromEntries(answers) as Record<string, string | string[]>,
-              notes: {},
             },
           }),
         },
-        secondary: { title: "Skip", answer: { type: "question", notes: {} } },
+        secondary: { title: "Skip", answer: { type: "question" } },
         wait: false,
       };
     }

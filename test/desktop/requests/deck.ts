@@ -11,6 +11,7 @@ import {
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { filled, hexOf, messageView } from "../reading/fixtures.ts";
 
 export const ALICE = 2;
@@ -52,6 +53,7 @@ interface SendOptions {
   thread?: Ref;
   name?: number;
   files?: FileView[];
+  closes?: boolean;
   /** The link's tag of a field message. */
   field?: MessageView["field"];
 }
@@ -66,10 +68,15 @@ export class Deck {
   readonly views: MessageView[] = [];
   #next = 1;
   readonly #positions = new Map<string, number>();
+  /** The start of the turn of each prompt, and of the newest turn of each thread, which the bot's items name by `re`. */
+  readonly #turns = new Map<string, Ref>();
+  readonly #threads = new Map<string, string>();
+  /** The starts of the turns a message or an end closed. */
+  readonly #closed = new Set<string>();
 
-  /** One message; `body` undefined is a content this device cannot open, a string is the content as it is written. A thread is named in the header and in the content. */
+  /** One message; `body` undefined is a content this device cannot open, a string is the content as it is written. */
   send(
-    kind: number,
+    row: RowName,
     channel: number,
     sender: number,
     body: object | string | undefined,
@@ -80,15 +87,13 @@ export class Deck {
     assert.ok(place < 256, "a name is one byte");
     const name = options.name ?? place;
     const view = messageView({
-      kind,
+      row,
+      ...(options.closes !== undefined && { closes: options.closes }),
       sender,
       name,
       position: place,
       time: at(seconds),
-      text:
-        typeof body === "string"
-          ? body
-          : body && { ...(options.thread && { thread: keyOf(options.thread) }), ...body },
+      text: body,
       ...(options.to !== undefined && { to: options.to }),
       ...(options.re && { re: options.re }),
       ...(options.thread && { thread: options.thread }),
@@ -99,12 +104,13 @@ export class Deck {
     this.views.push(placed);
     this.reading = takeViews(this.reading, [placed]);
     this.#positions.set(keyOf([sender, name]), place);
+    if ((row === "closing" || row === "ended") && options.re) this.#closed.add(keyOf(options.re));
     return [sender, name];
   }
 
   /** The state the owner's app wrote on the thread of `root`. */
   state(root: Ref, channel: number, value: string, seconds: number): void {
-    this.send(11, channel, ALICE, { state: value }, seconds, {
+    this.send("state", channel, ALICE, { state: value }, seconds, {
       thread: root,
       re: [ALICE, 0xf0],
       field: { slot: "state", senderKind: "app" },
@@ -113,35 +119,58 @@ export class Deck {
 
   /** The owner's prompt to the bot: the root of a session, or a later prompt of the thread `thread`. */
   prompt(text: string, channel: number, seconds: number, thread?: Ref): Ref {
-    return this.send(2, channel, ALICE, { text }, seconds, { to: BOT, ...(thread && { thread }) });
+    const prompt = this.send("prompt", channel, ALICE, { text }, seconds, {
+      to: BOT,
+      ...(thread && { thread }),
+    });
+    if (thread) this.#threads.set(keyOf(prompt), keyOf(thread));
+    return prompt;
+  }
+
+  #threadKey(prompt: Ref): string {
+    return this.#threads.get(keyOf(prompt)) ?? keyOf(prompt);
+  }
+
+  /** The start of the turn that answers `prompt`, or of the newest turn of its thread; for one with none, a start that is not held. */
+  turn(prompt: Ref): Ref {
+    return this.#turns.get(keyOf(prompt)) ?? [BOT, 255 - (prompt[1] % 100)];
   }
 
   start(prompt: Ref, channel: number, seconds: number): void {
-    this.send(3, channel, BOT, {}, seconds, { re: prompt });
+    const turn = this.send("started", channel, BOT, {}, seconds, { re: prompt });
+    this.#turns.set(keyOf(prompt), turn);
+    this.#turns.set(this.#threadKey(prompt), turn);
   }
 
-  cut(prompt: Ref, channel: number, seconds: number, body: object = {}): void {
-    this.send(6, channel, BOT, body, seconds, { re: prompt });
+  cut(prompt: Ref, channel: number, seconds: number, body: object = { ended: "stopped" }): void {
+    const re = this.turn(prompt);
+    this.send("ended", channel, BOT, body, seconds, { re });
   }
 
   notRead(prompt: Ref, channel: number, seconds: number, body: object = {}): void {
-    this.send(7, channel, BOT, body, seconds, { re: prompt });
+    this.send("not-run", channel, BOT, body, seconds, { re: prompt });
   }
 
+  /** The reply of `prompt`'s turn; once that turn is closed, of a turn no prompt opened, since the first end counts. */
   answer(prompt: Ref, root: Ref, channel: number, seconds: number, markdown = "Done."): void {
-    this.send(5, channel, BOT, { markdown }, seconds, { re: prompt, thread: root });
+    let re = this.turn(prompt);
+    if (this.#closed.has(keyOf(re)))
+      re = this.send("started", channel, BOT, {}, seconds, { thread: root });
+    this.send("closing", channel, BOT, { texts: [markdown] }, seconds, { re, thread: root });
   }
 
-  request(request: object, root: Ref, channel: number, seconds: number): Ref {
-    return this.send(9, channel, BOT, { request, title: "Ask" }, seconds, {
-      re: root,
+  request(request: object, root: Ref, channel: number, seconds: number, title = "Ask"): Ref {
+    const re = this.turn(root);
+    return this.send("request", channel, BOT, { at: 0, request, title }, seconds, {
+      re,
       thread: root,
     });
   }
 
   /** A line of the thread `root` (a call or a task). */
   line(task: object, root: Ref, channel: number, seconds: number): void {
-    this.send(1, channel, BOT, { say: "task", task }, seconds, { re: root, thread: root });
+    const re = this.turn(root);
+    this.send("line", channel, BOT, { at: 0, ...task }, seconds, { re, thread: root });
   }
 
   /** The channel's state as `bot` writes it (kind 8), naming `roots` as the threads it works on aside and `steps` as the files they write. */
@@ -153,7 +182,7 @@ export class Deck {
     steps: readonly { root: Ref; path: string; at: number }[] = [],
   ): Ref {
     return this.send(
-      8,
+      "channel",
       channel,
       bot,
       {
@@ -179,7 +208,7 @@ export class Deck {
 
   /** A text of the owner that is no session: what a channel's floor can stand on. */
   floor(channel: number, seconds: number): Ref {
-    return this.send(1, channel, ALICE, { markdown: "floor" }, seconds);
+    return this.send("text", channel, ALICE, { markdown: "floor" }, seconds);
   }
 
   /** The position the message `ref` was delivered at. */

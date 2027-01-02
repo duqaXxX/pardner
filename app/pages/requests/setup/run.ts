@@ -1,12 +1,14 @@
 /**
- * What the person does in a set-up window and the run of its button (plan P6, section 4): each
- * word goes as a control prompt after the bot answered the one before, a refusal stops there and what was taken stays. The main process holds the
- * message of a first set-up: `started` is where it takes it, `done` where it sends it, `failed` where it puts it back,
- * and it puts it back itself when the window closes halfway.
+ * What the person does in a set-up window and the run of its button (plan P6, section 4): the folder and the values go as one `set`
+ * control, which its bot takes whole or refuses whole (messages design 9). The main process holds the message of a first set-up:
+ * `started` is where it takes it, `done` where it sends it, `failed` where it puts it back, and it puts it back itself when the
+ * window closes halfway.
  */
 
 import { shownInProse } from "../../../../src/notification/marks.ts";
 import type { Device, HostApi, Sent } from "../../../host-interface.ts";
+import type { ControlFields } from "../../../message-content.ts";
+import { BOT_WORDS, botSaid, controlOutcome } from "../../panels/exchange/exchange.ts";
 import { closeWindow } from "../../shared/host.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import type { Message } from "../../shared/reading/message.ts";
@@ -15,6 +17,7 @@ import {
   type Switches,
   withSwitches,
 } from "../../shared/reading/session-settings.ts";
+import { notSaved } from "../../shared/sentences.ts";
 import { held } from "../../shared/store.ts";
 import { notSentWords, SEND_FAILED } from "../cards/not-sent.ts";
 import { chosen } from "./choice.ts";
@@ -27,12 +30,12 @@ import {
   startOf,
 } from "./model.ts";
 
-/** How long a word waits before the window says the bot has not answered. There is no timeout. */
+/** How long the `set` waits before the window says the bot has not answered. There is no timeout. */
 const PATIENCE = 15_000;
 
 /** What a run reaches outside itself: the host's calls, the world it reads, and its patience in a test. */
 export interface SetupDoor {
-  readonly host: Pick<HostApi, "send" | "setupStep" | "closeWindow">;
+  readonly host: Pick<HostApi, "send" | "setupStep" | "closeWindow" | "acknowledgeUndelivered">;
   readonly world: {
     get(): SetupWorld;
     subscribe(listener: () => void): () => void;
@@ -42,16 +45,16 @@ export interface SetupDoor {
   readonly device?: Device;
 }
 
-/** Why `answer` does not confirm `word`, or nothing when it does: a bind took effect on a usable folder, a value is in the `defaults`. */
-function refusalOf(word: string, answer: Message, name: string): string | undefined {
-  const { body, bind } = answer;
-  const theirs =
-    body.is === "text" && body.markdown !== ""
-      ? shownInProse(body.markdown)
-      : `${name} did not accept it.`;
-  if (!word.startsWith("/bind ")) return answer.defaults ? undefined : theirs;
-  if (!bind) return theirs;
-  return bind.applied && bind.state === "usable" ? undefined : theirs;
+/** Why `answer` does not confirm `set`, or nothing when it does: the folder took effect on a usable one, the values are in the `defaults`. */
+function refusalOf(set: ControlFields, answer: Message, name: string): string | undefined {
+  const { body, bind, defaults } = answer;
+  const said = botSaid(answer, name);
+  if (answer.row === "not-run") return said;
+  if (body.is === "unreadable") return BOT_WORDS.unreadable;
+  const { do: _, folder, ...values } = set;
+  const bound = folder === undefined || (bind?.applied === true && bind.state === "usable");
+  if (bound && (defaults !== undefined || Object.keys(values).length === 0)) return undefined;
+  return said === undefined ? `${name} did not accept it.` : shownInProse(said);
 }
 
 /** One window's set-up: its state, what the person does to it, the run of its button and its stop. */
@@ -73,51 +76,43 @@ export function botSetup(target: SetupTarget, door: SetupDoor) {
     void step("failed");
   };
 
-  /** The bot's answer to the word queued as `name`, which the reading may already hold; nothing once the window closed. */
+  /** The outcome of the control queued as `name`, which the reading may already hold; nothing once the window closed. */
   const answered = (name: Hex) =>
-    new Promise<Message | undefined>((resolve) => {
+    new Promise<ReturnType<typeof controlOutcome>>((resolve) => {
       const look = () => {
-        const answer = world.get().reading.channels.get(channel)?.answers.get(name);
-        if (!answer && !stopped) return;
+        const came = controlOutcome(world.get(), channel, name);
+        if (!came && !stopped) return;
         off();
         wake = undefined;
-        resolve(stopped ? undefined : answer);
+        resolve(stopped ? undefined : came);
       };
       const off = world.subscribe(look);
       wake = look;
       look();
     });
 
-  /** Sends `word` and waits for its answer; nothing when the call queued nothing, which the window says, or it closed. */
-  async function ask(word: string): Promise<Message | undefined> {
+  async function run(set: ControlFields): Promise<void> {
     let sent: Sent;
     try {
-      sent = await host.send({
-        message: { is: "prompt", channel, bot, text: word, files: [], control: true },
-      });
+      sent = await host.send({ message: { is: "control", channel, bot, ...set, files: [] } });
     } catch {
       if (!stopped) fail(SEND_FAILED);
-      return undefined;
+      return;
     }
-    if (stopped) return undefined;
-    if (sent.is !== "queued") {
-      fail(notSentWords(sent, door.device));
-      return undefined;
-    }
+    if (stopped) return;
+    if (sent.is !== "queued") return fail(notSentWords(sent, door.device));
     put({ progress: "waiting" });
     const clock = setTimeout(() => put({ progress: "silent" }), door.patience ?? PATIENCE);
-    const answer = await answered(sent.name);
+    const came = await answered(sent.name);
     clearTimeout(clock);
-    return answer;
-  }
-
-  async function run(words: readonly string[]): Promise<void> {
-    for (const word of words) {
-      const answer = await ask(word);
-      if (!answer) return;
-      const refusal = refusalOf(word, answer, view().name);
-      if (refusal !== undefined) return fail(refusal);
+    if (!came) return;
+    if (!("body" in came)) {
+      // The window says it: no row above the composer says it again.
+      void host.acknowledgeUndelivered({ channel, names: [sent.name] }).catch(() => {});
+      return fail(notSaved(came.code, door.device));
     }
+    const refusal = refusalOf(set, came, view().name);
+    if (refusal !== undefined) return fail(refusal);
     // The form stays off: the window closes, and the step is said before the main process says `closed`.
     await step("done");
     // A screen left while the step was out is closed already: a late close would end the one after it (the phone).

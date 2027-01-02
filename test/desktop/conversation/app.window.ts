@@ -3,10 +3,12 @@
  * frame, the thread choice with the selected band and the history it tells, what the link says of the bots and the channel, the deletions
  * from a row, the header and the sidebar, Select All, the end of a pairing, and the first paint of a long channel. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Json } from "../../../app/host-interface.ts";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { fileView, filled, hexOf, messageView } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
@@ -112,7 +114,7 @@ test("a long name keeps one line and leaves the button its place, and a name is 
 /** The bot's state in the channel: its folder and what its new threads start with. */
 const botState = (talk: Talk, folder: string) =>
   talk.put(
-    8,
+    "channel",
     BOT,
     {
       folder,
@@ -194,14 +196,6 @@ async function actions() {
 test("the menu offers the channel's acts, off where the channel cannot take them", async () => {
   await app(new Talk());
   assert.deepEqual(await actions(), menu(true, true));
-  await page.emit("link:channels", {
-    outboxes: {},
-    faulted: [CHANNEL_ID],
-    unreadable: [],
-    undelivered: {},
-  });
-  await page.until(has(".pd-fault"));
-  assert.deepEqual(await actions(), menu(false, true), "a faulted channel is not renamed");
   await page.emit("link:devices", { ...devices(), rows: [] });
   await frames(page);
   assert.deepEqual(await actions(), menu(false, false), "nothing before the device log is read");
@@ -276,7 +270,7 @@ function busy(after = 0) {
   const row = `l${talk.position}`;
   talk.line("Run: npm run check", { task: true, status: "in_progress" });
   for (let n = 0; n < after; n++)
-    talk.put(1, ALICE, { markdown: `note ${n} ${"word ".repeat(60)}` }, { inThread: true });
+    talk.put("text", ALICE, { markdown: `note ${n} ${"word ".repeat(60)}` }, { inThread: true });
   return { talk, row };
 }
 
@@ -377,7 +371,7 @@ test("a thread set Done while the link is down loses its dot in the sidebar befo
       [CHANNEL_ID]: [
         {
           name: "ab".repeat(16),
-          kind: 11,
+          ...head("state"),
           thread: refOfKey(keyOf(talk.prompt)),
           re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
           content: JSON.stringify({ state: "done" }).padEnd(32),
@@ -386,7 +380,6 @@ test("a thread set Done while the link is down loses its dot in the sidebar befo
         },
       ],
     },
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -396,12 +389,12 @@ test("a thread set Done while the link is down loses its dot in the sidebar befo
 test("the original message's popover takes its own Escape and leaves the thread open, and a file opened from it closes it", async () => {
   const talk = new Talk();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "read the notes" },
     { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
   );
-  talk.put(1, BOT, { say: "title", markdown: "Read the notes" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Read the notes" }, { thread: prompt });
   await app(talk);
   const button = `${block(prompt)} .pd-titled button`;
   const shown = `${block(prompt)} .pd-original:popover-open`;
@@ -713,7 +706,7 @@ test("a start of the app reads the Panels channel for what agent views left, and
   await app(new Talk(), { agentSweep: { before: Date.now() }, agentSwept: undefined });
   await tell(page, {
     is: "arrangement",
-    value: { sections: [], panels, current: true, behind: false, notApplied: false },
+    value: { sections: [], panels, current: true, behind: false },
   });
   await page.emit("link:light", "connected");
   await waitFor("the Panels channel's history to be asked", async () =>
@@ -754,7 +747,7 @@ test("a running session whose bot goes offline says so under its message, above 
   await app(talk);
   await page.emit("link:light", "connected");
   await page.emit("link:present", [BOT_ID]);
-  talk.put(3, BOT, {}, { re: talk.typed("go on") });
+  talk.put("started", BOT, {}, { re: talk.typed("go on") });
   await tell(page, delivered(talk));
   await page.until(`document.querySelector(${literal(word)})?.textContent === "Running"`);
   await page.emit("link:present", []);
@@ -775,22 +768,9 @@ test("a running session whose bot goes offline says so under its message, above 
   assert.ok(await page.eval(has('.pd-board-row[data-group="running"] .pd-board-stop')));
 });
 
-test("a channel the link stopped sending in says so", async () => {
-  await app(new Talk());
-  await page.emit("link:channels", {
-    outboxes: {},
-    faulted: [CHANNEL_ID],
-    unreadable: [],
-    undelivered: {},
-  });
-  await page.until(has("#pd-conversation .pd-centre-under > .pd-fault"));
-  await page.emit("link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
-  await page.until(gone(".pd-fault"));
-});
-
 test("a channel the link could not read says so and keeps its composer", async () => {
   await app(new Talk());
-  const state = { outboxes: {}, faulted: [], unreadable: [CHANNEL_ID], undelivered: {} };
+  const state = { outboxes: {}, unreadable: [CHANNEL_ID], undelivered: {} };
   await page.emit("link:channels", state);
   await page.until(has("#pd-conversation .pd-centre-under > .pd-fault"));
   assert.match(
@@ -883,10 +863,10 @@ for (const [from, where] of [
 test("the deletion from an answer tied to no prompt sends the answer", async () => {
   const talk = new Talk();
   const word = talk.word("!ls");
-  talk.put(4, BOT, { markdown: "listed" }, { re: [BOT, 200], thread: word });
+  talk.put("piece", BOT, { at: 0, markdown: "listed" }, { re: [BOT, 200], thread: word });
   await app(talk, DELETES);
   await rightClick(page, `${block(word)} [data-answer]`);
-  await title("Delete this message?");
+  await title("Delete this reply?");
   await confirm();
   assert.deepEqual(await sent("deleteMessages"), [
     { channel: CHANNEL_ID, targets: [refOfView([BOT, 200])] },
@@ -937,7 +917,7 @@ test("Select All takes the pressed message alone, and with no selection nothing 
 
 test("the end of a pairing revokes the images' addresses", async () => {
   const talk = new Talk();
-  talk.put(1, ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
+  talk.put("text", ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64",
@@ -961,7 +941,7 @@ test("a channel of 1,000 messages is painted within the limit", async (t) => {
     const prompt = at % 4 === 0;
     return {
       ...messageView({
-        kind: prompt ? 2 : 1,
+        row: prompt ? "prompt" : "text",
         sender: prompt || at % 4 === 1 ? ALICE : 7,
         position: at + 1,
         time: Date.now() - (1_000 - at) * 600_000,

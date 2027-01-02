@@ -84,13 +84,12 @@ export function sidebarCommands({
       else if (choice === "new-section") newSection();
     },
     async channelMenu(channel: Hex, at?: MenuPoint) {
-      const { host, ready, channels } = props();
+      const { host, ready } = props();
       const items = channelMenu({
         channel,
         tree: view().tree,
         ready,
         current: current(),
-        faulted: channels?.faulted ?? [],
       });
       const choice = await host.popMenu({ items, ...(at && { at }) });
       if (choice === null) return;

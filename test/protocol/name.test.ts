@@ -8,7 +8,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { head } from "../../src/protocol/items.ts";
 import { Names } from "../../src/protocol/profile.ts";
+import type { RowName } from "../../src/protocol/table.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
 
 test("the vectors of name.json pass, and a changed expectation is named", () => {
@@ -31,8 +33,8 @@ test("the vectors of name.json pass, and a changed expectation is named", () => 
 });
 
 const bytes = (n: number, len = 32) => new Uint8Array(len).fill(n);
-const header = (kind: number, channel: Uint8Array) => ({
-  kind,
+const header = (row: RowName, channel: Uint8Array) => ({
+  ...head(row),
   channel,
   sender: bytes(1),
   name: bytes(9, 16),
@@ -40,16 +42,16 @@ const header = (kind: number, channel: Uint8Array) => ({
 });
 const content = (name: string) => JSON.stringify({ name });
 
-test("review L7: first copies are kept by kind, channel, sender and name", () => {
+test("review L7: first copies are kept by row, channel, sender and name", () => {
   const [c1, c2, space] = [bytes(11), bytes(12), bytes(13)];
   const names = new Names();
-  names.take(10, header(14, c1), content("alpha"));
-  names.take(20, header(14, c2), content("beta"));
+  names.take(10, header("channel-name", c1), content("alpha"));
+  names.take(20, header("channel-name", c2), content("beta"));
   assert.equal(names.channel(c1), "alpha", "one name sent into two channels is two messages");
   assert.equal(names.channel(c2), "beta");
   const other = new Names();
-  other.see(10, header(14, c1)); // the device lacks the key of this channel
-  other.take(20, header(16, space), content("Not A Channel Name"));
-  assert.equal(other.channel(c1), undefined, "a kind 16 never places a kind 14");
+  other.see(10, header("channel-name", c1)); // the device lacks the key of this channel
+  other.take(20, header("device", space), content("Not A Channel Name"));
+  assert.equal(other.channel(c1), undefined, "a device's name never places a channel's");
   assert.equal(other.device(space, bytes(1)), "Not A Channel Name");
 });

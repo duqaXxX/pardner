@@ -20,12 +20,22 @@
           "name": { "$hex": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000010000,
-          "kind": 8,
+          "type": 3,
+          "topic": 19,
+          "closes": false,
           "blobs": [],
           "again": false,
           "files": [],
           "text": "{\"folder\":\"/srv/code/last\",\"state\":\"usable\",\"defaults\":{\"model\":\"a\",\"effort\":\"a\",\"mode\":\"normal\"},\"working\":[],\"unbound\":true}"
         }
+      ]
+    },
+    {
+      "own": [
+        "0202020202020202020202020202020202020202020202020202020202020202"
+      ],
+      "ownBots": [
+        "0303030303030303030303030303030303030303030303030303030303030303"
       ]
     },
     {
@@ -46,12 +56,14 @@
           "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000011000,
-          "kind": 2,
+          "type": 3,
+          "topic": 10,
+          "closes": false,
           "blobs": [],
           "again": false,
           "to": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
           "files": [],
-          "text": "{\"text\":\"/bind /srv/code/last\",\"control\":true}"
+          "text": "{\"do\":\"set\",\"folder\":\"/srv/code/last\"}"
         }
       ]
     },
@@ -65,7 +77,9 @@
           "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000012000,
-          "kind": 1,
+          "type": 3,
+          "topic": 7,
+          "closes": false,
           "blobs": [],
           "again": false,
           "re": {
@@ -73,7 +87,7 @@
             "name": { "$hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" }
           },
           "files": [],
-          "text": "{\"say\":\"notice\",\"markdown\":\"Bound.\",\"bind\":{\"folder\":\"/srv/code/last\",\"state\":\"usable\",\"applied\":true}}"
+          "text": "{}"
         }
       ]
     },
@@ -87,11 +101,17 @@
           "name": { "$hex": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000013000,
-          "kind": 8,
+          "type": 3,
+          "topic": 11,
+          "closes": true,
           "blobs": [],
           "again": false,
+          "re": {
+            "device": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+            "name": { "$hex": "0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c" }
+          },
           "files": [],
-          "text": "{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"defaults\":{\"model\":\"a\",\"effort\":\"a\",\"mode\":\"normal\"},\"working\":[],\"unbound\":true}"
+          "text": "{\"markdown\":\"Bound.\",\"bind\":{\"folder\":\"/srv/code/last\",\"state\":\"usable\",\"applied\":true}}"
         }
       ]
     },
@@ -105,7 +125,29 @@
           "name": { "$hex": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e" },
           "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
           "time": 1700000014000,
-          "kind": 8,
+          "type": 3,
+          "topic": 19,
+          "closes": false,
+          "blobs": [],
+          "again": false,
+          "files": [],
+          "text": "{\"folder\":\"/srv/code/demo\",\"state\":\"usable\",\"defaults\":{\"model\":\"a\",\"effort\":\"a\",\"mode\":\"normal\"},\"working\":[],\"unbound\":true}"
+        }
+      ]
+    },
+    {
+      "views": [
+        {
+          "do": "message",
+          "position": 15,
+          "channel": { "$hex": "0101010101010101010101010101010101010101010101010101010101010101" },
+          "sender": { "$hex": "0303030303030303030303030303030303030303030303030303030303030303" },
+          "name": { "$hex": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f" },
+          "epoch": { "$hex": "0909090909090909090909090909090909090909090909090909090909090909" },
+          "time": 1700000015000,
+          "type": 3,
+          "topic": 19,
+          "closes": false,
           "blobs": [],
           "again": false,
           "files": [],

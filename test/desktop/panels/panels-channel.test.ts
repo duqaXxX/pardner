@@ -18,6 +18,7 @@ import {
   takeArrangement,
   takeViews,
 } from "../../../app/pages/shared/reading/reading.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { hexOf, messageView } from "../reading/fixtures.ts";
 
 const NAMED = hexOf(0x50, 32);
@@ -100,7 +101,6 @@ function rig(options: Options = {}) {
       panels,
       current,
       behind: false,
-      notApplied: false,
     });
   };
   tell(options.panels ?? null, options.current ?? true);
@@ -109,34 +109,36 @@ function rig(options: Options = {}) {
   function put(
     to: string,
     position: number,
-    kind: number,
+    row: RowName,
     content: unknown,
-    more: { sender?: number; re?: [number, number] } = {},
+    more: { sender?: number; re?: [number, number]; bot?: number } = {},
   ) {
     const view = messageView({
-      kind,
+      row,
       position,
       sender: more.sender ?? PERSON,
       name: position,
       ...(content !== undefined && { text: content }),
       ...(more.re && { re: more.re }),
+      ...(more.bot !== undefined && { to: more.bot }),
     });
     state = takeViews(state, [{ ...view, channel: Buffer.from(to, "hex") }]);
     return { device: hexOf(more.sender ?? PERSON, 32), name: hexOf(position, 16) };
   }
-  /** A panel's request and its bot's answer, the whole traffic of a Panels channel. */
+  /** A panel's request, its bot's start and answer and another device's request, the whole traffic of a Panels channel. */
   function traffic(to: string) {
-    put(to, 1, 2, { text: "/files", open: true, panel: "files" });
-    put(to, 2, 5, { markdown: "", panel: "files" }, { sender: BOT, re: [PERSON, 1] });
-    put(to, 3, 2, { text: "/open a", panel: "open" }, { sender: 0x0c });
+    put(to, 1, "control", { panel: "files" }, { bot: BOT });
+    put(to, 2, "started", {}, { sender: BOT, re: [PERSON, 1] });
+    put(to, 3, "control-answer", { markdown: "" }, { sender: BOT, re: [BOT, 2] });
+    put(to, 4, "control", { do: "open", path: "a" }, { sender: 0x0c, bot: BOT });
   }
-  /** The kind 14 that names a channel: the only message of a channel not shown. */
-  const name = (to: string, position = 0) => put(to, position, 14, { name: "panels" });
+  /** The name of a channel: the only message of a channel not shown. */
+  const name = (to: string, position = 0) => put(to, position, "channel-name", { name: "panels" });
   const bind = (to: string) =>
     put(
       to,
       8,
-      8,
+      "channel",
       {
         folder: "/srv/code/demo",
         state: "usable",
@@ -199,13 +201,13 @@ test("the arrangement's channel wins over the one this Mac made", async () => {
   assert.equal(r.calls.created.length, 1, "none is made again");
 });
 
-test("nothing is made, sought or reused before every kind 17 is read", async () => {
+test("nothing is made, sought or reused before every change of the arrangement is read", async () => {
   const r = rig({ current: false, alone: [OTHER], found: [OTHER] });
   assert.deepEqual(await r.panels.target(), unavailable(PANELS_WORDS.notRead));
   assert.deepEqual([r.calls.created, r.calls.asked, r.calls.written], [[], [], []]);
 });
 
-test("a known channel is used before every kind 17 is read, and not written", async () => {
+test("a known channel is used before every change of the arrangement is read, and not written", async () => {
   const r = rig({ current: false, panels: NAMED, alone: [NAMED] });
   assert.deepEqual(await r.panels.target(), channelResult(NAMED));
   assert.deepEqual(r.calls.written, []);
@@ -290,29 +292,31 @@ test("a channel holding only panel requests and their answers is reused", async 
   assert.deepEqual(r.calls.created, []);
 });
 
-test("only a kind 14 is no ordinary message", () => {
+test("only a channel's name is no ordinary message", () => {
   const r = rig();
-  const only = (kind: number, byte: number) => {
+  const only = (row: RowName, byte: number) => {
     const channel = hexOf(byte, 32);
-    r.put(channel, 1, kind, {});
+    r.put(channel, 1, row, row === "channel-name" ? { name: "panels" } : {});
     const held = r.held(channel);
     assert.ok(held);
     return holdsOnlyPanelMessages(held, new Set());
   };
-  assert.equal(only(14, 0x7e), true);
-  for (const kind of [13, 15, 16, 17]) assert.equal(only(kind, 0x60 + kind), false, `${kind}`);
+  assert.equal(only("channel-name", 0x7e), true);
+  for (const [at, row] of (["profile", "person", "device", "sidebar"] as const).entries())
+    assert.equal(only(row, 0x60 + at), false, row);
 });
 
-for (const [what, kind, sender, content] of [
-  ["a text of the person", 2, PERSON, { text: "hello" }],
-  ["a line of a bot", 1, BOT, { text: "hi", say: "text" }],
-  ["a state of a bot", 8, BOT, { folder: "/srv" }],
-  ["a body that did not open", 2, PERSON, undefined],
+for (const [what, row, sender, content] of [
+  ["a text of the person", "prompt", PERSON, { text: "hello" }],
+  ["a set of the person", "control", PERSON, { do: "set", model: "opus" }],
+  ["a line of a bot", "text", BOT, { markdown: "hi" }],
+  ["a state of a bot", "channel", BOT, { folder: "/srv" }],
+  ["a body that did not open", "prompt", PERSON, undefined],
 ] as const)
   test(`a channel with ${what} is not taken over`, async () => {
     const r = rig({ alone: [OTHER], found: [OTHER] });
     r.traffic(OTHER);
-    r.put(OTHER, 9, kind, content, { sender });
+    r.put(OTHER, 9, row, content, { sender });
     assert.deepEqual(await r.panels.target(), channelResult(MADE));
     assert.deepEqual(r.calls.written, [MADE]);
     assert.deepEqual(r.calls.read, [], "what the reading holds already rules it out");
@@ -330,7 +334,7 @@ test("a hand made channel is left when its ordinary message is in the history, r
   const r = rig({ alone: [OTHER], found: [OTHER] });
   r.name(OTHER, 9);
   let older = 0;
-  r.calls.pages = [() => r.put(OTHER, 5, 2, { text: "my notes" }), () => older++];
+  r.calls.pages = [() => r.put(OTHER, 5, "prompt", { text: "my notes" }), () => older++];
   assert.deepEqual(await r.panels.target(), channelResult(MADE));
   assert.equal(older, 0);
 });
@@ -338,7 +342,7 @@ test("a hand made channel is left when its ordinary message is in the history, r
 test("an ordinary message of an older page counts after panel traffic of a newer one", async () => {
   const r = rig({ alone: [OTHER], found: [OTHER] });
   r.name(OTHER, 9);
-  r.calls.pages = [() => r.traffic(OTHER), () => r.put(OTHER, 0, 2, { text: "my notes" })];
+  r.calls.pages = [() => r.traffic(OTHER), () => r.put(OTHER, 0, "prompt", { text: "my notes" })];
   assert.deepEqual(await r.panels.target(), channelResult(MADE));
 });
 
@@ -363,7 +367,7 @@ test("an unreadable candidate does not end the search; with none taken, no chann
 
   const alone = rig({ alone: [first, second], found: [first, second] });
   alone.name(first);
-  alone.put(second, 1, 2, { text: "notes" });
+  alone.put(second, 1, "prompt", { text: "notes" });
   alone.calls.unreadable.add(first);
   assert.deepEqual(await alone.panels.target(), unavailable(PANELS_WORDS.notRead));
   assert.deepEqual(alone.calls.created, []);
@@ -407,20 +411,22 @@ test("a candidate with another member, or a bot bound, gives way", async () => {
 
 test("an answer to a request that was deleted is panel traffic; to another it is not", async () => {
   const stray = rig({ alone: [OTHER], found: [OTHER] });
-  stray.put(OTHER, 1, 5, {}, { sender: BOT, re: [PERSON, 7] });
+  stray.put(OTHER, 1, "control-answer", {}, { sender: BOT, re: [BOT, 7] });
   assert.deepEqual(await stray.panels.target(), channelResult(MADE));
 
   const r = rig({ alone: [OTHER], found: [OTHER] });
-  r.put(OTHER, 1, 3, {}, { sender: BOT, re: [PERSON, 7] });
-  r.put(OTHER, 2, 5, {}, { sender: BOT, re: [PERSON, 7] });
+  r.put(OTHER, 1, "started", {}, { sender: BOT, re: [PERSON, 7] });
+  r.put(OTHER, 2, "control-answer", {}, { sender: BOT, re: [BOT, 1] });
+  // The request this window deleted, and its start, which the deletion may have taken from the reading.
   r.late.add(refKey({ device: hexOf(PERSON, 32), name: hexOf(7, 16) }));
+  r.late.add(refKey({ device: hexOf(BOT, 32), name: hexOf(1, 16) }));
   assert.deepEqual(await r.panels.target(), channelResult(OTHER));
   assert.deepEqual(r.calls.created, []);
 });
 
 test("an ordinary message the reading takes while the link answers is seen", async () => {
   const r = rig({ alone: [OTHER, MADE], found: [OTHER] });
-  r.calls.whileFound = () => r.put(OTHER, 1, 2, { text: "my notes" });
+  r.calls.whileFound = () => r.put(OTHER, 1, "prompt", { text: "my notes" });
   assert.deepEqual(await r.panels.target(), channelResult(MADE));
 });
 
@@ -454,4 +460,21 @@ test("a link that cannot answer is a no, and never a reason to make a channel", 
   });
   assert.deepEqual(await failing.target(), unavailable(PANELS_WORDS.notRead));
   assert.equal(await failing.allows(NAMED), false);
+});
+
+test("an answer to a panel's request of another device, or one another bot started, is panel traffic", () => {
+  const r = rig();
+  const held = (byte: number, sender: number, bot: number) => {
+    const channel = hexOf(byte, 32);
+    r.put(channel, 1, "control", { panel: "files" }, { sender, bot: BOT });
+    r.put(channel, 2, "started", {}, { sender: bot, re: [sender, 1] });
+    r.put(channel, 3, "control-answer", { markdown: "" }, { sender: bot, re: [bot, 2] });
+    r.put(channel, 4, "not-run", {}, { sender: bot, re: [sender, 1] });
+    const read = r.held(channel);
+    assert.ok(read);
+    return holdsOnlyPanelMessages(read, new Set());
+  };
+  // A request of an earlier pairing of this Mac, which the reading takes for no request of its own.
+  assert.equal(held(0x61, 0x0c, BOT), true);
+  assert.equal(held(0x62, PERSON, 0x08), true);
 });

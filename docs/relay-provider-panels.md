@@ -4,9 +4,8 @@ A part of [the relay chat provider](relay-provider.md)'s page, for someone chang
 
 ## A panel request
 
-A prompt whose content has `panel` (`"files"`, `"open"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"`, `"agent"` or `"word"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none) is
-routed before the `open` branch, so a `/files` prompt that also carries `open: true` never reaches the
-click's `/open ` parsing, and it never reaches `message` or a session. It is handed to
+A `control` whose content has `panel` (`"files"`, `"github"`, `"issue-templates"`, `"commit"`, `"github-item"`, `"issue"`, `"updates"`, `"update"`, `"usage"`, `"card"`, `"agent"` or `"word"`, with `about: {channel, thread?, repository?}`, ids in hex, except where a word below takes none), or `do: "open"` with an `about` (the Files panel's open),
+never reaches `message` or a session. It is handed to
 `ChatInbound.panelFiles`, `panelOpen`, `panelGithub`, `panelIssueTemplates`, `panelCommit`, `panelGithubItem`, `panelAgent`, `panelIssue` or `panelWord` beside the inbound's queue, for the channel and thread `about` names:
 the core serves it from its own record of them, never from the channel the request came in. The relay
 answers a panel request only when the channel it came in has the owner alone as a member, as the module read
@@ -23,15 +22,21 @@ daemon can serve; a daemon built with no updater has no flow for it, and the req
 restart after the install finds running (any value but `now`, or none, is `wait`): a request whose `expect` is not text is asked as none,
 and the core installs the newer version it knows only when it is `expect`, otherwise nothing, so no request names a version to install and a prompt
 that waited while the bot was down installs nothing it was not shown. Its answer is `update.json`, the state with an `outcome` (`started`, `stale` or
-`refused` with a `why` and the sentence the owner reads, among them `by-hand` and `by-hand-unlisted` when a relay runs from the bot's copy or the services could not be listed: a relay is updated by hand); the install goes on after the answer.
+`refused` with the sentence the owner reads, which also says so when a relay runs from the bot's copy or the services could not be listed: a relay is updated by hand); the install goes on after the answer.
+The word `word` carries `text`, a line that only answers with words: `/help`, `/guide`, `/status`, `/memory`,
+`/skills`, `/pardner`, or `/context` and `/usage` with no argument. It goes to `ChatInbound.panelWord`, and the answer's
+blob is `word.md`; any other line gets `The bot did not run this prompt.` `/context` and `/usage` start a process of the
+agent's: `/context` in the folder of the thread's session, only where a session may start there, and `/usage` in the
+home folder; neither starts while an update blocks the starts. A report with no answer is answered
+`The report got no answer.`, and one not answered in time `The report did not answer in time.`
 The word `usage` asks for the account's usage read now. It is the bot's own as `updates` is, so it takes no `about` and no field,
 and it goes to `ChatInbound.panelUsage`. The core refuses while an install blocks the starts or another process is updating pardner
 (`pardner is updating. Try again in a moment.`) and once the daemon is stopping (`The bot is stopping.`), then reads with
 `UsageCache.readNow`: a read already running answers for the request, and one asked for less than 15 seconds after the last
 asked read started starts no process and repeats that read's outcome, or counts as read when any read has given limits since
-that one started. The answer is `usage.json`, the content a kind 18 would
+that one started. The answer is `usage.json`, the content a `usage` item would
 hold at that moment, encoded as its writer encodes it (see
-[The bot's usage and each channel's state](relay-provider-profile.md#the-bots-usage-and-each-channels-state)); kind 18 itself keeps its
+[The bot's usage and each channel's state](relay-provider-profile.md#the-bots-usage-and-each-channels-state)); the `usage` item itself keeps its
 writer's rule. A read that fails, a read that leaves nothing to say, a date the codec does not read and an agent that reports no
 limits get `The usage could not be read. Try again in a few seconds.` A relay that refuses the blob gets `USAGE_ANSWER_REFUSED`,
 and a blob lost at a restart `USAGE_ANSWER_LOST`.
@@ -39,8 +44,8 @@ A malformed
 `about` (a channel that is not lowercase hex in whole bytes, a thread that is no message id, a `repository`,
 the name of the subfolder a `github` request is about, that is no string of 1 to 255 characters)
 gets `PANEL_NO_FOLDER` without asking the core, and a panel the bot does not serve, a `panel` that is no known
-word, an `open` whose text is not `/open <path>` and a core that throws get `The bot did not run this
-prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served); the `github` request, `issue-templates`, `commit`, `github-item` and `issue` are the channel's alone, so for them a thread of that channel gets it too (for `issue`, once its title has passed the title check, which answers `ISSUE_BAD_TITLE` first). A `commit` request also carries `sha` (a string, the full hash of a commit the GitHub view's list or a thread's Git view names; one that is missing or is no string gets the same sentence, and the core is not asked), and like `github` it is the channel's alone. A `github-item` request is the channel's alone: whatever its thread, the bot reads the channel's folder or `about.repository`'s subfolder repository. It also carries `item` (`"issue"` or `"pull"`) and `number` (a safe integer above 0; any other kind or number gets the same sentence and the core is not asked); the word `issue` stays the one that creates an issue. An `issue` request also carries `title` and `body` (strings) and, optionally, `by` (a string: the owner's person name, which the bot puts in the issue's last line); one that is missing or is no string gets the same sentence, and the core is not asked. It may also carry `template` (`{file, oid}`, both strings) and `answers` (an object whose values are each a string, a list of strings or a list of booleans); a `template` or `answers` of any other shape gets the same sentence and the core is not asked, so that a malformed one never becomes a blank issue. An `issue-templates` request has no field of its own. The answer is the prompt's kind 5, `{markdown: "", panel}` (and `modified` for `open`; its thread is in the header: the request's thread, or for a top-level request the request's own id, the thread it starts), with
+word, an `open` with no `path` and a core that throws get `The bot did not run this
+prompt.` A channel the core knows whose folder `/unbind` removed gets `PANEL_NO_FOLDER` for its own list and its own open (its threads keep their folders, and theirs are served); the `github` request, `issue-templates`, `commit`, `github-item` and `issue` are the channel's alone, so for them a thread of that channel gets it too (for `issue`, once its title has passed the title check, which answers `ISSUE_BAD_TITLE` first). A `commit` request also carries `sha` (a string, the full hash of a commit the GitHub view's list or a thread's Git view names; one that is missing or is no string gets the same sentence, and the core is not asked), and like `github` it is the channel's alone. A `github-item` request is the channel's alone: whatever its thread, the bot reads the channel's folder or `about.repository`'s subfolder repository. It also carries `item` (`"issue"` or `"pull"`) and `number` (a safe integer above 0; any other kind or number gets the same sentence and the core is not asked); the word `issue` stays the one that creates an issue. An `issue` request also carries `title` and `body` (strings) and, optionally, `by` (a string: the owner's person name, which the bot puts in the issue's last line); one that is missing or is no string gets the same sentence, and the core is not asked. It may also carry `template` (`{file, oid}`, both strings) and `answers` (an object whose values are each a string, a list of strings or a list of booleans); a `template` or `answers` of any other shape gets the same sentence and the core is not asked, so that a malformed one never becomes a blank issue. An `issue-templates` request has no field of its own. The answer is a `control-answer`, `{markdown: "", panel}` (and `modified` for `open`; its thread is in the header: the request's thread, or for a top-level request the request's own id, the thread it starts), with
 the result as its one blob: the JSON of the Files panel (`files.json`), of the GitHub view (`github.json`, or `commits.json` for a repository on no known code host), of the New issue window's templates (`issue-templates.json`), a commit's message, files and diffs (`commit.json`), an issue or a pull request with its fields and comments (`github-item.json`), the new issue's `{number, url}` (`issue.json`), a subagent's transcript (`agent.json`, [below](#a-subagents-transcript)) or the file. The answer holds no session
 whatever it is, so it carries `"session": false`, as a refusal does: a refusal is the sentence in `markdown`, with
 no blob and no row, as the click's. A relay that refuses the blob gives a sentence in the same shape, with
@@ -90,7 +95,7 @@ a run of the app left behind, the next start deletes, with its agent views' and 
 
 ## A card request
 
-The word `card` (text `/card`, `open: true`) sets the bot's [picture, name and
+A `control` with `panel: "card"` sets the bot's [picture, name and
 description](relay-provider-profile.md#the-owners-card). It is the bot's own, so it takes no `about`,
 and the relay chat module answers it itself: the core is not asked. It carries `card`, an object with
 the changed fields among `name`, `description` and `picture`, where a value sets the field and `null`

@@ -5,7 +5,6 @@
  */
 import { shownInProse } from "../../../../src/notification/marks.ts";
 import { type BusyThread, heldWords } from "../../../../src/notification/owner-request.ts";
-import { KIND_PROMPT } from "../../../../src/protocol/kinds.ts";
 import { compareNames, elapsed, openingLine } from "../../../../src/text.ts";
 import {
   type BotNames,
@@ -18,18 +17,10 @@ import {
   shortId,
   shownChannel,
 } from "../../../shown-names.ts";
-import { entries } from "./derived.ts";
-import { type Hex, refKey } from "./ids.ts";
+import type { Hex } from "./ids.ts";
 import type { LineFields, Message } from "./message.ts";
 import { personIcon, personName, type ReadingState } from "./reading.ts";
-import {
-  isRunLine,
-  isTurnEnd,
-  type RequestStatus,
-  type SessionState,
-  sentAnyway,
-  type Thread,
-} from "./thread.ts";
+import type { RequestStatus, SessionState, Thread } from "./thread.ts";
 
 // MARK: senders, bots, channels
 
@@ -62,7 +53,7 @@ const namesOf = (id: Hex, reading: ReadingState): BotNames => ({
   label: reading.botLabels.get(id),
 });
 
-/** A bot's name without its short id: the chosen one, else the label its pairing string gave. */
+/** A bot's name without its short id: the chosen one, else the name it gave as it was let in. */
 export const namedBot = (id: Hex, reading: ReadingState): string | undefined =>
   chosenName(namesOf(id, reading)) ?? reading.botLabels.get(id);
 
@@ -74,7 +65,7 @@ export const botDescription = (id: Hex, reading: ReadingState, old?: string): st
 export const botName = (id: Hex, reading: ReadingState): string =>
   bareBot(id, namesOf(id, reading));
 
-/** Whether `botName` came down to the pairing label, a claim of the pairing string and not a name the owner or the bot chose. */
+/** Whether `botName` came down to the pairing label, a claim of the bot's own and not a name the owner or the bot chose. */
 export const isLabel = (id: Hex, reading: ReadingState): boolean =>
   onlyLabelled(namesOf(id, reading));
 
@@ -166,39 +157,53 @@ export function initial(name: string): string {
 
 /** The `@name` a prompt opens its text with: only a prompt that reads and names its bot. */
 export const mention = (message: Message, reading: ReadingState): string | undefined =>
-  message.kind === KIND_PROMPT && message.body.is !== "unreadable" && message.to !== undefined
+  message.row === "prompt" && message.body.is !== "unreadable" && message.to !== undefined
     ? `@${senderName(message.to, reading)}`
     : undefined;
 
 // MARK: a message and a thread
 
-/** What stands for `count` messages that cannot be read, one after another. */
-export const unreadableWords = (count: number): string =>
-  count === 1
+/** What is said of a request or a prompt only a newer `bot`, its shown name, reads (messages design 11, rule 3). */
+export const updateWords = (bot: string): string => `Update ${bot} to use this.`;
+
+/** What stands for `count` messages that cannot be read, one after another; `newer`: a newer Pardner reads them. */
+export const unreadableWords = (count: number, newer?: boolean): string => {
+  if (newer)
+    return count === 1
+      ? "This message needs a newer Pardner."
+      : `${count} messages need a newer Pardner.`;
+  return count === 1
     ? "This message cannot be read on this device."
     : `${count} messages cannot be read on this device.`;
+};
 
 /** The text a message shows, as written: it is read as Markdown where it is drawn. */
 export function shownText({ body }: Message): string {
   switch (body.is) {
     case "text":
-    case "part":
-    case "answer":
+    case "piece":
       return body.markdown;
+    case "closing":
+      return body.texts.join("");
     case "prompt":
       return body.text;
     case "request":
     case "file":
       return body.title;
-    case "reply":
+    case "decision":
       return "Answered";
-    case "edit":
+    case "outcome":
       return body.withdrawn ? "Withdrawn" : body.answered ? "Answered" : (body.markdown ?? "");
+    case "change":
+      return body.withdrawn ? "Withdrawn" : (body.markdown ?? "");
+    case "control-answer":
+      return body.markdown ?? "";
     case "unreadable":
-      return unreadableWords(1);
+      return unreadableWords(1, body.newer);
     case "line":
-    case "line-edit":
       return body.fields.title;
+    case "line-change":
+      return typeof body.change.title === "string" ? body.change.title : "";
     default:
       return "";
   }
@@ -219,20 +224,14 @@ export const shownTitle = (thread: Thread): string => shownInProse(threadTitle(t
 export const sessionName = (thread: Thread): string =>
   shownTitle(thread).trim() || "Untitled session";
 
-/** The replies after the opening message: a line is no reply, nor is a work's end, a scheduled run's line or the card of a message sent anyway, and the segments of one answer are one. */
+/**
+ * The replies after the opening message (messages design 5): one for each turn that has a closing message or a piece, one for each message of
+ * a person after the first. Lines, requests, notices and information items do not count, and the headers say it all.
+ */
 export function replies(thread: Thread): number {
-  const answers = new Set<string>();
-  let count = 0;
-  for (const entry of entries(thread)) {
-    // A run of messages that cannot be read is the one row a panel draws.
-    if (entry.is === "unreadable") count++;
-    else if (entry.item.item === "answer") answers.add(refKey(entry.item.ref));
-    else if (entry.item.item === "message") {
-      const m = entry.item;
-      if (!isTurnEnd(thread, m) && !isRunLine(thread, m) && !sentAnyway(thread, m)) count++;
-    }
-  }
-  return count + answers.size;
+  let count = thread.persons.size;
+  for (const turn of thread.turns.values()) if (turn.replied) count++;
+  return count;
 }
 
 /** The time of the thread's newest message or answer, for the summary under the opening message. */
@@ -247,7 +246,7 @@ export function lastTime(thread: Thread): number | undefined {
 export const repliesWords = (count: number): string =>
   count === 1 ? "1 reply" : `${count} replies`;
 
-/** The words on the rule under the opening message: none while nothing but lines answered. */
+/** The count on the rule under the opening message and on its summary: none while nothing but lines answered. */
 export const dividerWords = (count: number): string | undefined =>
   count > 0 ? repliesWords(count) : undefined;
 
@@ -437,8 +436,8 @@ export function dayLabels(
 export const day = (ms: number, now: number, region: Region = {}): string =>
   dayLabels([ms], now, region)[0] as string;
 
-/** `Last reply HH:mm` for the summary, none while the thread has no time. */
+/** `Last reply HH:mm` for the summary, none while the thread has no reply or no time: a thread where only tools have run has none. */
 export function lastReplyWords(thread: Thread, region: Region = {}): string | undefined {
-  const last = lastTime(thread);
+  const last = replies(thread) > 0 ? lastTime(thread) : undefined;
   return last === undefined ? undefined : `Last reply ${time(last, region)}`;
 }

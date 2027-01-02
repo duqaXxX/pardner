@@ -4,16 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setImmediate as turn } from "node:timers/promises";
 import type { RevealRequest } from "../../../app/pages/shared/column/reveal.ts";
 import { messageAt } from "../../../app/pages/shared/reading/derived.ts";
 import { columnRows, createOpening, drawnRows } from "../../../app/pages/shell/search/opening.ts";
-import { encodeState } from "../../../src/protocol/bot-state.ts";
+import { writeItem } from "../../../src/protocol/items.ts";
 import { open, type Screens, session, settle, shownStates, text } from "./channel-view-rig.ts";
 import { type Put, type World, world } from "./whole-threads-world.ts";
 
 const STATE = JSON.parse(
-  encodeState({
+  writeItem("channel", {
     folder: "/w",
     state: "usable",
     defaults: { model: "model-1", effort: "high", mode: "normal" },
@@ -33,7 +32,7 @@ function busy(done = 40, active = 3, states = 120) {
     roots.push(root);
     dones.push(root.position);
     if (i % every === 0 && actives.length < active) actives.push(session(w, 0).position);
-    for (let n = 0; n < states / done; n++) w.put(0, w.bot, 8, STATE);
+    for (let n = 0; n < states / done; n++) w.put(0, w.bot, "channel", STATE);
   }
   session(w, 1);
   return { w, dones, roots, actives };
@@ -117,7 +116,7 @@ test("texts read with no key show after the key arrives [V1]", async () => {
   await a.show(0);
   for (let i = 0; i < 6; i++) await a.scroll(0);
   a.x.drop(2);
-  w.unlock();
+  a.x.unlock(3);
   a.x.connect(600_000, w.s.wire.items.length);
   await a.finish();
   for (let i = 0; i < 6; i++) await a.scroll(0);
@@ -445,18 +444,4 @@ test("a thread set `Active` again on another Mac is drawn, and a return asks no 
   await a.show(0);
   assert.equal(a.step.asked, 0);
   assert.ok(a.rows(0, false).includes(dones[3] as number));
-});
-
-test("the rig waits for the answer names of a batch, however many turns Web Crypto takes to make them", async (t) => {
-  const w = world();
-  const prompt = session(w, 0);
-  const real = crypto.subtle.digest.bind(crypto.subtle);
-  // A loaded machine: the digest comes back after more turns than a pass of `settle` takes.
-  t.mock.method(crypto.subtle, "digest", async (...args: Parameters<typeof real>) => {
-    for (let i = 0; i < 1000; i++) await turn();
-    return real(...args);
-  });
-  const a = await started(w);
-  await a.show(0);
-  assert.deepEqual(a.rows(0, false), [prompt.position]);
 });

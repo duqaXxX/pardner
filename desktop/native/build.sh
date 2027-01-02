@@ -3,13 +3,12 @@
 # compilers alone: no node-gyp, no npm package (the prototype's script, `k-enclave/addon/build.sh`).
 # `build.sh [folder]` leaves them in `folder`, `desktop/out/native` by default.
 # The headers are Node-API's, pinned to version 8 below: stable across Node versions, so the Node found
-# here builds what Electron loads. Both compilers target macOS 13, the floor of Electron 45's own binary
-# (`LSMinimumSystemVersion` in its Info.plist, 13.0, and "Ventura and up" in its README, read 2026-12-07),
-# so that an addon never asks of the Mac more than the app already does.
+# here builds what Electron loads. Both compilers target macOS 26, the first with ML-KEM, ML-DSA and SHA-3 in
+# CryptoKit: the app asks as much (`pack.ts` writes it as the app's minimum).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:-$HERE/../out/native}"
-FLOOR=13.0
+FLOOR=26.0
 TARGET="$(uname -m)-apple-macos$FLOOR"
 NODE="$(command -v node)" || {
   echo "build.sh: no node on PATH; its Node-API headers are needed" >&2

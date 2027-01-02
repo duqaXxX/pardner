@@ -4,7 +4,6 @@
  * has no `data-row`, so the list goes to its top. A hit on the opening message itself carries no `thread` (a prompt that opens a thread is a message of the channel's timeline, which the
  * channel's opening takes), so the top is reached only as the nearest row before another hit. A hit on the session's title, which no row draws, opens the thread from its start. No DOM here.
  */
-import { KIND_ANSWER, KIND_PART } from "../../../../src/protocol/kinds.ts";
 import { TOP } from "../../shared/column/reveal.ts";
 import { fold, matches } from "../../shared/match.ts";
 import type { Channel } from "../../shared/reading/channel.ts";
@@ -50,7 +49,7 @@ function positionOf({ content }: ThreadRow): number | undefined {
   }
 }
 
-/** The segments of the answer `ref` names, in order. */
+/** The segments of the reply of the turn `ref` starts, in order. */
 const segmentsOf = (thread: Thread, ref: Ref) =>
   (thread.segments.get(refKey(ref)) ?? []).flatMap((i) => {
     const item = thread.items[i];
@@ -58,19 +57,15 @@ const segmentsOf = (thread: Thread, ref: Ref) =>
   });
 
 /**
- * The row an answer's hit opens at, among the segments of its own answer alone (U4 cr5). A kind 5 hit takes the segment that holds the match, or the answer's first when a call
- * cut the match in two; a kind 4 part, the last segment of its answer that starts at or before it, which is its own when it joined the segment before.
+ * The row a reply's hit opens at, among the segments of its own turn alone (U4 cr5): a closing message's hit takes the segment that holds
+ * the match, or the reply's first when a step cut the match in two.
  */
 function segmentOf(thread: Thread, channel: Channel, { result, query }: Opening) {
-  if (result.kind === KIND_ANSWER) {
-    const own = segmentsOf(thread, { device: result.sender, name: result.name });
-    const needle = fold(query);
-    return own.find((segment) => matches(fold(segment.markdown), needle)) ?? own[0];
-  }
-  const part = result.kind === KIND_PART ? messageAt(channel, result.position)?.re : undefined;
-  return (
-    part && segmentsOf(thread, part).findLast((segment) => segment.position <= result.position)
-  );
+  if (result.row !== "closing") return undefined;
+  const turn = messageAt(channel, result.position)?.re;
+  const own = turn ? segmentsOf(thread, turn) : [];
+  const needle = fold(query);
+  return own.find((segment) => matches(fold(segment.markdown), needle)) ?? own[0];
 }
 
 /** Where the thread opens the result and, for a session's thread, the row; none when the reading holds no such thread. */
@@ -91,6 +86,11 @@ export function threadWay(channel: Channel | undefined, opening: Opening): Threa
     is: "session",
     place: { row, exact, ...(unfold !== undefined && { unfold }) },
   });
+  // A closing message's hit is in one of the turn's segments, wherever that stands.
+  const segment = segmentOf(thread, channel, opening);
+  const holder =
+    segment && rows.find((row) => row.content.is === "segment" && row.content.answer === segment);
+  if (holder) return at(holder.id, true);
   // The row that holds the hit: its own, or the fold a call of it stands in.
   const own = rows.find(
     (row) =>
@@ -105,10 +105,6 @@ export function threadWay(channel: Channel | undefined, opening: Opening): Threa
         : undefined;
     return at(own.id, true, call && rowId(call));
   }
-  const segment = segmentOf(thread, channel, opening);
-  const holder =
-    segment && rows.find((row) => row.content.is === "segment" && row.content.answer === segment);
-  if (holder) return at(holder.id, true);
   // No row draws it: the nearest row before it, the opening message counting as one (the top of the list), else the first after it.
   const drawn = [
     ...(thread.root ? [{ position: thread.root.position, row: TOP }] : []),

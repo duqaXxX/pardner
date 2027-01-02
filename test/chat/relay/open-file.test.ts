@@ -1,12 +1,13 @@
 /**
- * A click answered with a file (design G 3.3) with the reader's own bytes: a prompt with `open` goes to
- * `ChatInbound.openFile`, never to `message`, and its answer is the prompt's kind 5 with the file as its blob.
+ * A click answered with a file (design G 3.3) with the reader's own bytes: a `control` with `do: "open"` goes to
+ * `ChatInbound.openFile`, never to `message`, and its answer is the control-answer of its turn with the file as its blob.
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idOf } from "../../../src/chat/relay/hex.ts";
 import { texts } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { rig, wait } from "./inbound-rig.ts";
 
 /** A rig with one thread opened by a prompt: the thread's id, and the queue emptied. */
@@ -21,14 +22,14 @@ async function threaded() {
 }
 
 const click = async (r: Awaited<ReturnType<typeof threaded>>["r"], thread: string | undefined) => {
-  r.prompt({ text: "/open src/a.ts", open: true, ...(thread ? { thread } : {}) });
+  r.control({ do: "open", path: "src/a.ts", ...(thread ? { thread } : {}) });
   await r.feed();
   await r.echo();
 };
 const answers = (r: Awaited<ReturnType<typeof threaded>>["r"]) =>
-  r.queued.filter((q) => q.draft.kind === 5);
+  r.queued.filter((q) => rowOf(q.draft) === "control-answer");
 
-test("an open prompt is answered with kind 5, no text, its modified time and the file, and reaches no session", async () => {
+test("an open control is answered with no text, its modified time and the file, and reaches no session", async () => {
   const { r, thread } = await threaded();
   const content = Buffer.from("const a = 1;\n");
   r.opening.run = async () => ({
@@ -67,7 +68,7 @@ test("a refusal answers the sentence and no file", async () => {
   assert.equal(a?.draft.files, undefined);
 });
 
-test("an open prompt with no thread is answered OPEN_TOP_LEVEL as a message", async () => {
+test("an open with no thread is answered OPEN_TOP_LEVEL as a message", async () => {
   const r = rig();
   await click(r, undefined);
   await wait();
@@ -77,7 +78,7 @@ test("an open prompt with no thread is answered OPEN_TOP_LEVEL as a message", as
   assert.deepEqual([r.opening.asked, r.messages.length], [[], 0]);
 });
 
-test("an open prompt does not set the prompt a request names, and a slow openFile holds no later prompt", async () => {
+test("an open does not set the prompt a request names, and a slow openFile holds no later prompt", async () => {
   const { r, thread } = await threaded();
   const first = r.inbound.promptOf(r.messages[0]?.ref as never);
   r.opening.run = () => new Promise(() => {}); // never resolves

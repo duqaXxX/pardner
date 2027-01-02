@@ -170,7 +170,7 @@ async function onlyRequests(n: number) {
 let position = 1000;
 /** The bot's reply to request `n`, a message of `markdown` or `value` as its `agent.json`. */
 async function reply(n: number, answered: { markdown?: string; value?: object }) {
-  position += 2;
+  position += 3;
   await answerExchange(page, n, { name: NAME + n, position, ...answered });
 }
 const answer = (n: number, value: object) => reply(n, { value });
@@ -238,12 +238,10 @@ test("a click on an agent's step draws the agent in the thread's place, follows 
   await requests(1);
   assert.deepEqual(await sends(), [
     {
-      is: "prompt",
+      is: "control",
       channel: PANELS,
       bot: BOT_ID,
-      text: "/agent",
       files: [],
-      open: true,
       panel: "agent",
       about: { channel: CHANNEL_ID, thread: keyOf(talk.prompt) },
       run: "session/agent",
@@ -316,7 +314,7 @@ test("a click on an agent's step draws the agent in the thread's place, follows 
   await waitFor("the deletion", async () => (await calls(page, "deleteMessages")).length === 1);
   const gone = (await calls(page, "deleteMessages"))[0] as ArgOf<"channels:delete-messages">;
   assert.equal(gone.channel, PANELS);
-  assert.equal(gone.targets.length, 5, "three requests and the two answers");
+  assert.equal(gone.targets.length, 7, "three requests, and the start and answer of each of two");
   assert.deepEqual(await calls(page, "openWindow"), []);
 });
 
@@ -428,7 +426,7 @@ test("a reply not read puts a dot on ‹, and the thread stays unread while the 
   assert.equal(await count(page, `${DOT}, ${SUMMARY}`), 0);
   await arrives(talk, () => {
     const more = talk.typed("and the rest?");
-    talk.put(5, BOT, { markdown: "Done too." }, { re: more, inThread: true });
+    talk.put("closing", BOT, { texts: ["Done too."] }, { re: talk.turnOf(more), inThread: true });
   });
   await page.until(has(DOT));
   await page.until(has(SUMMARY));
@@ -440,7 +438,9 @@ test("while the session waits for the owner a bar says so, and Go to thread retu
   const { talk } = await viewing();
   const WAIT = `${VIEW} .pd-agent-wait`;
   assert.equal(await count(page, WAIT), 0);
-  await arrives(talk, () => talk.put(9, BOT, { title: "Allow?", request: {} }, { inThread: true }));
+  await arrives(talk, () =>
+    talk.put("request", BOT, { at: 0, title: "Allow?", request: {} }, { inThread: true }),
+  );
   await page.until(has(WAIT));
   assert.ok((await page.text(WAIT))?.startsWith("The session is waiting for you in the thread."));
   assert.equal(
@@ -510,7 +510,7 @@ test("under another tab the view asks nothing, and asks once when it is back", a
 
 // In a window: what the head shows and what a hidden agent keeps are the page's.
 test("Files over an agent keeps the thread's title and data in the head, and the agent comes back with its open details", async () => {
-  await viewing((talk) => talk.say("title", "Fix the turn-end message"));
+  await viewing((talk) => talk.title("Fix the turn-end message"));
   await requests(1);
   await answer(0, RUNNING);
   await says(page, "I read how the probe declares its checks.");
@@ -587,17 +587,17 @@ test("Escape goes back from any button of the head, and a popover's field takes 
 test("a view beside a file and the one under its card do not ask in a loop", async () => {
   const talk = new Talk();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "read it" },
     { to: BOT, files: [fileView(8, "a.txt", "text/plain", 12)] },
   );
-  talk.put(3, BOT, {}, { re: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   const line = talk.put(
-    1,
+    "line",
     BOT,
-    { say: "task", task: task("Check the docs", LINE) },
-    { re: prompt, thread: prompt },
+    { at: 0, ...task("Check the docs", LINE) },
+    { re: talk.turnOf(prompt), thread: prompt },
   );
   await app(talk);
   await openThread(prompt);

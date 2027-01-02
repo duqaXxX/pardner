@@ -5,13 +5,24 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
-import { checkHead } from "../../src/protocol/proofs.ts";
-import { Code, UnknownItem } from "../../src/relay/sequence.ts";
+import { Code } from "../../src/protocol/codes.ts";
+import { idKey } from "../../src/protocol/device-log.ts";
+import { UnknownItem } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { platform } from "./support.ts";
 import type { Keyed } from "./world.ts";
-import { addBody, DEVICE, enrolled, fill, keyed, person, rig, served, signedBy } from "./world.ts";
+import {
+  addBody,
+  DEVICE,
+  enrolled,
+  fill,
+  genesisLog,
+  keyed,
+  person,
+  rig,
+  served,
+  signedBy,
+} from "./world.ts";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const ok = () => true;
@@ -88,7 +99,7 @@ test("6.6: a genesis that is malformed, not signed by its own device or not a ge
   assert.equal(r.seq.enrol(new Uint8Array(5), alice.genesis.sig, ok), null);
   const forged = signedBy(keyed(), alice.genesis.signed);
   assert.equal(r.seq.enrol(forged.signed, forged.sig, ok), null);
-  const add = alice.add([{ id: alice.id } as LoggedEntry], keyed());
+  const add = alice.add(genesisLog(alice), keyed());
   assert.equal(r.seq.enrol(add.signed, add.sig, ok), null);
   assert.equal(r.journal.placed.length, 0);
 });
@@ -227,12 +238,16 @@ test("5.0 duty 5: a removed device that brings the recovery proof is refused, ev
   );
   const proven = { ...w.alice.conn(fresh), recovery: w.alice.recovery.recoveryId };
   assert.equal(w.send(proven, DEVICE, reset).code, Code.accepted);
-  const gone = w.alice.entry(w.log(), { kind: "remove", device: fresh.id }, fresh);
-  assert.equal(w.send(w.alice.conn(fresh), DEVICE, gone).code, Code.accepted);
+  // Nobody removes themselves (keys design 4): another device, added by the new one, removes it.
+  const other = keyed();
+  const added = w.alice.entry(w.log(), addBody(w.alice, other), fresh);
+  assert.equal(w.send(w.alice.conn(fresh), DEVICE, added).code, Code.accepted);
+  const gone = w.alice.entry(w.log(), { kind: "remove", device: fresh.id }, other);
+  assert.equal(w.send(w.alice.conn(other), DEVICE, gone).code, Code.accepted);
   assert.equal(w.send(proven, DEVICE, reset).code, Code.removed);
 });
 
-test("F2, 5.10: an item written and not yet on disk is given to no device; the head signs only what is on disk [model]", async () => {
+test("F2, 5.10: an item written and not yet on disk is given to no device; the head marks only what is on disk [model]", async () => {
   const w = await enrolled();
   w.join(keyed());
   await w.flush();
@@ -243,7 +258,7 @@ test("F2, 5.10: an item written and not yet on disk is given to no device; the h
   const read = served(w.seq.fetch(w.a, 0));
   assert.equal(read.head.n, len);
   assert.equal([...read.items()].length, len);
-  assert.ok(checkHead(platform, w.publicKey, read.head, read.sig));
+  assert.ok(w.keys.marked(read.head, read.mark));
   w.pending.hold = false;
   w.pending.release?.();
   await w.s.rounds.wait(out.ticket);
@@ -255,17 +270,21 @@ test("F2, 5.10: an item written and not yet on disk is given to no device; the h
   );
 });
 
-test("6.3 every read at one length is given the same signed head: it is signed once (C6)", async () => {
+test("6.3 every read at one length is given the same marked head", async () => {
   const w = await enrolled();
   w.join(keyed());
   await w.flush();
   const first = served(w.seq.fetch(w.a, 0));
   const second = served(w.seq.fetch(w.a, 1));
-  assert.equal(second.sig, first.sig, "the signature of the head at this length is kept");
-  assert.ok(checkHead(platform, w.publicKey, second.head, second.sig));
+  assert.deepEqual(second.mark, first.mark);
+  assert.ok(w.keys.marked(second.head, second.mark));
   w.join(keyed());
   await w.flush();
-  assert.notEqual(served(w.seq.fetch(w.a, 0)).sig, first.sig, "a longer sequence has its own head");
+  assert.notDeepEqual(
+    served(w.seq.fetch(w.a, 0)).mark,
+    first.mark,
+    "a longer sequence has its own head",
+  );
 });
 
 test("F2: a relay that restarts with no power cut keeps what it wrote, and gives it [model]", async () => {

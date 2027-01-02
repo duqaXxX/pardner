@@ -1,7 +1,6 @@
 /** The filter button of a channel's thread statuses, with its menu `Status`: the desktop's channel header and the phone's. */
 import { useSyncExternalStore } from "react";
-import type { WorkState } from "../../../src/protocol/fields.ts";
-import { WORK_STATES } from "../../../src/protocol/fields.ts";
+import { WORK_STATES, type WorkState } from "../../../src/protocol/words.ts";
 import type { OutboxItem } from "../../host-interface.ts";
 import { Filter as FilterGlyph } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";

@@ -10,7 +10,6 @@ import { emptyReading, setOwn, takeViews } from "../../../app/pages/shared/readi
 import type { AnswerGroup, Thread } from "../../../app/pages/shared/reading/thread.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { BOT, CHANNEL, row } from "../reading/history-rig.ts";
-import { answerNameOf, answerNamesOf } from "../reading/parity/reading-fold.ts";
 
 export { BOT, CHANNEL };
 export const ALICE = 2;
@@ -34,45 +33,40 @@ export class Fixture {
 
   /** Folds one view as it is. */
   take(view: unknown): void {
-    this.reading = takeViews(this.reading, [view], answerNamesOf([view]));
+    this.reading = takeViews(this.reading, [view]);
   }
 
   /** Alice's prompt to the bot: the opening one, or one inside `thread`. */
   prompt(text: string, thread?: Ref): Ref {
-    return this.put({ kind: 2, to: BOT, content: { text }, ...(thread && { thread }) });
+    return this.put({ row: "prompt", to: BOT, content: { text }, ...(thread && { thread }) });
   }
 
-  /** The bot's start of a prompt. */
+  /** The bot's start of a prompt, which names the turn. */
   start(prompt: Ref, thread?: Ref): Ref {
-    return this.put({ kind: 3, sender: BOT, re: prompt, content: {}, ...(thread && { thread }) });
+    return this.put({
+      row: "started",
+      sender: BOT,
+      re: prompt,
+      content: {},
+      ...(thread && { thread }),
+    });
   }
 
-  /** A part of the answer being written to `prompt`, which names the answer and not the prompt. Returns the answer's reference. */
-  part(markdown: string, prompt: Ref, thread: Ref): Ref {
-    const answer = { device: device(BOT), name: answerNameOf(prompt) };
-    this.put({ kind: 4, sender: BOT, re: answer, thread, content: { markdown } });
-    return answer;
+  /** A piece of the reply `turn` writes. */
+  piece(markdown: string, turn: Ref, thread: Ref, at = 0): void {
+    this.put({ row: "piece", sender: BOT, re: turn, thread, content: { at, markdown } });
   }
 
-  /** The bot's whole answer to `prompt`. */
-  answer(prompt: Ref, thread: Ref): Ref {
-    return this.put({ kind: 5, sender: BOT, re: prompt, thread, content: { markdown: "Done." } });
+  /** The closing message of `turn`. */
+  answer(turn: Ref, thread: Ref): Ref {
+    const content = { texts: ["Done."] };
+    return this.put({ row: "closing", sender: BOT, re: turn, thread, content });
   }
 
-  /** A line of a turn. */
-  line(title: string, thread: Ref, prompt: Ref): Ref {
-    const task = {
-      title,
-      status: "complete",
-      details: null,
-      output: null,
-      task: false,
-      message: false,
-      calls: 0,
-      preview: null,
-      startedAt: null,
-    };
-    return this.put({ sender: BOT, re: prompt, thread, content: { say: "task", task } });
+  /** A line of `turn`. */
+  line(title: string, thread: Ref, turn: Ref): Ref {
+    const content = { at: 0, title, status: "complete" };
+    return this.put({ row: "line", sender: BOT, re: turn, thread, content });
   }
 
   get channel(): Channel {

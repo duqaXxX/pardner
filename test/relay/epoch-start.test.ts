@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { buildEpoch, EPOCH_LIFE_MS, tickEpoch, whyStart } from "../../src/protocol/epochs.ts";
+import { buildEpoch, whyStart } from "../../src/protocol/epochs.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { type Item, kinds, scene } from "../protocol/reading-world.ts";
 import { dial } from "../support/scripted-device/link.ts";
@@ -18,7 +18,7 @@ import { platform } from "./support.ts";
 import { keyed } from "./world.ts";
 
 test(
-  "against the relay: a bot starts the first epoch, starts the next when its channel is closed, builds again after a moved head, and starts one at 30 days",
+  "against the relay: a bot starts the first epoch, starts the next when its channel is closed, builds again after a moved head, and starts one over an open epoch for a rollover",
   DARWIN,
   async () => {
     const dir = join(tempDirSync("pardner-test-relay-"), "relay");
@@ -37,7 +37,6 @@ test(
 
       const bot = await connect(port, key, s, "bot");
       const r = new Reading(who);
-      const now = 1_800_000_000_000;
       await readAll(r, bot.link, bot.served);
       const seen = () => {
         const v = r.channel(s.channel);
@@ -45,72 +44,65 @@ test(
         return v;
       };
       const signer = { person: s.alice.id, device: s.bot.id, sign: s.bot.sign };
+      // The reading's own secret, at each build.
+      const signing = () => ({ ...signer, secret: r.secret });
       const build = () => {
         const view = seen();
         assert.ok(view);
-        const made = buildEpoch(s.who.platform, view.members, view.epochs, [r.devices], signer);
+        const made = buildEpoch(s.who.platform, view.members, view.epochs, [r.devices], signing());
         assert.ok(made.ok);
         return { view, ...made.value };
       };
       const submit = (e: { signed: Uint8Array; sig: Uint8Array }) => bot.link.submit(3, e);
 
       // No epoch: the bot starts the first, the relay places it, and the reading finds it open with its key.
-      assert.equal(whyStart(seen(), undefined, now, false), "no-epoch");
+      assert.equal(whyStart(seen(), false), "no-epoch");
       const first = build();
       assert.deepEqual(await submit(first), { type: "result", request: 1, code: 0 });
       assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
       let view = seen();
       assert.equal(view.open, true);
       assert.ok(view.key, "it opened its own seal");
-      assert.equal(
-        whyStart(view, undefined, now, false),
-        undefined,
-        "an open epoch with its key: nothing to do",
-      );
-      let clock = tickEpoch(undefined, view.epochs, now, true);
+      assert.equal(whyStart(view, false), undefined, "an open epoch with its key: nothing to do");
 
-      // A device of the owner is added: the epoch is closed, and the bot starts the next at the heads it read.
+      // A device of the owner is added: the epoch stays open. A new generation closes it, and the bot starts the next.
       s.entry(s.alice.add(s.log, keyed()));
       assert.equal(await code(link, s.wire.items.at(-1) as Item), 0);
       assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
+      assert.equal(whyStart(seen(), false), undefined);
+      s.entry(s.alice.entry(s.log, { kind: "renew" }));
+      assert.equal(await code(link, s.wire.items.at(-1) as Item), 0);
+      assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
       view = seen();
-      assert.equal(whyStart(view, clock, now, false), "closed");
+      assert.equal(whyStart(view, false), "closed");
 
-      // The heads move between the bot's read and its submit: the relay answers 2, the bot reads again and builds anew.
+      // A generation moves between the bot's read and its submit: the relay answers 2, the bot reads again and builds anew.
       const stale = build();
-      s.entry(s.alice.add(s.log, keyed()));
+      s.entry(s.alice.entry(s.log, { kind: "renew" }));
       assert.equal(await code(link, s.wire.items.at(-1) as Item), 0);
       assert.equal(await code(bot.link, { kind: 3, ...stale }), 2, "a moved head");
       assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
       view = seen();
-      assert.equal(whyStart(view, clock, now, false), "closed", "still closed: it builds again");
+      assert.equal(whyStart(view, false), "closed", "still closed: it builds again");
       const next = build();
-      assert.equal(next.entry.deviceHeads[0]?.length, r.devices.length);
-      assert.equal(next.entry.seq, 1);
-      assert.equal(
-        next.entry.seals.length,
-        5,
-        "alice's first device, the bot, two more of hers and her recovery key",
+      assert.deepEqual(
+        next.entry.seals[0]?.generation,
+        s.log.at(-1)?.id,
+        "the generation it is in",
       );
+      assert.equal(next.entry.seq, 1);
+      assert.equal(next.entry.seals.length, 1, "one seal a member");
       assert.equal(await code(bot.link, { kind: 3, ...next }), 0);
       assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
       view = seen();
-      assert.equal(whyStart(view, clock, now, false), undefined, "open, and its key held");
+      assert.equal(whyStart(view, false), undefined, "open, and its key held");
 
-      // 30 days: the stored time of the first read gives the reason, and the relay places an epoch over an open one.
-      clock = tickEpoch(clock, view.epochs, now, true);
-      assert.deepEqual(clock?.since, now, "another epoch: its count starts at its first read");
-      const later = now + EPOCH_LIFE_MS;
-      assert.equal(whyStart(view, clock, later - 1, false), undefined);
-      assert.equal(whyStart(view, clock, later, false), "aged");
-      const aged = build();
-      assert.equal(await code(bot.link, { kind: 3, ...aged }), 0);
+      // A rollover: the relay places an epoch over an open one.
+      assert.equal(whyStart(view, true), "rollover");
+      assert.equal(await code(bot.link, { kind: 3, ...build() }), 0);
       assert.deepEqual(kinds(await pushed(r, bot.link)), ["rest"]);
       assert.equal(r.channel(s.channel)?.epochs.length, 3);
-      assert.equal(
-        whyStart(seen(), tickEpoch(clock, seen().epochs, later, true), later, false),
-        undefined,
-      );
+      assert.equal(whyStart(seen(), false), undefined);
       link.close();
       bot.link.close();
     } finally {

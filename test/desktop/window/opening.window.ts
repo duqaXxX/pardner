@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { delivered as deliver, row as viewOf } from "../reading/history-rig.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
@@ -27,21 +28,18 @@ after(() => page.close());
 
 const BOT_ID: Hex = "03".repeat(32);
 const BOT = 3;
-/** The session thread of the tests, rooted at position 2, and the typed word's, rooted at 45: their messages arrive when `loadThread` is answered. */
+/** The session thread of the tests, rooted at position 2, and the typed word's, rooted at 44: their messages arrive when `loadThread` is answered. */
 const ROOT = { device: ALICE, name: nameOf(2) };
-const WORD = { device: ALICE, name: nameOf(45) };
+const WORD = { device: ALICE, name: nameOf(44) };
 /** A session thread of the channel B, rooted at 31. */
 const ROOT_B = { device: ALICE, name: nameOf(31) };
-/** The name of the answer whose parts are the messages 7 and 9 and whose whole is 12. */
-const ANSWER = nameOf(300);
+/** The starts of the session's turn and of the word's, which the bot's items of them name. */
+const START = { device: BOT_ID, name: nameOf(5) };
+const WORD_START = { device: BOT_ID, name: nameOf(45) };
 /** A candidate of a thread: a message of the bot unless it says otherwise. */
-const tcand = (
-  p: number,
-  over: { kind?: number; thread?: typeof ROOT; sender?: Hex; name?: Hex } = {},
-) => ({
-  ...cand(p, { kind: over.kind ?? 1, thread: over.thread ?? ROOT }),
+const tcand = (p: number, over: { row?: RowName; thread?: typeof ROOT; sender?: Hex } = {}) => ({
+  ...cand(p, { row: over.row ?? "text", thread: over.thread ?? ROOT }),
   sender: over.sender ?? BOT_ID,
-  ...(over.name && { name: over.name }),
 });
 const CALL = {
   title: "Bash: ls",
@@ -63,30 +61,26 @@ const LIST = [
   cand(25),
   cand(10),
   cand(20, { channel: B }),
-  // The thread: a text the bot took back (3, which the thread draws no row for), a reply (6), the parts of an answer (7, 9) and its whole (12), a request (11).
+  // The thread: a text the bot took back (3, which the thread draws no row for), a reply (6), an answer of two texts (12), a request (11).
   tcand(3),
-  tcand(6, { kind: 2, sender: ALICE }),
-  tcand(7, { kind: 4 }),
-  tcand(9, { kind: 4 }),
-  tcand(12, { kind: 5, name: ANSWER }),
-  tcand(11, { kind: 9 }),
+  tcand(6, { row: "prompt", sender: ALICE }),
+  tcand(12, { row: "closing" }),
+  tcand(11, { row: "request" }),
   // A call that `foldedViews` folds with another.
-  tcand(14),
+  tcand(14, { row: "line" }),
   // The word: the bot's answer to it.
-  tcand(46, { kind: 5, thread: WORD }),
+  tcand(46, { row: "closing", thread: WORD }),
   // A reply of a thread of the other channel.
-  { ...cand(33, { channel: B, kind: 2, thread: ROOT_B }), sender: ALICE },
+  { ...cand(33, { channel: B, row: "prompt", thread: ROOT_B }), sender: ALICE },
 ];
 /** What the link opens each candidate of a thread to. */
 const TEXTS = new Map<number, unknown>([
   [3, { markdown: "alpha text taken back" }],
   [6, { text: "alpha reply six" }],
-  [7, { markdown: "alpha first " }],
-  [9, { markdown: "alpha second" }],
-  [12, { markdown: "alpha first alpha second" }],
-  [11, { title: "alpha allow?", request: {} }],
-  [14, { say: "task", task: { ...CALL, title: "Bash: grep alpha src" } }],
-  [46, { markdown: "alpha word answer" }],
+  [12, { texts: ["alpha first ", "alpha second"] }],
+  [11, { at: 2, title: "alpha allow?", request: {} }],
+  [14, { ...CALL, at: 2, title: "Bash: grep alpha src" }],
+  [46, { texts: ["alpha word answer"], session: false }],
   [33, { text: "alpha reply of the other channel" }],
 ]);
 const SEARCH: Fixtures = {
@@ -113,70 +107,66 @@ const view = (channel: Hex, position: number) => ({
   name: fromHex(nameOf(position)),
 });
 
-/** A message of a thread as the link delivers it, named as the candidate of its position names it unless it says otherwise. */
-const threaded = (
-  position: number,
-  over: Parameters<typeof viewOf>[2] & { name?: Hex },
-  channel: Hex = A,
-) => ({
+/** A message of a thread as the link delivers it, named as the candidate of its position names it. */
+const threaded = (position: number, over: Parameters<typeof viewOf>[2], channel: Hex = A) => ({
   ...viewOf(channel, position, over),
-  name: fromHex(over.name ?? nameOf(position)),
+  name: fromHex(nameOf(position)),
 });
 /** The session thread whole: its prompt, a text the bot took back, the reply, an answer in two parts around a call and its whole, a request, and replies that fill the list. */
 const sessionViews = () => [
-  threaded(2, { kind: 2, to: BOT, content: { text: "begin work" } }),
+  threaded(2, { row: "prompt", to: BOT, content: { text: "begin work" } }),
   threaded(3, {
-    kind: 1,
+    row: "text",
     sender: BOT,
     thread: ROOT,
     content: { markdown: "alpha text taken back" },
   }),
   threaded(4, {
-    kind: 11,
+    row: "change",
     sender: BOT,
     thread: ROOT,
     re: { device: BOT_ID, name: nameOf(3) },
     content: { withdrawn: true },
   }),
-  threaded(5, { kind: 3, sender: BOT, re: ROOT, thread: ROOT, content: {} }),
-  threaded(6, { kind: 2, to: BOT, thread: ROOT, content: { text: "alpha reply six" } }),
+  threaded(5, { row: "started", sender: BOT, re: ROOT, thread: ROOT, content: {} }),
+  threaded(6, { row: "prompt", to: BOT, thread: ROOT, content: { text: "alpha reply six" } }),
   threaded(7, {
-    kind: 4,
+    row: "piece",
     sender: BOT,
-    re: { device: BOT_ID, name: ANSWER },
+    re: START,
     thread: ROOT,
-    content: { markdown: "alpha first " },
+    content: { at: 0, markdown: "alpha first " },
   }),
   threaded(8, {
-    kind: 1,
+    row: "line",
     sender: BOT,
-    re: ROOT,
+    re: START,
     thread: ROOT,
-    content: { say: "task", task: CALL },
+    content: { ...CALL, at: 1 },
   }),
   threaded(9, {
-    kind: 4,
+    row: "piece",
     sender: BOT,
-    re: { device: BOT_ID, name: ANSWER },
+    re: START,
     thread: ROOT,
-    content: { markdown: "alpha second" },
+    content: { at: 1, markdown: "alpha second" },
   }),
   threaded(12, {
-    kind: 5,
+    row: "closing",
     sender: BOT,
-    name: ANSWER,
-    re: ROOT,
+    re: START,
     thread: ROOT,
-    content: { markdown: "alpha first alpha second" },
+    content: { texts: ["alpha first ", "alpha second"] },
   }),
   threaded(11, {
-    kind: 9,
+    row: "request",
     sender: BOT,
+    re: START,
     thread: ROOT,
-    content: { title: "alpha allow?", request: {} },
+    content: { at: 2, title: "alpha allow?", request: {} },
   }),
   ...range(13, 40).map((p) =>
-    threaded(p, { kind: 2, to: BOT, thread: ROOT, content: { text: `ordinary reply ${p}` } }),
+    threaded(p, { row: "prompt", to: BOT, thread: ROOT, content: { text: `ordinary reply ${p}` } }),
   ),
 ];
 /** The session thread with two finished calls in a row at 13 and 14, which the list folds (a call folds when its tool declares the words, as `fold` does). */
@@ -185,30 +175,29 @@ const foldedViews = () =>
     const position = view.position;
     return position === 13 || position === 14
       ? threaded(position, {
-          kind: 1,
+          row: "line",
           sender: BOT,
-          re: ROOT,
+          re: START,
           thread: ROOT,
           content: {
-            say: "task",
-            task: {
-              ...CALL,
-              fold: ["Ran {n} shell command", "Ran {n} shell commands"],
-              title: position === 13 ? "Bash: ls" : "Bash: grep alpha src",
-            },
+            ...CALL,
+            at: 2,
+            fold: ["Ran {n} shell command", "Ran {n} shell commands"],
+            title: position === 13 ? "Bash: ls" : "Bash: grep alpha src",
           },
         })
       : view;
   });
 /** A typed word: the prompt and the bot's answer, which settles it as a word (no session) and holds its text. */
 const wordViews = () => [
-  threaded(45, { kind: 2, to: BOT, content: { text: "a word" } }),
+  threaded(44, { row: "prompt", to: BOT, content: { text: "a word" } }),
+  threaded(45, { row: "started", sender: BOT, re: WORD, thread: WORD, content: {} }),
   threaded(46, {
-    kind: 5,
+    row: "closing",
     sender: BOT,
-    re: WORD,
+    re: WORD_START,
     thread: WORD,
-    content: { markdown: "alpha word answer", session: false },
+    content: { texts: ["alpha word answer"], session: false },
   }),
 ];
 
@@ -241,15 +230,24 @@ const threadPages = async () =>
 
 /** The thread of the channel B: its prompt and the reply the result names, under fillers that make the list taller than its column. */
 const otherViews = () => [
-  threaded(31, { kind: 2, to: BOT, content: { text: "begin" } }, B),
-  threaded(32, { kind: 3, sender: BOT, re: ROOT_B, thread: ROOT_B, content: {} }, B),
+  threaded(31, { row: "prompt", to: BOT, content: { text: "begin" } }, B),
+  threaded(32, { row: "started", sender: BOT, re: ROOT_B, thread: ROOT_B, content: {} }, B),
   threaded(
     33,
-    { kind: 2, to: BOT, thread: ROOT_B, content: { text: "alpha reply of the other channel" } },
+    {
+      row: "prompt",
+      to: BOT,
+      thread: ROOT_B,
+      content: { text: "alpha reply of the other channel" },
+    },
     B,
   ),
   ...range(34, 60).map((p) =>
-    threaded(p, { kind: 2, to: BOT, thread: ROOT_B, content: { text: `ordinary reply ${p}` } }, B),
+    threaded(
+      p,
+      { row: "prompt", to: BOT, thread: ROOT_B, content: { text: `ordinary reply ${p}` } },
+      B,
+    ),
   ),
 ];
 
@@ -866,21 +864,11 @@ test("a reply of a session's thread opens the thread in the side column, brings 
   assert.equal((await inPanel("m6"))?.offset, 0, "the row stays where it was brought");
 });
 
-test("a part and the whole answer open at the segment of the answer that holds them, marked", async () => {
+test("an answer of two texts opens at the segment of its first, marked", async () => {
   await ready();
-  await clickCard(9);
-  await page.until(`document.querySelector(".pd-results") === null`);
-  await serveThread(ROOT, sessionViews());
-  await panelMarking("a9");
-  await page.click(BACK);
-  await page.until(`document.querySelector(".pd-results") !== null`);
-  await clickCard(7);
-  await page.until(`document.querySelector(".pd-results") === null`);
-  await panelMarking("a7");
-  await page.click(BACK);
-  await page.until(`document.querySelector(".pd-results") !== null`);
   await clickCard(12);
   await page.until(`document.querySelector(".pd-results") === null`);
+  await serveThread(ROOT, sessionViews());
   await panelMarking("a7");
   assert.equal(await threadPages(), 1, "the thread was read once");
 });
@@ -904,13 +892,13 @@ test("a hit on a call that a fold hides opens the fold, then reveals and marks t
 
 test("a result of a thread the channel's filter hides ticks the thread's status for that channel", async () => {
   await ready();
-  await clickCard(9);
+  await clickCard(12);
   const marked = {
-    ...threaded(90, { kind: 11, thread: ROOT, re: ROOT, content: { state: "done" } }),
+    ...threaded(90, { row: "state", thread: ROOT, content: { state: "done" } }),
     field: { slot: "state", senderKind: "app" },
   };
   // The first turn alone, ended: a request, or a prompt still to answer, would have the thread drawn whatever its state.
-  const turn = sessionViews().filter((view) => [2, 7, 9, 12].includes(view.position));
+  const turn = sessionViews().filter((view) => [2, 5, 7, 9, 12].includes(view.position));
   await serveThread(ROOT, [...turn, marked]);
   // One row: the list is too short to scroll it to its top.
   await page.until(
@@ -1028,12 +1016,12 @@ test("a typed word's thread opens in the conversation at its prompt's block, mar
   // The word's prompt is below the channel's floor, so the pages load down to it, as to any hit: its mark is what says it was reached.
   await serve(
     A,
-    range(41, 60).filter((p) => p !== 45 && p !== 46),
+    range(41, 60).filter((p) => p < 44 || p > 46),
     41,
   );
   await waitFor(
     "the word's block marked",
-    async () => (await geometry(45))?.marked === true,
+    async () => (await geometry(44))?.marked === true,
     15_000,
   );
   assert.equal(await count(".pd-side-column [data-side=thread]"), 0, "a word has no panel");

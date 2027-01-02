@@ -35,25 +35,16 @@ const value = <T>(r: { ok: true; value: T } | { ok: false; error: string }): T =
   return r.value;
 };
 
-test("a recovery key is made under its two labels, and its id is the recovery id of its keys", () => {
+test("a recovery key is shown once, after its keys are made, and its id is the recovery id of its keys", () => {
   const { platform, seen } = withPerson();
-  const infos: Uint8Array[] = [];
-  const spy: Platform = {
-    ...platform,
-    createRecovery: (name, a, b) => {
-      infos.push(a, b);
-      return platform.createRecovery(name, a, b);
-    },
-  };
-  const made = value(createRecoveryKey(spy, "r"));
+  const made = value(createRecoveryKey(platform, "r"));
   const before = seen.shown;
   assert.equal(before, undefined); // nothing is shown before the sheet can name the person
-  value(showRecoveryKey(spy, "r", "person id and relay"));
+  value(showRecoveryKey(platform, "r", "person id and relay"));
   assert.equal(seen.shown?.length, 32);
   assert.equal(seen.context, "person id and relay");
-  assert.deepEqual(showRecoveryKey(spy, "r", "again"), { ok: false, error: "bad-input" });
-  assert.deepEqual(infos, [labelBytes("recovery-signing"), labelBytes("recovery-receiving")]);
-  assert.deepEqual(made.id, recoveryKeyId(platform, made.signing, made.receiving));
+  assert.deepEqual(showRecoveryKey(platform, "r", "again"), { ok: false, error: "bad-input" });
+  assert.deepEqual(made.id, recoveryKeyId(platform, made));
   assert.notDeepEqual(made.id, platform.sha256(new Uint8Array(0)));
 });
 
@@ -74,23 +65,10 @@ test("creating holds no private key; entering holds both for their use until del
   value(showRecoveryKey(platform, "r", "sheet")); // an unshown secret holds the name
   const made = value(enterRecoveryKey(platform, "r"));
   assert.deepEqual(value(platform.publicKey("r.sign")), made.signing);
-  assert.equal(value(platform.sign("r.sign", new Uint8Array(1))).length, 64);
+  assert.equal((value(platform.sign("r.sign", new Uint8Array(1))) as Uint8Array).length, 3309);
   platform.deleteKey("r.sign");
   platform.deleteKey("r.receive");
   assert.deepEqual(platform.sign("r.sign", new Uint8Array(1)), noKey);
-});
-
-test("the two halves come from their own labels: swapped, the keys swap", () => {
-  const made = value(enterRecoveryKey(withPerson().platform, "r"));
-  const { signing, receiving } = value(
-    withPerson().platform.enterRecovery(
-      "r",
-      labelBytes("recovery-receiving"),
-      labelBytes("recovery-signing"),
-    ),
-  );
-  assert.ok(!bytesEqual(made.signing, made.receiving));
-  assert.deepEqual([signing, receiving], [made.receiving, made.signing]);
 });
 
 test("a platform failure comes back as it is, and no key is derived from a secret of another length", () => {
@@ -125,7 +103,7 @@ test("a recovery case with a wrong key, a wrong input or a wrong id is reported 
   const changed = [
     { ...first, ikmSign: flip(first.ikmSign) },
     { ...first, signing: flip(first.signing) },
-    { ...first, skReceiving: flip(first.skReceiving) },
+    { ...first, receiving: flip(first.receiving) },
     { ...first, output: flip(first.output) },
   ];
   assert.deepEqual(

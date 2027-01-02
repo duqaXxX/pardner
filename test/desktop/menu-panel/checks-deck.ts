@@ -39,10 +39,16 @@ export class ChecksDeck extends Deck {
   /** The bot's `work` field of the thread `root`, as it writes what the thread did. */
   work(root: Ref, seconds: number, repositories: GitRepository[], channel = ONE): void {
     const items = repositories.reduce((count, each) => count + each.items.length, 0);
-    this.send(11, channel, BOT, { git: { commits: 0, items, issues: 0, repositories } }, seconds, {
-      thread: root,
-      re: [BOT, 0xf0],
-      field: { slot: "work", senderKind: "bot" },
-    });
+    this.send(
+      "work",
+      channel,
+      BOT,
+      { git: { commits: 0, items, issues: 0, repositories } },
+      seconds,
+      {
+        thread: root,
+        field: { slot: "work", senderKind: "bot" },
+      },
+    );
   }
 }

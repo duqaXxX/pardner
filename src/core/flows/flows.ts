@@ -22,6 +22,7 @@ import { openFile } from "./open.ts";
 import { planLost } from "./plan-lost.ts";
 import { removed } from "./removed.ts";
 import { type RestartQuestion, restartQuestion } from "./restart-question.ts";
+import { setControl } from "./set.ts";
 import { type FlowDeps, Talk } from "./talk.ts";
 import { updating } from "./update.ts";
 import { panelUsage } from "./usage-panel.ts";
@@ -89,12 +90,13 @@ export function buildFlows(deps: FlowDeps): Built {
       panelGithubItem: panelGithubItem(deps),
       panelUsage: panelUsage(deps),
       panelWord: panelWord(deps, talk, flows),
+      set: setControl(deps, talk, flows),
       // Served only by a daemon that can update itself, as `/pardner` is offered.
       ...(pardner
         ? {
             panelUpdates: () => pardner.panelUpdates(),
-            panelUpdate: (expect: string | null, restart?: RestartChoice) =>
-              pardner.panelUpdate(expect, restart),
+            panelUpdate: (expect: string | null, restart?: RestartChoice, signal?: AbortSignal) =>
+              pardner.panelUpdate(expect, restart, signal),
           }
         : {}),
     }),

@@ -30,6 +30,7 @@ import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
 import type { Thread as Held } from "../shared/reading/thread.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
+import { NotDeleted, useNotDeleted } from "../shared/rows/not-deleted.ts";
 import { usePresence } from "../shared/use-presence.ts";
 import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
@@ -202,6 +203,11 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     () => shell.link.get().channels?.outboxes[channel],
   );
   const presence = usePresence(shell.link);
+  const undelivered = useSyncExternalStore(
+    shell.link.subscribe,
+    () => shell.link.get().channels?.undelivered,
+  );
+  const refusedDeletions = useNotDeleted(undelivered);
   const heldIn = (read: ReadingState) => read.channels.get(channel)?.threads.get(thread);
   const mark = useReadingValue(reading, (read) => {
     const held = heldIn(read);
@@ -225,43 +231,46 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
   return (
     // A drop is the page's, not a control's. The viewer's card makes the window inert, which is not hit-testable, and a drop then lands on
     // its siblings: the handlers sit on an element that holds them all and has no box of its own.
-    <div className="pd-thread-shell" {...drop.handlers}>
-      <div
-        className="pd-thread-window"
-        inert={viewed !== undefined}
-        data-tabbed={tabbed ? "" : undefined}
-        data-drop={drop.over ? "" : undefined}
-      >
-        {/* Without the panel there is no head row to move the window by, and the title bar is hidden (with tabs the strip is the bar). */}
-        {open === undefined && <div className="pd-thread-drag" />}
-        {open !== undefined && (
-          <ThreadPanel
-            {...panelOf({ channel, thread: open })}
-            agents={agents}
-            onAway={setAway}
-            target={target}
-            onTaken={take}
-            composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
-            onAttach={() => void host.attachThread().catch(() => {})}
-            goTo={{
-              name: channelShown,
-              onGo: () => void host.showMain({ channel, thread, inChannel: true }).catch(() => {}),
-            }}
-            {...(caption && { caption })}
-            attention={mark}
-            work={work}
-            {...(id !== undefined && { grip: <Grip id={id} /> })}
-          />
+    <NotDeleted.Provider value={refusedDeletions}>
+      <div className="pd-thread-shell" {...drop.handlers}>
+        <div
+          className="pd-thread-window"
+          inert={viewed !== undefined}
+          data-tabbed={tabbed ? "" : undefined}
+          data-drop={drop.over ? "" : undefined}
+        >
+          {/* Without the panel there is no head row to move the window by, and the title bar is hidden (with tabs the strip is the bar). */}
+          {open === undefined && <div className="pd-thread-drag" />}
+          {open !== undefined && (
+            <ThreadPanel
+              {...panelOf({ channel, thread: open })}
+              agents={agents}
+              onAway={setAway}
+              target={target}
+              onTaken={take}
+              composer={<PlaceComposer composers={composers} stores={stores} place={place} />}
+              onAttach={() => void host.attachThread().catch(() => {})}
+              goTo={{
+                name: channelShown,
+                onGo: () =>
+                  void host.showMain({ channel, thread, inChannel: true }).catch(() => {}),
+              }}
+              {...(caption && { caption })}
+              attention={mark}
+              work={work}
+              {...(id !== undefined && { grip: <Grip id={id} /> })}
+            />
+          )}
+        </div>
+        {open !== undefined && seen && !away && (
+          <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
         )}
+        {viewed && (
+          <ViewerCard viewer={viewer} shot={viewed} reading={reading} host={host} toggles={false} />
+        )}
+        <DeletionAlerts deletions={deletions} />
       </div>
-      {open !== undefined && seen && !away && (
-        <ReadsDrawn store={reading} marks={shell.marks} channel={channel} thread={open} />
-      )}
-      {viewed && (
-        <ViewerCard viewer={viewer} shot={viewed} reading={reading} host={host} toggles={false} />
-      )}
-      <DeletionAlerts deletions={deletions} />
-    </div>
+    </NotDeleted.Provider>
   );
 }
 

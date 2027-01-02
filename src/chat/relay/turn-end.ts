@@ -2,7 +2,7 @@
  * The text a work's end is written as (D2 design 3.1): its length, the session's line for the thread
  * panel's header and, in a channel of the owner's alone, the session's estimated cost for an account
  * with no plan (D3 design 3.2). The subscription's limits are not here: the app reads them from the
- * account's usage (kind 18). The session's line is written by the core's one formatter, as `/status`
+ * account's usage. The session's line is written by the core's one formatter, as `/status`
  * writes it; the money is in no line of it, and only here.
  */
 
@@ -53,7 +53,7 @@ function sessionLine(turnEnd: TurnEndFields, now: number): string | undefined {
   return parts.length ? parts.join(" · ") : undefined;
 }
 
-/** The content of a work's end; `usage` only when `alone` (the owner is the channel's one member) and the session has a cost. */
+/** The `work-done` of a work's end with a line under its reply; `usage` only when `alone` (the owner is the channel's one member) and the session has a cost. */
 export function turnEndContent(turnEnd: TurnEndFields, now: number, alone: boolean) {
   const session = sessionLine(turnEnd, now);
   // Null for an account with a plan: the core gives none there.
@@ -62,10 +62,8 @@ export function turnEndContent(turnEnd: TurnEndFields, now: number, alone: boole
   const usage =
     alone && turnEnd.work && cost !== null ? { at: turnEnd.work.doneAt, cost } : undefined;
   return {
-    say: "turn-end",
-    markdown: turnEnd.work ? formatWorkDuration(turnEnd.work.durationMs) : "",
+    ...(turnEnd.work ? { duration: formatWorkDuration(turnEnd.work.durationMs) } : {}),
     ...(session ? { session } : {}),
-    ...(turnEnd.settings ? { settings: turnEnd.settings } : {}),
     ...(usage ? { usage } : {}),
   };
 }

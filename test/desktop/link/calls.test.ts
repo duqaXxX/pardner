@@ -9,16 +9,17 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { RelayConnection } from "../../../app/link/connection.ts";
 import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { connection, fill, scripted, stopAll, TurnedClock } from "./driver-rig.ts";
 
 afterEach(stopAll);
 
-const emptyOutbox: AppOutbox = { pending: null, channels: [], faults: [] };
+const emptyOutbox: AppOutbox = { pending: null, channels: [] };
 const write: AppEffect = { do: "write", outbox: emptyOutbox };
 const channel = fill(1);
 const name = fill(2, 16);
 const root = { device: fill(2), name: fill(3, 16) };
-const draft = { kind: 1, content: '{"text":"hi"}' };
+const draft = { ...head("text"), content: '{"markdown":"hi"}' };
 const pairing = {
   device: { kind: "app" as const, signing: fill(4, 65), receiving: fill(5, 65) },
   proof: fill(6, 64),
@@ -38,7 +39,12 @@ function running(script: Parameters<typeof scripted>[0]) {
 
 const OUTBOX: [string, string, (c: RelayConnection) => Promise<unknown>, unknown[]][] = [
   ["send", "send", (c) => c.send(channel, draft), [channel, draft]],
-  ["setName", "setName", (c) => c.setName(14, channel, "general"), [14, channel, "general"]],
+  [
+    "setName",
+    "setName",
+    (c) => c.setName("channel-name", channel, "general"),
+    ["channel-name", channel, "general"],
+  ],
   ["setProfile", "setProfile", (c) => c.setProfile({ name: "Alice" }), [{ name: "Alice" }]],
   [
     "arrange",
@@ -107,29 +113,26 @@ test("createChannel answers the channel, also when its write failed, and the lin
 
 // MARK: the devices and the recovery
 
-test("build checks a pairing, or builds an add or a remove and sends nothing", async () => {
+test("build builds an add or a remove and sends nothing", async () => {
   const entry = { signed: fill(7, 100), sig: fill(8, 64), id: fill(9) };
   const {
     connection: c,
     given,
     link,
   } = running({
-    checkPairing: () => ({ ok: true }),
     addDevice: () => ({ ok: true, value: entry }),
     removeDevice: () => ({ ok: false, error: "busy" }),
   });
-  assert.deepEqual(await c.build({ act: "check", ...pairing }), { is: "checked" });
   assert.deepEqual(await c.build({ act: "add", ...pairing }), { is: "built", entry });
   assert.deepEqual(await c.build({ act: "remove", target: fill(3) }), {
     is: "refused",
     why: "busy",
   });
-  assert.deepEqual(given("checkPairing")?.[0], pairing);
   assert.deepEqual(given("addDevice")?.[0], pairing);
   assert.deepEqual(given("removeDevice")?.[0], fill(3));
-  assert.deepEqual(link.names(), ["start", "checkPairing", "addDevice", "removeDevice"]);
-  const refused = running({ checkPairing: () => ({ ok: false, error: "proof" }) });
-  assert.deepEqual(await refused.connection.build({ act: "check", ...pairing }), {
+  assert.deepEqual(link.names(), ["start", "addDevice", "removeDevice"]);
+  const refused = running({ addDevice: () => ({ ok: false, error: "proof" }) });
+  assert.deepEqual(await refused.connection.build({ act: "add", ...pairing }), {
     is: "refused",
     why: "proof",
   });
@@ -157,6 +160,7 @@ test("the readings of the recovery and of a channel's members are the link's own
     epochs: () => epochs,
     recoveries: () => [fill(3)],
     currentRecovery: () => fill(3),
+    renewOwed: () => true,
     aloneIn: () => true,
     ownAloneNamed: () => [channel],
   });
@@ -164,6 +168,7 @@ test("the readings of the recovery and of a channel's members are the link's own
     epochs,
     recoveries: [fill(3)],
     current: fill(3),
+    renewOwed: true,
   });
   assert.equal(await c.aloneIn(channel), true);
   assert.deepEqual(await c.ownAloneNamed("Panels"), [channel]);

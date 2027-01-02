@@ -5,6 +5,7 @@
  * takes no one out. No phase takes a person out of the list, and nothing here deletes a file of theirs but a removal the owner
  * asked for (P8).
  */
+import { list, object, only } from "../../src/protocol/shape.ts";
 import { serial } from "../../src/serial.ts";
 import { type AppUpdate, holds, localPerson } from "../host-interface.ts";
 import type { Disk } from "../link/host.ts";
@@ -21,8 +22,7 @@ import {
   WHO_FILE,
   WINDOWS_FILE,
 } from "../link/path.ts";
-import { fromJson, list, object, only } from "../shape.ts";
-import { utf8Encode } from "../utf8.ts";
+import { fromJson, utf8Encode } from "../utf8.ts";
 import type { LinkClient } from "./link-client.ts";
 import type { Router } from "./router.ts";
 

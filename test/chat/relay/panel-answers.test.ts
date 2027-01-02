@@ -14,6 +14,7 @@ import { test } from "node:test";
 import type { ArgOf } from "../../../app/host-interface.ts";
 import { writeDraft } from "../../../app/link/writers.ts";
 import type { ChatInbound, PanelAbout } from "../../../src/chat/seam.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { githubWorld } from "../../core/flows/github-world.ts";
 import { type Behavior, fakeGh } from "../../support/fake-gh.ts";
 import { commitAt, git, gitInit } from "../../support/git-layouts.ts";
@@ -25,22 +26,21 @@ const RECORDED = join(import.meta.dirname, "panel-answers.json");
 const START = 1_790_000_000;
 const ID = "ab".repeat(32);
 
-type Message = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
-type Fields = Partial<Message> & { panel: string };
+type Message = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
+/** A panel's request by its word, or one file of the tree by its path. */
+type Fields = Partial<Message> & ({ panel: string } | { do: "open"; path: string });
 
 const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-/** The content of the request, as the app writes it: `/<word>`, or `/open <path>`, about the channel. */
+/** The content of the request, as the app writes it: a control of a panel's word, or `open` and a path, about the channel. */
 function requested(fields: Fields, about: { channel: string }): string {
   const made = writeDraft(platform, {
-    is: "prompt",
+    is: "control",
     channel: ID,
     bot: ID,
-    text: `/${fields.panel}`,
     files: [],
-    open: true,
     about,
     ...fields,
   });
@@ -262,10 +262,10 @@ async function answered(
     }[kind as string];
     return await call?.();
   };
-  r.prompt(JSON.parse(content));
+  r.control(JSON.parse(content));
   await r.feed();
   await r.echo();
-  const answer = () => r.queued.find((q) => q.draft.kind === 5);
+  const answer = () => r.queued.find((q) => rowOf(q.draft) === "control-answer");
   // The core runs git and gh: the answer comes in the system's time.
   for (const end = Date.now() + 60_000; !answer() && Date.now() < end; ) await settledTurn();
   const draft = answer()?.draft;
@@ -309,7 +309,7 @@ test("what the bot answers to each panel request the app writes is what panel-an
     refuses?: "too-large",
   ][] = [
     ["files", { panel: "files" }],
-    ["open", { panel: "open", text: `/open ${join(work, "src", "notes.md")}` }],
+    ["open", { do: "open", path: join(work, "src", "notes.md") }],
     ["a refusal of the core", { panel: "files" }, undefined, nowhere],
     ["a list the relay does not take", { panel: "files" }, undefined, undefined, "too-large"],
     ["github", { panel: "github" }, LISTS],
@@ -358,7 +358,7 @@ test("what the bot answers to each panel request the app writes is what panel-an
       ...(blob && { file: { name: blob.name, type: blob.type } }),
       // A list or a card is JSON in its blob; an opened file is the file.
       ...(text !== undefined &&
-        (fields.panel === "open" ? { text } : { blob: JSON.parse(text) as unknown })),
+        (answer.panel === "open" ? { text } : { blob: JSON.parse(text) as unknown })),
     });
   }
   // The scratch folder's name is this run's own: the file says `/work`.

@@ -11,10 +11,10 @@ import { Avatar } from "../shared/avatar.tsx";
 import { Dot } from "../shared/components/dot.tsx";
 import { Pill } from "../shared/components/pill.tsx";
 import {
+  dividerWords,
   lastReplyWords,
   OFFLINE_STATE,
   replies,
-  repliesWords,
   statePill,
 } from "../shared/reading/naming.ts";
 import { type Thread, threadState, type WorkLine } from "../shared/reading/thread.ts";
@@ -54,6 +54,8 @@ export function Summary({
   const lists = bot && !away && state === "running" ? onTask : undefined;
   const id = useId();
   const card = bot && cardText(bot.bot, bot.description);
+  // None for a thread where only tools have run.
+  const count = dividerWords(replies(thread));
   return (
     <>
       <div className="pd-summary-line">
@@ -66,7 +68,7 @@ export function Summary({
         >
           {bot && <Avatar name={bot.markName} pictures={bot.pictures} bot size={18} />}
           {unread && <Dot />}
-          <span className="pd-summary-replies">{repliesWords(replies(thread))}</span>
+          {count !== undefined && <span className="pd-summary-replies">{count}</span>}
           {last !== undefined && <span className="pd-summary-last">{last}</span>}
           {word !== undefined && !lists && (
             <Pill tone={state === "waiting" ? "wait" : away ? "neutral" : "running"}>

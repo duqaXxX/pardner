@@ -28,7 +28,7 @@ const prefs: Prefs = {
 
 test("the page draws what the fixture answers, and asks the host for it once", async () => {
   await page.load("sample.html", {
-    appInfo: { version: "1.2.3", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "1.2.3", userName: "Ana" },
   });
   await page.until("document.getElementById('title').textContent !== ''");
   assert.equal(await page.text("#title"), "1.2.3");
@@ -37,7 +37,7 @@ test("the page draws what the fixture answers, and asks the host for it once", a
 
 test("a real click is a trusted event, and the page's call reaches the host with its argument", async () => {
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
     setPrefs: undefined,
   });
   await page.click("#more");
@@ -53,7 +53,7 @@ test("a real click is a trusted event, and the page's call reaches the host with
 
 test("typed text and a key reach a focused field as real key events", async () => {
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   await page.click("#name");
   await page.type("hi");
@@ -65,7 +65,7 @@ test("typed text and a key reach a focused field as real key events", async () =
 
 test("a computed style and an event the host emits are read from the page", async () => {
   await page.load("sample.html", {
-    appInfo: { version: "x", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "x", userName: "Ana" },
   });
   assert.equal(await page.style("#more", "color"), "rgb(10, 20, 30)");
   await page.emit("prefs:changed", prefs);
@@ -77,7 +77,7 @@ test("a call the fixtures do not answer shows in the page, and a load starts cle
   await page.until("document.getElementById('title').textContent.startsWith('error')");
   assert.match(await page.text("#title"), /no fixture for appInfo/);
   await page.load("sample.html", {
-    appInfo: { version: "again", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "again", userName: "Ana" },
   });
   await page.until("document.getElementById('title').textContent === 'again'");
   assert.equal((await page.calls()).length, 1, "the calls of the page before are gone");

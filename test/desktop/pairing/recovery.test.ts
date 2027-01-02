@@ -15,7 +15,7 @@ import { buttons, field, lines, type Rig, rig, words } from "./rig.ts";
 
 const PERSON = "ab".repeat(32);
 const ADDRESS = "relay.example.net:7443";
-const KEY = `04${"cd".repeat(64)}`;
+const KEY = "cd".repeat(32);
 const COPIED = `Person: ${PERSON}\nRelay: ${ADDRESS}\nRelay key: ${KEY}\n`;
 const UNPAIRED: Phase = { is: "unpaired" };
 const KEEP = "Keep every recovery key you have until Pardner says the recovery is done";
@@ -78,7 +78,7 @@ test("the form is the first screen's fourth page, with Swift's words and no Past
     [
       ["Person id", "64 hexadecimal characters.", undefined],
       ["Relay address", "As host:port.", "relay.example.net:7443"],
-      ["Relay public key", "130 hexadecimal characters.", "04…"],
+      ["Relay key", "64 hexadecimal characters.", undefined],
     ],
   );
   assert.deepEqual(words(screen), ["Back", "Continue"]);
@@ -168,11 +168,7 @@ test("Continue sends the three values once, and a refused one is named in its fi
       "recoverAddress",
       "Enter host:port, with a port from 1 to 65535. No scheme, no path.",
     ],
-    [
-      "relayKey",
-      "recoverKey",
-      "The relay key must be 130 hexadecimal characters that make a P-256 public key.",
-    ],
+    ["relayKey", "recoverKey", "The relay key must be 64 hexadecimal characters."],
   ] as const) {
     model.model.recover();
     await model.answer("recover", { refused });
@@ -581,8 +577,9 @@ const cards = (model: Rig) =>
 test("the opening step says what waits and offers each key, never giving up the current one", () => {
   const model = rig(at(opening([])));
   assert.equal(model.screen().title, "Opening your history");
+  // No key to type and not done, so a renew is on its way (keys design 4).
   assert.deepEqual(lines(model.screen()), [
-    "Pardner is sealing your history to your recovery key.",
+    "This Mac is one of your devices again. Pardner is opening your history.",
     KEEP,
   ]);
   model.to(at(opening([missing(EARLIER), missing(CURRENT, true)], { refusedKey: true })));

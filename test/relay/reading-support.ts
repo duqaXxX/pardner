@@ -26,7 +26,6 @@ export function frames(p: Pass, from = 0): Frame[] {
     ...(p.read
       ? [{ type: "position" as const, from, incarnation: p.incarnation as Uint8Array }]
       : []),
-    ...(p.read ? [{ type: "seals" as const, items: p.seals }] : []),
     ...p.items.map((i) => ({
       type: "item" as const,
       position: i.position,

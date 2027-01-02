@@ -132,7 +132,7 @@ const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const requests = (n: number) =>
@@ -148,7 +148,7 @@ const stateOf = (github: boolean) => ({
 });
 function talkWithBot(github = true) {
   const talk = new Talk();
-  talk.put(8, BOT, stateOf(github));
+  talk.put("channel", BOT, stateOf(github));
   return talk;
 }
 
@@ -200,9 +200,9 @@ async function answers(
     ...messageView(options),
     channel: filled(0x50, 32),
   });
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: content,
     sender: 2,
     name,
@@ -210,17 +210,26 @@ async function answers(
     position,
     time: Date.now(),
   });
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: bot,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const reply = view({
-    kind: 5,
+    row: "control-answer",
     text: answer,
     sender: bot,
     name: name ^ 0xff,
-    re: [2, name],
-    position: position + 1,
+    re: [bot, name ^ 0x40],
+    position: position + 2,
     time: Date.now(),
     ...(file && { files: [fileView(name, "github.json", "application/octet-stream")] }),
   });
-  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, reply] as unknown as Json[] });
 }
 
 /** Opens the panel and has the bot answer with the lists. */
@@ -275,8 +284,8 @@ test("the panel asks the bot once and draws the header, the tabs and the pull re
   assert.equal(await count(page, COMPOSER), 1, "the composer is there while the list loads");
   const [request] = await sends();
   assert.deepEqual(
-    [request?.text, request?.panel, request?.about, request?.channel],
-    ["/github", "github", { channel: CHANNEL_ID }, PANELS_ID],
+    [request?.is, request?.panel, request?.about, request?.channel],
+    ["control", "github", { channel: CHANNEL_ID }, PANELS_ID],
   );
 
   await answers();
@@ -817,7 +826,7 @@ test("the centre column has Messages and GitHub, the view over the conversation,
 test("a repository no code host knows is under Git, with its commits alone", async () => {
   page = app;
   const talk = new Talk();
-  talk.put(8, BOT, {
+  talk.put("channel", BOT, {
     folder: "/work/demo",
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
@@ -847,7 +856,7 @@ test("a repository no code host knows is under Git, with its commits alone", asy
 test("a repository no code host knows says nothing of GitHub where its lists cannot be read", async () => {
   page = app;
   const talk = new Talk();
-  talk.put(8, BOT, { ...stateOf(false), repository: true });
+  talk.put("channel", BOT, { ...stateOf(false), repository: true });
   await open(blob({ not: "a list" }), { talk });
   await show();
   await requests(1);
@@ -858,7 +867,7 @@ test("a repository no code host knows says nothing of GitHub where its lists can
 test("a repository no code host knows is under Git in a folder that also holds one of GitHub", async () => {
   page = app;
   const talk = new Talk();
-  talk.put(8, BOT, { ...stateOf(true), repository: true });
+  talk.put("channel", BOT, { ...stateOf(true), repository: true });
   await open(blob({ ...LIST, host: null, prs: [], issues: [] }), { talk });
   await show();
   await requests(1);
@@ -1023,14 +1032,14 @@ function talkThatWorked() {
   const talk = talkWithBot();
   const field = (thread: [number, number], name: number) =>
     talk.put(
-      11,
+      "work",
       BOT,
       { git: WORKED },
       { thread, re: [BOT, name], field: { slot: "work", senderKind: "bot" } },
     );
   field(talk.prompt, 0xf0);
-  const long = talk.put(2, ALICE_REF, { text: LONG }, { to: BOT });
-  talk.put(3, BOT, {}, { re: long });
+  const long = talk.put("prompt", ALICE_REF, { text: LONG }, { to: BOT });
+  talk.put("started", BOT, {}, { re: long });
   field(long, 0xf1);
   return { talk, long };
 }
@@ -1144,9 +1153,9 @@ test("a press on the label of a thread its channel's filter hides shows that sta
   page = app;
   const { talk, long } = talkThatWorked();
   // At rest and done: what the filter hides until that state is ticked.
-  talk.put(5, BOT, { markdown: "Done." }, { re: long, thread: long });
+  talk.put("closing", BOT, { texts: ["Done."] }, { re: talk.turnOf(long), thread: long });
   talk.put(
-    11,
+    "state",
     ALICE_REF,
     { state: "done" },
     { thread: long, re: [ALICE_REF, 0xf2], field: { slot: "state", senderKind: "app" } },
@@ -1207,7 +1216,7 @@ test("the Files panel of another bot writes a new thread of its own: the view ke
   const talk = talkWithBot();
   // Ada's folder has no repository, and Ada is first by name: the Files panel asks it, the view asks Mini.
   const ada = 4;
-  talk.put(8, ada, stateOf(false));
+  talk.put("channel", ada, stateOf(false));
   await open(blob(LIST), { talk });
   // A channel's state is read from the person's own bots alone: the device list names Ada's too.
   const list = devices();
@@ -1244,11 +1253,11 @@ test("a view whose tab went does not come back by itself over the conversation",
   const talk = talkWithBot();
   await open(blob(LIST), { talk });
   await show();
-  talk.put(8, BOT, stateOf(false));
+  talk.put("channel", BOT, stateOf(false));
   await tell(page, delivered(talk));
   await page.until(gone(".pd-centre-tabs"));
   await page.until(gone(CELL));
-  talk.put(8, BOT, stateOf(true));
+  talk.put("channel", BOT, stateOf(true));
   await tell(page, delivered(talk));
   await page.until(has(".pd-centre-tabs"));
   await frames(page);
@@ -1337,7 +1346,6 @@ async function wired(panels = SERVED, list: object = LIST) {
       position: n,
       active: true,
       isThisMac: at === 0,
-      onlyHolderEpochs: 0,
       addedWhileRemoving: false,
       isEarlierKeys: false,
     })),
@@ -1486,7 +1494,7 @@ test("what a screen reader says of a commit's title is marked as what is drawn",
 test("the view appearing leaves the draft of a thread that is not shown alone", async () => {
   page = app;
   const talk = talkWithBot();
-  const key = keyOf(talk.put(2, ALICE_REF, { text: "fix the bug" }, { to: BOT }));
+  const key = keyOf(talk.put("prompt", ALICE_REF, { text: "fix the bug" }, { to: BOT }));
   await open(blob(LIST), { talk });
   await page.click(`.pd-block[data-message="${key}"] .pd-summary`);
   await page.until(has(`${PANEL} .pd-thread-head`));
@@ -1780,12 +1788,10 @@ test("New issue is about the repository shown, and the lists are read again once
   });
   assert.equal((await sends()).length, 1);
   const made = writeDraft(platform, {
-    is: "prompt",
+    is: "control",
     channel: PANELS_ID,
     bot: hexOf(BOT, 32),
-    text: "/issue",
     files: [],
-    open: true,
     panel: "issue",
     about: { channel: CHANNEL_ID, repository: "api" },
     title: "Idea",
@@ -1797,9 +1803,9 @@ test("New issue is about the repository shown, and the lists are read again once
     channel: filled(0x50, 32),
   });
   const name = 0xbd;
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: made.is === "draft" ? made.draft.content : "",
     sender: 2,
     name,
@@ -1807,18 +1813,27 @@ test("New issue is about the repository shown, and the lists are read again once
     position,
     time: Date.now(),
   });
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const reply = view({
-    kind: 5,
+    row: "control-answer",
     text: { markdown: "", panel: "issue" },
     sender: BOT,
     name: name ^ 0xff,
-    re: [2, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     time: Date.now(),
     files: [fileView(name, "issue.json", "application/octet-stream")],
   });
   await page.set({ send: { is: "queued", name: hexOf(0xac, 16) } });
-  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, reply] as unknown as Json[] });
   await requests(2);
   const last = (await sends()).at(-1);
   assert.deepEqual([last?.panel, last?.about], ["github", { channel: CHANNEL_ID }]);
@@ -1881,7 +1896,7 @@ const present = async (...bots: number[]) => {
 /** A second channel, `#second`, whose folder Ada serves. */
 async function second(state: object = stateOf(true)) {
   const talk = new Talk();
-  talk.put(8, ADA, state);
+  talk.put("channel", ADA, state);
   await page.emit("link:devices", withAda());
   await tell(
     page,
@@ -2156,7 +2171,7 @@ test("a tick on the page while the column shows an agent brings it back to the t
 test("a channel on an unknown host has no group, and with every one so the page says it", async () => {
   page = app;
   const talk = new Talk();
-  talk.put(8, BOT, { ...stateOf(false), repository: true });
+  talk.put("channel", BOT, { ...stateOf(false), repository: true });
   await open(blob(LIST), { talk });
   await showPage();
   await frames(page);

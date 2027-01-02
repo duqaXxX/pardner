@@ -463,7 +463,7 @@ const ROWS: readonly (readonly [string, readonly Step[]])[] = [
 
 /** A text of the thread's bot in the thread, of no prompt. */
 function speaks(deck: ChecksDeck, root: Ref, seconds: number): void {
-  deck.send(1, ONE, BOT, { say: "say", markdown: "The checks are done." }, seconds, {
+  deck.send("text", ONE, BOT, { say: "say", markdown: "The checks are done." }, seconds, {
     thread: root,
   });
 }
@@ -525,23 +525,32 @@ type Writes = (deck: ChecksDeck, root: Ref, seconds: number) => void;
 const botText =
   (say: string): Writes =>
   (deck, root, seconds) => {
-    deck.send(1, ONE, BOT, { say, markdown: "Words." }, seconds, { thread: root });
+    deck.send("text", ONE, BOT, { say, markdown: "Words." }, seconds, { thread: root });
   };
 
-/** A prompt of the owner's in the thread, with `body` beside its text, and the bot's kind 5 to it. */
+/** A prompt of the owner's in the thread and the message the bot closes its turn with. */
 const answered =
-  (body: object, answer: object): Writes =>
+  (closing: object): Writes =>
   (deck, root, seconds) => {
-    const prompt = deck.send(2, ONE, ALICE, { text: "/go", ...body }, seconds, {
+    const prompt = deck.send("prompt", ONE, ALICE, { text: "/go" }, seconds, {
       to: BOT,
       thread: root,
     });
-    deck.send(5, ONE, BOT, answer, seconds, { re: prompt, thread: root });
+    deck.send("closing", ONE, BOT, closing, seconds, { re: prompt, thread: root });
+  };
+
+/** A control of the owner's on the thread, its start and the bot's answer to it. */
+const controlled =
+  (control: object, answer: object): Writes =>
+  (deck, root, seconds) => {
+    const asked = deck.send("control", ONE, ALICE, control, seconds, { to: BOT, thread: root });
+    const start = deck.send("started", ONE, BOT, {}, seconds, { re: asked, thread: root });
+    deck.send("control-answer", ONE, BOT, answer, seconds, { re: start, thread: root });
   };
 
 /** What the thread's bot says of a session's words: after checks that ended before it, their end is not told. */
 const COUNTED: readonly (readonly [string, Writes])[] = [
-  ["a whole answer to a prompt", answered({}, { markdown: "Done." })],
+  ["a whole answer to a prompt", answered({ texts: ["Done."] })],
   ["a text of a turn the agent started", botText("say")],
   [
     "the newest of two words, wherever each stands",
@@ -554,33 +563,46 @@ const COUNTED: readonly (readonly [string, Writes])[] = [
   [
     "a line that answers the opening prompt",
     (deck, root, seconds) => {
-      deck.send(1, ONE, BOT, { say: "say", markdown: "Resumed." }, seconds, { re: root });
+      deck.send("text", ONE, BOT, { say: "say", markdown: "Resumed." }, seconds, { re: root });
     },
   ],
 ];
 
 /** What the thread gets that is no session's words: it silences nothing. */
 const NOT_COUNTED: readonly (readonly [string, Writes])[] = [
-  ["an empty answer", answered({}, { markdown: "" })],
-  ["a refusal of a word", answered({}, { markdown: "No such model.", session: false })],
-  ["a file the owner opened", answered({ open: true }, { markdown: "" })],
-  ["a file that did not open", answered({ open: true }, { markdown: "No such file." })],
-  ["a panel's answer", answered({ panel: "files" }, { markdown: "Not here.", session: false })],
+  ["an empty answer", answered({ texts: [""] })],
+  ["a refusal of a word", answered({ texts: ["No such model."], session: false })],
+  ["a file the owner opened", controlled({ do: "open", path: "a.md" }, { markdown: "" })],
+  ["a file that did not open", controlled({ do: "open", path: "a.md" }, { markdown: "No file." })],
+  ["a panel's answer", controlled({ panel: "files" }, { markdown: "Not here." })],
   [
-    "what the bot says to a reply",
+    "what becomes of a request the owner replied to",
     (deck, root, seconds) => {
       const request = deck.request(bash("ls"), root, ONE, seconds);
-      const reply = deck.send(10, ONE, ALICE, { answer: { type: "permission" } }, seconds, {
+      deck.send("decision", ONE, ALICE, { answer: { type: "permission", allow: true } }, seconds, {
         to: BOT,
         re: request,
         thread: root,
       });
-      deck.send(5, ONE, BOT, { markdown: "Too late." }, seconds, { re: reply, thread: root });
-      deck.send(11, ONE, BOT, { answered: true }, seconds, { re: request, thread: root });
+      deck.send("outcome", ONE, BOT, { markdown: "Too late." }, seconds, {
+        re: request,
+        thread: root,
+      });
     },
   ],
-  ["a scheduled run's line", botText("run")],
-  ["a work's end", botText("turn-end")],
+  [
+    "a scheduled run's line",
+    (deck, root, seconds) => {
+      const run = { at: 0, title: "Run", status: "complete", scheduledAt: 1 };
+      deck.send("line", ONE, BOT, run, seconds, { thread: root });
+    },
+  ],
+  [
+    "a work's end",
+    (deck, root, seconds) => {
+      deck.send("work-done", ONE, BOT, { duration: "4s" }, seconds, { thread: root });
+    },
+  ],
   ["a word the bot tells", botText("tell")],
   ["a notice of the bot's", botText("notice")],
   [
@@ -588,7 +610,7 @@ const NOT_COUNTED: readonly (readonly [string, Writes])[] = [
     (deck, root, seconds) => {
       const prompt = deck.prompt("more", ONE, seconds, root);
       deck.start(prompt, ONE, seconds);
-      deck.send(4, ONE, BOT, { markdown: "Looking" }, seconds, {
+      deck.send("piece", ONE, BOT, { at: 0, markdown: "Looking" }, seconds, {
         re: [BOT, 0xf1],
         thread: root,
       });
@@ -598,7 +620,7 @@ const NOT_COUNTED: readonly (readonly [string, Writes])[] = [
   [
     "a text of another bot",
     (deck, root, seconds) => {
-      deck.send(1, ONE, TWO, { say: "say", markdown: "Words." }, seconds, { thread: root });
+      deck.send("text", ONE, TWO, { say: "say", markdown: "Words." }, seconds, { thread: root });
     },
   ],
 ];
@@ -610,25 +632,14 @@ const NOT_COUNTED: readonly (readonly [string, Writes])[] = [
 function reported(deck: ChecksDeck): Ref {
   const root = deck.prompt("push, and tell me how it goes", ONE, 0);
   deck.start(root, ONE, 1);
-  const task = { id: "w", title: "Wait", kind: "other", task: true };
-  const line = deck.send(
-    1,
-    ONE,
-    BOT,
-    { say: "task", task: { ...task, status: "in_progress" } },
-    2,
-    {
-      re: root,
-      thread: root,
-    },
-  );
+  const task = { at: 0, title: "Wait", task: true };
+  const running = { ...task, status: "in_progress" };
+  const line = deck.send("line", ONE, BOT, running, 2, { re: root, thread: root });
   deck.answer(root, root, ONE, 5, "I will report when the task ends.");
-  deck.send(11, ONE, BOT, { task: { ...task, status: "complete" } }, 90, {
-    re: line,
-    thread: root,
-  });
+  const done = { status: "complete" };
+  deck.send("line-change", ONE, BOT, done, 90, { re: line, thread: root });
   speaks(deck, root, 95);
-  deck.send(1, ONE, BOT, { say: "turn-end", markdown: "4s" }, 96, { thread: root });
+  deck.send("work-done", ONE, BOT, { duration: "4s" }, 96, { thread: root });
   return root;
 }
 

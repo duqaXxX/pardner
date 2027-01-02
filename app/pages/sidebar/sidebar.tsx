@@ -23,6 +23,7 @@ import { Tooltip } from "../shared/components/tooltip.tsx";
 import { Gear, Person, PlusBold } from "../shared/icons.tsx";
 import type { Hex } from "../shared/reading/ids.ts";
 import type { SidebarSource } from "../shared/reading/sidebar-types.ts";
+import { refusedItems } from "../shared/refused.ts";
 import { arrangementLine } from "../shared/sentences.ts";
 import { sidebarCommands } from "./commands.ts";
 import { useRowDrag } from "./drag.ts";
@@ -51,13 +52,13 @@ import "./sidebar.css";
 
 export interface SidebarProps {
   source: SidebarSource;
-  host: Pick<HostApi, "arrange" | "openWindow"> & PersonsHost;
+  host: Pick<HostApi, "arrange" | "openWindow" | "acknowledgeUndelivered"> & PersonsHost;
   /** Every person of the app, as `persons:changed` last said: the menu of the person's row. */
   persons: readonly PersonRow[];
   /** The device list is read: `link:devices` has rows. */
   ready: boolean;
   /** What `link:channels` last said, none before it spoke. */
-  channels?: Pick<ChannelsState, "creating" | "refusal" | "faulted">;
+  channels?: Pick<ChannelsState, "creating" | "refusal" | "undelivered">;
   /** The sections open in this window; every other one is closed. */
   open: readonly string[];
   onOpen(open: string[]): void;
@@ -169,6 +170,18 @@ export function Sidebar(props: SidebarProps) {
     }),
   );
   const problem = useSyncExternalStore(queue.subscribe, queue.problem);
+  // A name, a section or a channel's deletion the relay refused for good is back as it was, and is said once (messages design 10).
+  const undelivered = channels?.undelivered;
+  useEffect(() => {
+    for (const { channel, name, sentence } of refusedItems(undelivered, [
+      "channel-name",
+      "sidebar",
+      "channel-deletion",
+    ])) {
+      queue.show(sentence);
+      void host.acknowledgeUndelivered({ channel, names: [name] }).catch(() => {});
+    }
+  }, [undelivered, queue, host]);
   // A section made here opens as it arrives, and so does the section a channel was moved into here, with those above it: before the frame
   // that would draw it closed. So do the sections of the channel on screen, however it was chosen, when it comes on screen or changes
   // section; one folded by hand after that stays folded. One effect, so that no opening is computed over another not yet drawn.

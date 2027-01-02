@@ -568,14 +568,10 @@ function init(memory: Memory, record: WireRecord): SessionEvent[] {
 
 function status(memory: Memory, record: WireRecord): SessionEvent[] {
   const events: SessionEvent[] = [];
-  // Claude Code reports the permission mode after a change (measured after each
-  // `set_permission_mode`).
-  const mode = string(record.permissionMode);
-  if (mode !== null) events.push({ type: "mode_changed", mode });
   // A compaction opens with `status` `compacting` and ends 14 to 37 seconds later in the
   // recordings (2026-10-08, CLI 2.1.292) with a `status` record that carries `compact_result`.
-  // The record that reports a permission mode carries neither, so one that arrives meanwhile
-  // ends nothing.
+  // A record that reports a permission mode (the session reads it, `ModeReports`) carries
+  // neither, so one that arrives meanwhile ends nothing.
   const reported = record.status ?? null;
   const compacting =
     reported === "compacting" ||

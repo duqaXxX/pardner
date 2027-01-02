@@ -17,21 +17,18 @@ import "../../form/form.css";
 import "./pairing.css";
 
 const ACTS: Record<Act, (pairing: Pairing, key?: string) => void> = {
-  "open-first": (pairing) => pairing.openFirst(),
-  "open-join": (pairing) => pairing.openJoin(),
   "open-recover": (pairing) => pairing.openRecover(),
   back: (pairing) => pairing.back(),
-  "set-up": (pairing) => pairing.setUp(),
-  join: (pairing) => pairing.join(),
   scan: (pairing) => pairing.scan(),
-  share: (pairing) => pairing.share(),
-  retype: (pairing) => pairing.retype(),
+  enter: (pairing) => pairing.enter(),
+  confirm: (pairing) => pairing.confirmEntry(),
+  decline: (pairing) => pairing.decline(),
+  "start-again": (pairing) => pairing.cancel(),
   cancel: (pairing) => pairing.cancel(),
   "erase-and-cancel": (pairing) => pairing.cancel(true),
   "keep-waiting": (pairing) => pairing.keepWaiting(),
   "pair-again": (pairing) => pairing.pairAgain(),
   retry: (pairing) => pairing.retry(),
-  copy: (pairing) => pairing.copy(),
   recover: (pairing) => pairing.recover(),
   "keep-devices": (pairing) => pairing.keepDevices(),
   "remove-devices": (pairing) => pairing.removeDevices(),
@@ -60,7 +57,7 @@ function Input({ block, pairing }: { block: Extract<Block, { is: "field" }>; pai
       )}
       <input
         id={id}
-        type={block.secret ? "password" : "text"}
+        type="text"
         className={
           block.mono ? "pd-input pd-field-input pd-pairing-mono" : "pd-input pd-field-input"
         }
@@ -143,29 +140,6 @@ function Part({ block, pairing }: { block: Block; pairing: Pairing }) {
       return (
         <div className="pd-pairing-card pd-surface">
           <Parts blocks={block.blocks} pairing={pairing} />
-        </div>
-      );
-    case "string":
-      return (
-        <textarea
-          className="pd-pairing-string pd-surface"
-          aria-label={block.label}
-          readOnly
-          rows={5}
-          spellCheck={false}
-          value={block.text}
-        />
-      );
-    case "device":
-      return (
-        <div className="pd-pairing-device">
-          {block.name !== "" && (
-            <p className="pd-pairing-name">
-              “<bdi>{block.name}</bdi>”
-            </p>
-          )}
-          <p className="pd-pairing-short">{block.shortForm}</p>
-          <p className="pd-pairing-line">{block.check}</p>
         </div>
       );
     case "tick":

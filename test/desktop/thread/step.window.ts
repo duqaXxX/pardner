@@ -131,7 +131,7 @@ test("a press on a step's output lets that text alone be selected", async () => 
     kind: "shell",
     detail: { input: "ls -la", output: "one\ntwo" },
   });
-  talk.put(1, BOT, { markdown: "Done." }, { inThread: true });
+  talk.put("text", BOT, { markdown: "Done." }, { inThread: true });
   await list(page, talk);
   await click(`${foldRow(step)} .pd-fold-row`);
   await page.until("document.querySelector('.pd-call-toggle') !== null");

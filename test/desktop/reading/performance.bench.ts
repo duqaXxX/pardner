@@ -25,7 +25,6 @@ import {
 } from "../../../app/pages/shared/reading/store.ts";
 import { fakeLink } from "./fake-link.ts";
 import { hexOf } from "./fixtures.ts";
-import { answerNamesOf } from "./parity/reading-fold.ts";
 import {
   fold,
   hexRef,
@@ -81,7 +80,7 @@ test("10,000 messages in one channel, newest first in 40 older pages: each rebui
     const times: number[] = [];
     let current = emptyReading();
     for (const [i, page] of pages.entries()) {
-      const [ms, next] = timed(() => takeViews(current, page, answerNamesOf(page)));
+      const [ms, next] = timed(() => takeViews(current, page));
       if (i > 0) times.push(ms);
       current = next;
     }

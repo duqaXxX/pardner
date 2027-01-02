@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import type { ImageLimits } from "../../../src/agent/seam.ts";
 import type { CardRequest } from "../../../src/chat/relay/card.ts";
-import { referenceOf } from "../../../src/chat/relay/hex.ts";
+import { referenceOf, toHex } from "../../../src/chat/relay/hex.ts";
 import { Inbound } from "../../../src/chat/relay/inbound.ts";
 import { listRefusedText, type Outbox } from "../../../src/chat/relay/outbox.ts";
 import type { Appending, Store } from "../../../src/chat/relay/store.ts";
@@ -14,9 +14,10 @@ import type { Owner } from "../../../src/chat/relay/turn-end.ts";
 import type { ChatInbound, InboundMessage, OwnerAnswer } from "../../../src/chat/seam.ts";
 import type { Decision } from "../../../src/protocol/bot-reader.ts";
 import { bytesEqual } from "../../../src/protocol/bytes.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { LoggedMember } from "../../../src/protocol/member-log.ts";
 import type { Message } from "../../../src/protocol/messages.ts";
-import type { Draft } from "../../../src/protocol/outbox.ts";
+import type { Draft, OutboxItem } from "../../../src/protocol/outbox.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { ProfileCard } from "../../../src/protocol/profile.ts";
 import { Bot } from "../../protocol/bot.ts";
@@ -49,6 +50,11 @@ export const OWNER_AND_ANOTHER = [
   member({ kind: "add", person: STRANGER, role: "member" }, OWNER, 1),
   member({ kind: "accept" }, STRANGER, 2),
 ];
+/** The thread a request of these tests is of, as the core names it: what its `outcome` is written in. */
+export const REF = {
+  channel: toHex(defaultChannel),
+  thread: toHex(fill(70, 32)) + toHex(fill(71, 16)),
+};
 export const wait = () => new Promise((r) => setTimeout(r, 20));
 
 export function rig() {
@@ -56,7 +62,8 @@ export function rig() {
   const bot = new Bot(inc).owns(app);
   const seq = new Sequence();
   const queued: { channel: Bytes; draft: Draft }[] = [];
-  const saved = { incarnation: inc };
+  /** What the outbox holds, as the store keeps it: empty unless a test puts an item there. */
+  const saved = { incarnation: inc, outboxes: new Map<string, OutboxItem[]>() };
   /** The decisions stored: what a store gives back to the next `Inbound`. */
   const decisions = new Map<string, Decision>();
   const appending: Appending = {
@@ -83,6 +90,7 @@ export function rig() {
   };
   const outbox = {
     covers: (c: Bytes) => covering.on && bytesEqual(c, covering.channel), // no deletion is read unless a test says so
+    holds: () => true,
     pump: () => fetching.pumped++,
     listRefusedText: (
       code: number | undefined,
@@ -154,8 +162,15 @@ export function rig() {
   const panels = {
     asked: [] as [string, unknown, unknown?, unknown?][],
     run: (async () => ({ refusal: "no" })) as (...given: unknown[]) => Promise<unknown>,
-    /** What each held request (`panel: "agent"`) is dropped by. */
+    /** What each request the core holds or acts on (`panel: "agent"`, `issue`, `update`) is dropped by. */
     dropped: [] as AbortSignal[],
+  };
+  const stopping = { asked: [] as unknown[], run: async () => true };
+  const setting = {
+    asked: [] as [unknown, unknown][],
+    /** What each set is dropped by. */
+    dropped: [] as AbortSignal[],
+    run: (async () => ({ markdown: "" })) as (...given: unknown[]) => Promise<unknown>,
   };
   const target = {
     panelFiles: (about: unknown) => {
@@ -174,8 +189,9 @@ export function rig() {
       panels.asked.push(["issue-templates", about]);
       return panels.run(about);
     },
-    panelIssue: (about: unknown, issue: unknown) => {
+    panelIssue: (about: unknown, issue: unknown, signal: AbortSignal) => {
       panels.asked.push(["issue", about, issue]);
+      panels.dropped.push(signal);
       return panels.run(about, issue);
     },
     panelCommit: (about: unknown, sha: string) => {
@@ -199,8 +215,18 @@ export function rig() {
       panels.asked.push(["usage", undefined]);
       return panels.run();
     },
-    panelUpdate: (expect: unknown, restart: unknown) => {
+    stop: (ref: unknown) => {
+      stopping.asked.push(ref);
+      return stopping.run();
+    },
+    set: (place: unknown, values: unknown, signal: AbortSignal) => {
+      setting.asked.push([place, values]);
+      setting.dropped.push(signal);
+      return setting.run(place, values);
+    },
+    panelUpdate: (expect: unknown, restart: unknown, signal: AbortSignal) => {
       panels.asked.push(["update", undefined, expect, restart]);
+      panels.dropped.push(signal);
       return panels.run(expect);
     },
     panelGithubItem: (about: unknown, item: string, number: number) => {
@@ -223,23 +249,29 @@ export function rig() {
   } as unknown as ChatInbound;
   inbound.start(target);
   let fed = 0;
+  let rested = false;
   /** A restart of the bot: a new `Inbound` on the same store, which the Reading feeds from the start of the sequence. */
   const restart = () => {
     inbound = new Inbound(options);
     inbound.start(target);
     fed = 0;
+    rested = false;
   };
-  /** Feeds what the sequence gained, in order, each at the bot's place. */
-  const feed = async (place = bot.place) => {
+  /** Feeds what the sequence gained, in order, each at the bot's place, and rests at its end as the reading does unless `rests` is false. */
+  const feed = async (place = bot.place, rests = true) => {
     for (; fed < seq.items.length; fed++) {
       inbound.take({ do: "message", message: seq.items[fed] as Message, place, position: fed });
     }
+    if (rests) {
+      inbound.take({ do: "rest", first: !rested });
+      rested = true;
+    }
     await wait();
   };
-  /** The bot's queued notices, written and read back: its starts are of its run. */
+  /** The bot's queued items, written and read back: its starts are of its run. */
   const echo = async () => {
     for (const { channel, draft } of queued.splice(0)) {
-      bot.say({ ...draft, content: "{}" });
+      bot.say({ ...draft, files: undefined });
       bot.flush(seq, E1, inc, channel); // in the channel of its prompt
       bot.outbox = [];
     }
@@ -249,7 +281,17 @@ export function rig() {
   const prompt = (content: object, to = bot.id, files?: Draft["files"], channel?: Bytes) => {
     const { thread, ...body } = content as { thread?: string };
     const root = thread === undefined ? undefined : referenceOf(thread);
-    const item = app.say({ kind: 2, to, thread: root, content: JSON.stringify(body), files });
+    const json = JSON.stringify(body);
+    const item = app.say({ ...head("prompt"), to, thread: root, content: json, files });
+    app.flush(seq, E1, inc, channel);
+    return item;
+  };
+  /** The app's control (messages design 9): its `do` or `panel` and their fields; `thread` goes to the header, as a prompt's does. */
+  const control = (content: object, to = bot.id, files?: Draft["files"], channel?: Bytes) => {
+    const { thread, ...body } = content as { thread?: string };
+    const root = thread === undefined ? undefined : referenceOf(thread);
+    const json = JSON.stringify(body);
+    const item = app.say({ ...head("control"), to, thread: root, content: json, files });
     app.flush(seq, E1, inc, channel);
     return item;
   };
@@ -266,6 +308,8 @@ export function rig() {
     files,
     fetching,
     opening,
+    stopping,
+    setting,
     panels,
     target,
     reconnect,
@@ -275,6 +319,7 @@ export function rig() {
     seq,
     queued,
     refusing,
+    outbox,
     store,
     decisions,
     get inbound() {
@@ -286,6 +331,7 @@ export function rig() {
     feed,
     echo,
     prompt,
+    control,
     hold: (p: Promise<void>) => (hold = p),
   };
 }

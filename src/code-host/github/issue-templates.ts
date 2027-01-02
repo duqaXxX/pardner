@@ -32,6 +32,8 @@ export const TEMPLATE_QUERY = `query($owner:String!,$name:String!){
 export interface Element extends Omit<IssueTemplateField, "options"> {
   /** The values of a dropdown, or the options of checkboxes. */
   readonly options?: readonly (string | { readonly label: string; readonly required: boolean })[];
+  /** A textarea's code language, for the body the bot writes. */
+  readonly render?: string;
   readonly supported: boolean;
 }
 
@@ -96,7 +98,6 @@ function elementOf(raw: unknown, index: number): Element | undefined {
   const base = {
     index,
     type,
-    ...(typeof raw.id === "string" && type !== "markdown" ? { id: raw.id } : {}),
     label: textOf(attributes.label),
     description: textOf(attributes.description),
     required: asMap(raw.validations).required === true,
@@ -138,7 +139,7 @@ function elementOf(raw: unknown, index: number): Element | undefined {
   }
 }
 
-const field = ({ supported: _supported, ...rest }: Element): IssueTemplateField =>
+const field = ({ supported: _supported, render: _render, ...rest }: Element): IssueTemplateField =>
   rest as IssueTemplateField; // a dropdown's options are all strings, checkboxes' all labelled
 
 /** A form that is a row the window cannot fill: its file's name stands for its name. */

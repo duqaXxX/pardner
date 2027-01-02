@@ -9,7 +9,6 @@ export const SEND_FAILED = "Pardner could not send the message: an unexpected er
 
 const NOT_SAVED = "Pardner could not save the message. Try again.";
 const REFUSED: Record<string, string> = {
-  fault: "Pardner stopped sending in this channel.",
   "not-ready": NOT_SAVED,
   "bad-input": "This message cannot be sent.",
 };

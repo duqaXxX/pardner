@@ -7,41 +7,36 @@ import { isCount, isRecord, sized } from "./bytes.ts";
 import type { Fed } from "./deleted.ts";
 import { idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
-import { relayKeyId } from "./ids.ts";
 import type { Effect, Link, Persist } from "./link.ts";
-import type { Bytes, Platform } from "./platform.ts";
+import type { Bytes } from "./platform.ts";
 import { type Kept, newKept, type Reading } from "./reading.ts";
 import { ID_SIZE, ITEM_SIZE } from "./records.ts";
 
-/** What a store gave back as the reading keeps it: the head names its relay by the pinned key `relay`, which a store does not repeat. */
-export const keptOf = (
-  platform: Platform,
-  relay: Bytes,
-  s: Omit<Stored, "fault" | "incarnation"> | undefined,
-): Kept =>
+/** What a store gave back as the reading keeps it: the head names its relay by the pinned id `relay`, which a store does not repeat. */
+export const keptOf = (relay: Bytes, s: Omit<Stored, "fault" | "incarnation"> | undefined): Kept =>
   newKept(
     s && {
       ids: s.ids,
       items: s.items,
       head: s.head && {
-        head: { relay: relayKeyId(platform, relay), n: s.head.n, chain: s.head.chain },
-        sig: s.head.sig,
+        head: { relay, n: s.head.n, chain: s.head.chain },
+        mark: s.head.mark,
       },
       putBack: s.putBack,
       fed: s.fed.slice(),
     },
   );
 
-/** A head as a store holds it: without its relay, whose key the store keeps once. */
-export const storedHead = (h: { head: Omit<StoredHead, "sig">; sig: Bytes }): StoredHead => ({
+/** A head as a store holds it: without its relay, whose id the store keeps once. */
+export const storedHead = (h: { head: Omit<StoredHead, "mark">; mark: Bytes }): StoredHead => ({
   n: h.head.n,
   chain: h.head.chain,
-  sig: h.sig,
+  mark: h.mark,
 });
 
 /** Whether `value`, read from a store or given to one, is a head. */
 export const isStoredHead = (value: unknown): value is StoredHead =>
-  isRecord(value) && isCount(value.n) && sized(value.chain, ID_SIZE) && sized(value.sig, 64);
+  isRecord(value) && isCount(value.n) && sized(value.chain, ID_SIZE) && sized(value.mark, 32);
 
 /** What the store writes ask of the link that holds them. */
 export interface StoreLink {

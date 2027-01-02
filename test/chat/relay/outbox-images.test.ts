@@ -1,6 +1,6 @@
 /**
- * An image text (`say: "image"`, step E2 design 3.1) whose file is lost or refused is dropped whole and
- * logged, where G turns any other message into a text (design G 3.5): against a real relay in a child
+ * A line of images (it names a line in `of`, step E2 design 3.1) whose file is lost or refused is dropped whole
+ * and logged, where G turns any other message into a text (design G 3.5): against a real relay in a child
  * process, as `outbox-files.test.ts`.
  */
 import assert from "node:assert/strict";
@@ -8,14 +8,18 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BlobFiles } from "../../../src/chat/relay/blob-files.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig } from "./relay-rig.ts";
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7) % 251);
-const image = JSON.stringify({ thread: "t", say: "image", line: "11".repeat(16) });
-const row = JSON.stringify({ thread: "t", say: "file", title: "a" });
-const draft = (content: string, name: string) => ({
-  kind: 1,
+const image = JSON.stringify({ at: 0, title: "", status: "complete", of: "11".repeat(16) });
+const row = JSON.stringify({ markdown: "", title: "a" });
+const draft = (r: { botId: Uint8Array }, content: string, name: string) => ({
+  // A line names its turn's start, one of the bot's own.
+  ...(content === row
+    ? head("text")
+    : { ...head("line"), re: { device: r.botId, name: new Uint8Array(16).fill(2) } }),
   content,
   files: [{ bytes: bytes(100), type: "image/png", name }],
 });
@@ -27,9 +31,9 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    assert.equal(await first.outbox.queueFile(r.channel, draft(image, "image-1.png")), "queued");
-    assert.equal(await first.outbox.queueFile(r.channel, draft(row, "a.txt")), "queued");
-    assert.equal(await first.outbox.queueFile(r.channel, draft(image, "image-2.png")), "queued");
+    assert.equal(await first.outbox.queueFile(r.channel, draft(r, image, "image-1.png")), "queued");
+    assert.equal(await first.outbox.queueFile(r.channel, draft(r, row, "a.txt")), "queued");
+    assert.equal(await first.outbox.queueFile(r.channel, draft(r, image, "image-2.png")), "queued");
     const before = first.queued();
     await first.stop();
     const files = new BlobFiles(join(r.dir, "blobs"));
@@ -39,8 +43,8 @@ test(
     try {
       const now = b.queued();
       assert.deepEqual(
-        now.map((i) => JSON.parse(i.content).say),
-        ["tell", "image"],
+        now.map((i) => rowOf(i)),
+        ["text", "line"],
         "the image text with no file is gone, the file row is a tell, the image with its file stays",
       );
       assert.equal(now[1]?.files.length, 1);
@@ -58,7 +62,7 @@ test(
   async () => {
     const r = await rig();
     const first = botOn(r, { put: pretend });
-    assert.equal(await first.outbox.queueFile(r.channel, draft(image, "image-1.png")), "queued");
+    assert.equal(await first.outbox.queueFile(r.channel, draft(r, image, "image-1.png")), "queued");
     await first.stop();
     const b = botOn(r, { put: () => async () => 8 });
     try {

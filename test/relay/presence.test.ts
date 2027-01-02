@@ -404,9 +404,9 @@ test("6.5 a relay that failed closed sends no present: the watcher is told refus
   const seen = w.me.sent.length;
   const release = hold(w);
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   w.proving(bot);
   await settle();
   await release();

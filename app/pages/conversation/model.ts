@@ -5,11 +5,11 @@
 import { queued } from "../shared/reading/derived.ts";
 import type { Message } from "../shared/reading/message.ts";
 import {
+  dividerWords,
   lastReplyWords,
   mention,
   OFFLINE_STATE,
   replies,
-  repliesWords,
   shownSessionTitle,
   statePill,
 } from "../shared/reading/naming.ts";
@@ -37,7 +37,7 @@ export function spokenSummary(
   return [
     shownSessionTitle(thread),
     bot,
-    repliesWords(replies(thread)),
+    dividerWords(replies(thread)),
     lastReplyWords(thread),
     state,
     unread ? "Unread reply" : undefined,

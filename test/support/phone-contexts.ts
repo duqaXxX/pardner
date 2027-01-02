@@ -140,7 +140,7 @@ export class LinkContext {
         {
           available: false,
           ...Object.fromEntries(
-            "makeSigning makeAgreement publicKey sign agree excludeFromBackup"
+            "makeAgreement makeMldsa makeMlkem publicKey mldsaPublic mlkemPublic mldsaSign mlkemDecapsulate agree excludeFromBackup"
               .split(" ")
               .map((member) => [member, { is: "fault", message: "the context ended" }]),
           ),
@@ -163,14 +163,14 @@ export class LinkContext {
         let socket: Socket;
         let asked = false;
         const dialed = node.dial(options, {
-          opened: (binding) => ifLive(socket, events.opened)(own(binding)),
+          opened: (binding, relayBinding) =>
+            ifLive(socket, events.opened)(own(binding), own(relayBinding)),
           received: (bytes) => ifLive(socket, events.received)(own(bytes)),
           closed: () => {
             this.sockets.delete(socket);
             // A dead connection says so only once the link closed it.
             if (!this.ended && (!socket.dead || asked)) call(() => events.closed());
           },
-          unpinned: (read) => ifLive(socket, events.unpinned)(read),
           failed: () => ifLive(socket, events.failed)(),
         });
         if (dialed.is === "failed") return own(dialed);
@@ -362,7 +362,6 @@ export class Phone {
         writeText: () => {},
         openExternal: () => {},
         checkedLink: () => undefined,
-        share: () => {},
         scanCode: () => {},
         askNotifications: () => {},
         delivered: () => {},

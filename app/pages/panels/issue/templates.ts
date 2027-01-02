@@ -49,7 +49,7 @@ export interface IssueTemplate {
   /** Why the window cannot fill it: the type of a required field it has no control for, or `size`. */
   readonly locked?: string;
   readonly fields?: readonly IssueField[];
-  /** The optional fields the window has no control for, which the issue's body says are left empty; a bot of before them sends none. */
+  /** The optional fields the window has no control for, which the issue's body says are left empty; absent with none. */
   readonly unfilled?: readonly UnfilledField[];
 }
 

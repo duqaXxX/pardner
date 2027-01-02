@@ -11,7 +11,6 @@ export interface Given {
   light?: Events["link:light"];
   present?: Hex[] | null;
   bots?: Hex[];
-  faulted?: boolean;
   unreadable?: boolean;
   /** The column asks the older history, which is told the channel as the app's window tells it. */
   paged?: boolean;

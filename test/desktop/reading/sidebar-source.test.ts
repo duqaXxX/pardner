@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sidebarSource } from "../../../app/pages/shared/reading/sidebar-source.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { stillHeld } from "../../support/heap.ts";
 import { fakeLink } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
@@ -20,7 +21,7 @@ test("the person's name and picture are the ones the names show, and go with the
   const person = (name: string | null, picture: Uint8Array | null) =>
     link.reading({
       is: "names",
-      value: { names: [{ kind: 15, target: filled(5, 32), name, icon: picture }] },
+      value: { names: [{ row: "person", target: filled(5, 32), name, icon: picture }] },
     });
   person("alice", icon);
   const named = source.get();
@@ -48,7 +49,7 @@ test("the channels are by id whatever order the model met them in", () => {
           sender: filled(2, 32),
           name: filled(position, 16),
           time: 1,
-          kind: 1,
+          ...head("text"),
           text: "{}",
         },
       ],
@@ -68,7 +69,7 @@ test("a source nobody asks holds nothing of what was read after a reset or a sto
     const read = () => {
       link.reading({
         is: "names",
-        value: { names: [{ kind: 14, target: filled(1, 32), name: "general" }] },
+        value: { names: [{ row: "channel-name", target: filled(1, 32), name: "general" }] },
       });
       const snapshot = store.snapshot();
       assert.equal(source.get().names, snapshot.reading.names);
@@ -101,7 +102,7 @@ test("a channel is marked while a thread of it is on its way, and every channel 
           name: filled(channel, 16),
           epoch: filled(3, 32),
           time: 1,
-          kind: 1,
+          ...head("text"),
           blobs: [],
           again: false,
           text: JSON.stringify({ markdown: "hi" }),

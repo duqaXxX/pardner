@@ -9,7 +9,8 @@ The sections of this page:
 
 ## A relay on this Mac
 
-Skip this part when someone else runs your relay: you need only its three values (Part 1). A relay
+Skip this part when someone else runs your relay: your app is already in it, and each bot enters by
+a text copied there (Part 1). A relay
 is a program of its own, with its own folder and its own process; the commands below start it from
 the `pardner` command. This part has no numbered steps, so the steps of Parts 1 to 6 keep their
 numbers.
@@ -29,20 +30,28 @@ Make the relay's folder once:
 pardner relay init
 ```
 
-It makes `~/.local/share/pardner-relay` (and `~/.local/share` with mode `0700` when that folder
-does not exist), sets the Time Machine exclusion on it, and prints its two values, once, then
-`the relay is made`:
+It asks for the address your devices reach the relay at, and Enter takes this Mac's host name up to
+its first dot, followed by `.local:4433` (a host name that makes no address is not offered):
 
 ```text
-relay public key: <130 hex digits>
-enrolment secret: <64 hex digits>
-the relay is made
+Address your devices reach this relay at (Enter for mac-mini.local:4433):
+Paste this in the app on your first Mac. It works once:
+<text>
+The relay is made.
 ```
 
-The public key is `RELAY_KEY` of Part 1. The enrolment secret is what the first device presents to
-enrol; the relay keeps only its hash, so keep the printed value: nothing prints it again. `init`
-refuses a folder that already holds a relay. The exclusion call (`tmutil addexclusion`) took 11
-seconds on a Mac mini running macOS 27.2.1 (2026-11-19), so `init` can wait that long before it
+`--address <host>:<port>` gives the address with no question, and is required without a terminal.
+It is the address your devices call, so `0.0.0.0` and `::` are refused: what the relay listens on is
+the `--listen` of `serve` and of `service install`, below, where `0.0.0.0:4433` answers on every IPv4
+interface.
+
+`init` makes `~/.local/share/pardner-relay` (and `~/.local/share` with mode `0700` when that folder
+does not exist), sets the Time Machine exclusion on it, and prints the text once. Paste it in
+Pardner on your first Mac. The text holds the address, the hash of the public key the relay proves
+itself with at each connection, and the enrolment secret the first device presents to enrol. The
+relay keeps only the secret's hash, so keep the text until that Mac is in: nothing prints it again.
+`init` refuses a folder that already holds a relay. The exclusion call (`tmutil addexclusion`) took
+11 seconds on a Mac mini running macOS 27.2.1 (2026-11-19), so `init` can wait that long before it
 prints.
 
 Serve it in the foreground:
@@ -51,9 +60,9 @@ Serve it in the foreground:
 pardner relay serve --listen 0.0.0.0:4433
 ```
 
-The relay logs to the terminal; `listening on port 4433` says it accepts connections. The address a
-device connects to (`RELAY_ADDRESS` of Part 1) is the one that device can reach: `127.0.0.1` serves
-this Mac alone. `Ctrl-C` or `SIGTERM` to `pardner` stops the relay. If `pardner` is killed with
+The relay logs to the terminal; `listening on port 4433` says it accepts connections. The address
+given to `init` is the one your devices and bots dial (a bot writes it in `.env` as
+`RELAY_ADDRESS`), so it has to be one they can reach: `127.0.0.1` serves this Mac alone. `Ctrl-C` or `SIGTERM` to `pardner` stops the relay. If `pardner` is killed with
 `SIGKILL`, the relay keeps serving as an orphan and holds the folder's lock, so a second `serve`
 exits with `another relay holds the directory`: find the relay's process with
 `pgrep -f 'relay/main'` and send it `SIGTERM`.
@@ -94,22 +103,22 @@ stops the job and removes its plist. It leaves the relay's folder, and prints it
 
 To recreate a relay (the machine changed, or the folder was lost or put back by hand), uninstall the
 service, move the old folder away, run `pardner relay init` and install the service again. A
-recreated relay has a new key and a new enrolment secret, so every device is paired again; the old
+recreated relay has a new key and a new enrolment secret, so every device and bot enters again; the old
 history stays readable on the devices that hold it. A Mac that was paired to the old relay shows a bar
 at the top of its main window, `Your relay answered with another key`, and its light says `Other relay
 key`. `Pair again…` on the bar asks first: pairing again erases that Mac's keys, its pairing and the
-messages it has not sent, and the first screen then takes the new relay's address, key and enrolment
-secret. Do it only when you made the relay again: a network that answers in its place shows the same bar.
+messages it has not sent, and the first screen then takes the new relay's text. Do it only when you made the relay again: a network that answers in its place shows the same bar.
 
 A relay that moves to another address with the same key (another host or port) needs no pairing again:
 on each Mac, Settings, Relay, Change takes the new `host:port`, and the app connects again on it with
-the same pinned key. Each Mac keeps its own address, so every Mac and every bot is changed on its own. A
+the same relay key. Each Mac keeps its own address, so every Mac and every bot is changed on its own. A
 bot reads `RELAY_ADDRESS` from its settings when it starts: change it there and restart the bot. The
 recovery sheet shows the address it was printed with. A wrong address reaches no relay this Mac does
 not trust: the pane's state says `Not connected` (or `Other relay key`), and Change takes the right one.
 
-The person id (`RELAY_OWNER`) comes from a device, not from the relay. No device can pair until the
-app does: [Installing the app](installing-the-app.md) installs it from a release, or it is built from
+The person id comes from your first device, not from the relay, so a bot enters after the app
+([Part 1](../setup.md#part-1-the-bots-text)). No device can pair until the app does:
+[Installing the app](installing-the-app.md) installs it from a release, or it is built from
 source ([CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-app)).
 
 ## Notifications on the iPhone

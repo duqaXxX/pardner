@@ -105,11 +105,7 @@ async function planThread(t: TestContext, setup: Setup = {}) {
   await world.says("/plan on", ref.thread);
   await world.settle();
   assert.equal(reportedMode(world), "plan", "precondition: the app was told Plan");
-  assert.equal(
-    agent.recorded.at(-1)?.modes.at(-1),
-    PLAN_MODE,
-    "precondition: the agent is in plan",
-  );
+  assert.equal(agent.recorded.at(-1)?.current, PLAN_MODE, "precondition: the agent is in plan");
   return { agent, world, ref };
 }
 
@@ -511,9 +507,6 @@ test(
   async (t) => {
     const { agent, world, ref } = await planThread(t);
     const session = world.session(ref);
-    const read = heldEvent(session);
-    world.process().emit({ type: "mode_changed", mode: PLAN_MODE });
-    await read.reached.wait();
     const held = new AsyncEvent();
     agent.gates.setPermissionMode = held;
     const word = world.says("/plan off", ref.thread);
@@ -523,9 +516,6 @@ test(
     await until("the client is dropped", () => !session.connected);
     held.set();
     delete agent.gates.setPermissionMode;
-    await world.settle();
-    assert.ok(!world.shown(ref).includes(texts.PLAN_OFF_THREAD), "not before the drop decided");
-    read.go.set();
     await dropping;
     await word;
     await world.settle();
@@ -534,26 +524,8 @@ test(
   },
 );
 
-/** Holds the reader of `session` at the next `mode_changed` it has read, before it is applied. */
-function heldEvent(session: object) {
-  const reached = new AsyncEvent();
-  const go = new AsyncEvent();
-  const inner = session as {
-    dispatch(event: { type: string }, signal?: AbortSignal): Promise<void>;
-  };
-  const dispatch = inner.dispatch.bind(session);
-  inner.dispatch = async (event, signal) => {
-    if (event.type === "mode_changed") {
-      reached.set();
-      await go.wait();
-    }
-    return dispatch(event, signal);
-  };
-  return { reached, go };
-}
-
 test(
-  "plan mode the reader had read just before a drop is lost with the client, and told",
+  "plan mode the agent entered just before a drop is lost with the client, and told",
   LIMIT,
   async (t) => {
     const agent = new ModeAgent({ models: true, live: true, plan: true, words: WORDS });
@@ -562,15 +534,10 @@ test(
     await world.settle();
     const session = world.session(ref);
     assert.equal(session.planning, false, "precondition: not in plan yet");
-    const read = heldEvent(session);
-    world.process().emit({ type: "mode_changed", mode: PLAN_MODE });
-    await read.reached.wait();
+    agent.movesItself(PLAN_MODE);
     const inner = session as unknown as { dropClient(wait: boolean, tell: boolean): Promise<void> };
-    const dropping = inner.dropClient(false, true);
-    await until("the client is dropped", () => !session.connected);
+    await inner.dropClient(false, true);
     await world.settle();
-    read.go.set();
-    await dropping;
     assert.equal(session.planning, false);
     assert.deepEqual(lost(world, ref), off());
   },
@@ -583,10 +550,13 @@ test("a start's plan answered after its client was lost is not taken", LIMIT, as
   const session = world.session({ channel: world.channel, thread: "starting" });
   const held = new AsyncEvent();
   agent.gates.setPermissionMode = held;
-  const starting = session.start(async () => {
-    await session.ensureConnected();
-    return { model: "default", effort: "default", mode: "plan" };
-  });
+  const starting = session.start(
+    () => ({ mode: "plan" }),
+    async () => {
+      await session.ensureConnected();
+      return { model: "default", effort: "default", mode: "plan" };
+    },
+  );
   const refused = assert.rejects(starting, { message: texts.SESSION_CLOSED });
   await until("the call is out", () => agent.recorded.at(-1)?.modes.at(-1) === PLAN_MODE);
   world.process().kill();
@@ -658,7 +628,7 @@ test("a `/plan on` answered while the session closes is not taken", LIMIT, async
   const session = world.session(ref);
   const held = new AsyncEvent();
   agent.gates.setPermissionMode = held;
-  const switching = session.switchPlan(true);
+  const switching = session.ask({ plan: true });
   const refused = assert.rejects(switching, { message: texts.SESSION_CLOSED });
   await until("the call is out", () => agent.recorded.at(-1)?.modes.at(-1) === PLAN_MODE);
   await session.close();
@@ -675,13 +645,13 @@ test(
     const { world, ref } = await planThread(t);
     const inner = world.session(ref) as unknown as {
       modes: {
-        takePlanLoss(): void;
+        lost(): void;
         announcePlanLost(): Promise<boolean>;
-        modeNow: string;
+        runs: string;
       };
     };
-    inner.modes.takePlanLoss();
-    inner.modes.modeNow = PLAN_MODE;
+    inner.modes.lost();
+    inner.modes.runs = PLAN_MODE;
     assert.equal(await inner.modes.announcePlanLost(), false);
     assert.deepEqual(lost(world, ref), []);
   },

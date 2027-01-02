@@ -69,7 +69,7 @@ export default async function (running: Running) {
   await typeAndClose({ kind: "settings", pane: "Profile" }, "input[aria-label='Your name']", () =>
     says("link:reading", {
       is: "profile-write",
-      value: { do: "profile-write", current: true, behind: false, base: true, notApplied: false },
+      value: { do: "profile-write", current: true, behind: false, base: true },
     }),
   );
   const [self] = DEVICES.rows;

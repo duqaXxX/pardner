@@ -574,10 +574,7 @@ test("the request names the item, about the channel alone, and the answer fills 
   assert.equal(card.get()?.repository, "o/demo");
   await asked(made, 0, "issue", 4);
   const [request] = r.sent;
-  assert.deepEqual(
-    [request?.text, request?.panel, request?.open, request?.bot],
-    ["/github-item", "github-item", true, BOT],
-  );
+  assert.deepEqual([request?.is, request?.panel, request?.bot], ["control", "github-item", BOT]);
   assert.deepEqual(request?.about, { channel: SHOWN });
   await answer(made, 0, detail("issue", 4, { body: "Fuller" }));
   assert.equal(body(made), "Fuller");

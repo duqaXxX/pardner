@@ -5,14 +5,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
+import { Code } from "../../src/protocol/codes.ts";
 import { type Deletion, encodeDeletion } from "../../src/protocol/deletion.ts";
+import { buildGenesis, generated } from "../../src/protocol/device-builders.ts";
 import {
+  checkDeviceEntry,
   type DeviceEntry,
   type DeviceKeys,
   encodeDeviceEntry,
   idKey,
   type LoggedEntry,
+  type PublicKeys,
 } from "../../src/protocol/device-log.ts";
 import {
   buildEpoch,
@@ -21,13 +24,21 @@ import {
   openEpochSeal,
   sealEpochKey,
 } from "../../src/protocol/epochs.ts";
+import {
+  type Opener,
+  readingSealInfo,
+  type Secrets,
+  sealSecret,
+  secretsOf,
+} from "../../src/protocol/generations.ts";
 import { deviceId, recoveryKeyId } from "../../src/protocol/ids.ts";
+import { head } from "../../src/protocol/items.ts";
 import { encodeMemberEntry, type MemberEntry } from "../../src/protocol/member-log.ts";
 import { type MessageHeader, sealMessage } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { relayPublicKey, relaySigner } from "../../src/relay/directory.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 import type { Journal } from "../../src/relay/journal.ts";
-import { Code, type Conn, type Fetched, type Read, Sequence } from "../../src/relay/sequence.ts";
+import { type Conn, type Fetched, type Read, Sequence } from "../../src/relay/sequence.ts";
 import { makeProof } from "../protocol/proof.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { fakeSeam, makeRelayDir, openAppending, platform } from "./support.ts";
@@ -41,28 +52,59 @@ export const numbered = (n: number): Bytes => {
   return name;
 };
 
-/** A device or a recovery key: a signing and a receiving key the platform holds, by name (`name` when a script names it). */
+/** Every key `keyed` made, under each id a seal may name it by: what reads a log's generations. */
+const openers: Opener[] = [];
+/** The reading secrets of a person's `log`, opened with the keys the tests made (keys design 4). */
+export const secretsOfLog = (log: readonly LoggedEntry[]): Secrets =>
+  secretsOf(platform, log, openers);
+/** The secret of the generation `log` is in. */
+export function secretOfLog(log: readonly LoggedEntry[]): Bytes {
+  const made = log.findLast((e) => e.entry.kind !== "add") as LoggedEntry;
+  const secret = secretsOfLog(log).get(idKey(made.id));
+  assert.ok(secret, "no key of the tests opens the log's generation");
+  return secret;
+}
+
+/**
+ * A device or a recovery key: a signing and a receiving key the platform holds, by name (`name` when a script names it); a
+ * bot holds a third, which signs its messages.
+ */
 export function keyed(kind: "app" | "bot" = "app", name = `relay.${counter++}`) {
   const signing = platform.makeKeyPair(`${name}.s`, "sign");
   const receiving = platform.makeKeyPair(`${name}.r`, "receive");
   assert.ok(signing.ok && receiving.ok, `the key ${name} is already held`);
   const keys = { signing: signing.value, receiving: receiving.value };
+  let message: Bytes | undefined;
+  if (kind === "bot") {
+    const made = platform.makeKeyPair(`${name}.m`, "p256-sign");
+    assert.ok(made.ok, `the key ${name} is already held`);
+    message = made.value;
+  }
+  const device: DeviceKeys = { kind, ...keys, ...(message && { message }) };
+  const id = deviceId(platform, device);
+  const recoveryId = recoveryKeyId(platform, keys);
+  openers.push({ id, receiving: `${name}.r` }, { id: recoveryId, receiving: `${name}.r` });
   return {
     sign: `${name}.s`,
+    /** The name its messages are signed under: its device's key, or a bot's message key. */
+    messageSign: message ? `${name}.m` : `${name}.s`,
     keys,
-    device: { kind, ...keys } as DeviceKeys,
-    id: deviceId(platform, keys.signing, keys.receiving),
-    recoveryId: recoveryKeyId(platform, keys.signing, keys.receiving),
+    device,
+    id,
+    recoveryId,
   };
 }
 export type Keyed = ReturnType<typeof keyed>;
 
 /** `bytes` signed by `by`: what a `submit` frame carries. */
-export function signedBy(by: Keyed, bytes: Bytes) {
-  const sig = platform.sign(by.sign, bytes);
+export function signedBy(by: Keyed, bytes: Bytes, name = by.sign) {
+  const sig = platform.sign(name, bytes);
   assert.ok(sig.ok);
   return { signed: bytes, sig: sig.value };
 }
+
+/** A message `by` sends, signed: with its device's key, or a bot's message key. */
+export const sentBy = (by: Keyed, bytes: Bytes) => signedBy(by, bytes, by.messageSign);
 
 /**
  * A deletion signed by `by`, as a `submit` frame carries it: of its targets, or of the channel when there are none.
@@ -78,16 +120,7 @@ export function signedDeletion(
 
 /** A person: a first device, a recovery key, and the entries that extend its log as the relay holds it. */
 export function person(first = keyed(), recovery = keyed()) {
-  const genesis = signedBy(
-    first,
-    encodeDeviceEntry({
-      seq: 0,
-      kind: "genesis",
-      device: first.device,
-      recovery: recovery.keys,
-      signer: first.id,
-    }),
-  );
+  const genesis = built(buildGenesis(platform, first.sign, first.device, recovery.keys));
   const id = platform.sha256(genesis.signed);
   return {
     first,
@@ -95,11 +128,22 @@ export function person(first = keyed(), recovery = keyed()) {
     id,
     genesis,
     conn: (device = first): Conn => ({ person: id, device: device.id }),
-    /** The entry at `log`'s end, signed by `by` (the first device, or the recovery key for a reset). */
+    /**
+     * The entry at `log`'s end that `body` asks for, signed by `by` (the first device, or the recovery key for a reset), with
+     * its generation or its seal; unlike a builder of the package, it signs an entry a log refuses too.
+     */
     entry(log: readonly LoggedEntry[], body: Record<string, unknown>, by = first) {
+      const b = body as EntryBody;
       const signer = by === recovery ? by.recoveryId : by.id;
-      const head = { person: id, seq: log.length, prev: log.at(-1)?.id, signer };
-      return signedBy(by, encodeDeviceEntry({ ...head, ...body } as unknown as DeviceEntry));
+      const at = { person: id, seq: log.length, prev: log.at(-1)?.id as Bytes, signer };
+      let entry: DeviceEntry;
+      if (b.kind === "add") {
+        const info = readingSealInfo(at, deviceId(platform, b.device));
+        const seal = sealSecret(platform, b.device, info, secretOfLog(log));
+        assert.ok(seal.ok);
+        entry = { ...at, ...b, seal: seal.value };
+      } else entry = generated(platform, log, at, b, secretsOfLog(log));
+      return signedBy(by, encodeDeviceEntry(entry));
     },
     add(log: readonly LoggedEntry[], other: Keyed) {
       return this.entry(log, {
@@ -114,6 +158,31 @@ export function person(first = keyed(), recovery = keyed()) {
   };
 }
 export type Person = ReturnType<typeof person>;
+
+/** What an entry after the first asks for. */
+type EntryBody =
+  | { kind: "add"; device: DeviceKeys; proof: Bytes }
+  | { kind: "remove"; device: Bytes }
+  | { kind: "renew" }
+  | {
+      kind: "reset";
+      set: Bytes[];
+      newDevice?: { device: DeviceKeys; proof: Bytes };
+      recovery?: PublicKeys;
+    };
+
+/** What a genesis builder gave, as a `submit` frame carries it. */
+function built(made: ReturnType<typeof buildGenesis>): Signed {
+  assert.ok(made.ok, "the builder refuses the entry");
+  return { signed: made.value.signed, sig: made.value.sig };
+}
+
+/** The log of `p` as it starts, checked: what an entry of its own is built on. */
+export function genesisLog(p: Person): LoggedEntry[] {
+  const done = checkDeviceEntry(platform, [], p.genesis.signed, p.genesis.sig);
+  assert.ok(done.ok);
+  return [done.value];
+}
 
 /** A member entry signed by `by`'s first device. */
 export function memberEntry(by: Person, log: { id: Bytes }[], body: Record<string, unknown>) {
@@ -161,35 +230,37 @@ export function epochEntry(
   by: { person: Person; device: Keyed },
   persons: Person[],
   over: Partial<EpochEntry> = {},
-  extra: { id: Bytes; receiving: Bytes }[] = [],
+  extra: { person: Bytes; generation: Bytes; receiving: Bytes }[] = [],
 ) {
   const held = seq.channels.get(idKey(channel));
   assert.ok(held);
   const logs = persons.map((p) => seq.devices.get(idKey(p.id)) as LoggedEntry[]);
-  const built = buildEpoch(platform, held.members, held.epochs, logs, {
+  const made = buildEpoch(platform, held.members, held.epochs, logs, {
     person: by.person.id,
     device: by.device.id,
     sign: by.device.sign,
+    secret: secretOfLog(seq.devices.get(idKey(by.person.id)) as LoggedEntry[]),
   });
-  assert.ok(built.ok);
+  assert.ok(made.ok);
   // The package keeps the key to itself: the test reads it back from the seal of the signing device.
+  const mine = secretsOfLog(seq.devices.get(idKey(by.person.id)) as LoggedEntry[]);
   const opened = openEpochSeal(
     platform,
-    by.device.sign.replace(/\.s$/, ".r"),
-    { entry: built.value.entry, id: platform.sha256(built.value.signed) },
-    by.device.id,
+    (generation) => mine.get(idKey(generation)),
+    { entry: made.value.entry, id: platform.sha256(made.value.signed) },
+    by.person.id,
   );
   assert.ok(opened.ok);
   const key = opened.value;
   const prev = held.epochs.at(-1)?.id;
   const seals = extra.map((r) => {
-    const sealed = sealEpochKey(platform, channel, prev, r.id, r.receiving, key);
+    const sealed = sealEpochKey(platform, channel, prev, r, r.receiving, key);
     assert.ok(sealed.ok);
     return sealed.value;
   });
   const entry: EpochEntry = {
-    ...built.value.entry,
-    seals: [...built.value.entry.seals, ...seals],
+    ...made.value.entry,
+    seals: [...made.value.entry.seals, ...seals],
     ...over,
   };
   return { ...signedBy(by.device, encodeEpochEntry(entry)), key, entry };
@@ -202,6 +273,7 @@ export function message(
   epoch: { id: Bytes; key: Bytes },
   over: Partial<MessageHeader> = {},
   files: Bytes[] = [],
+  content = "{}",
 ) {
   const header = {
     channel,
@@ -211,23 +283,22 @@ export function message(
     run: fill(4, 16),
     incarnation: fill(5, 16),
     time: 1_700_000_000_000,
-    kind: 1,
+    ...head("text"),
     name: fill(6, 16),
     ...over,
   };
   const body = {
     files: files.map((blob) => ({ blob, fileKey: fill(9), size: 1, type: "x", name: "f" })),
-    content: "{}",
+    content,
   };
-  return signedBy(sender, sealMessage(platform, epoch.key, header, body));
+  return signedBy(sender, sealMessage(platform, epoch.key, header, body), sender.messageSign);
 }
 
 /** A relay directory with a journal and a `Sequence` over it, as `serve` would build them. */
 export async function rig(held: (blob: Bytes) => boolean = () => true) {
   const dir = tempDirSync("pardner-test-relay-");
   const relay = makeRelayDir(dir);
-  const pem = readFileSync(join(dir, "key.pem"));
-  const sign = relaySigner(createNodePlatform(), pem);
+  const keys = relayKeys(readFileSync(join(dir, "key")));
   // `release` lets go the last sync held and every one held before it: a round's and a rewrite's can wait at once.
   const pending: { hold: boolean; release?: () => void } = { hold: false };
   const s = fakeSeam({
@@ -248,7 +319,7 @@ export async function rig(held: (blob: Bytes) => boolean = () => true) {
       platform,
       s.rounds,
       openAppending(join(dir, "journal")),
-      { relay, sign, held },
+      { relay, mark: keys.mark, held },
     );
     return { journal, seq };
   };
@@ -258,7 +329,7 @@ export async function rig(held: (blob: Bytes) => boolean = () => true) {
     s,
     relay,
     dir,
-    publicKey: relayPublicKey(pem),
+    keys,
     pending,
     restart,
     flush: () => s.rounds.wait(s.rounds.written),

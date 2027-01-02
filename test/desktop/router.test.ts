@@ -27,6 +27,7 @@ import {
   type Target,
   unbuilt,
 } from "../../app/main/router.ts";
+import { head } from "../../src/protocol/items.ts";
 import { KINDS } from "./fake-host.ts";
 import {
   BOUND,
@@ -52,8 +53,8 @@ interface Heard {
   argument: unknown;
 }
 
-/** A router whose handlers record what reaches them and answer with their own method's name. */
-function harness() {
+/** A router whose handlers record what reaches them and answer with their own method's name, but for those `answers` gives. */
+function harness(answers: Record<string, (argument: unknown) => unknown> = {}) {
   const heard: Heard[] = [];
   const table = (to: "main" | "link") =>
     Object.fromEntries(
@@ -63,7 +64,7 @@ function harness() {
           as,
           (from: Sender, argument: unknown) => {
             heard.push({ method: as, from, argument });
-            return `answer:${as}`;
+            return answers[as] ? answers[as](argument) : `answer:${as}`;
           },
         ]),
     );
@@ -111,7 +112,7 @@ const CONTENT = {
 
 /** What a kind with no binding of its own sends only with a certain one, or a certain argument (`requests/setup-window.test.ts`). */
 const HELD = new Set([
-  ...["form setup:step", "form window:open", "form start:send"],
+  ...["form setup:step", "form window:open", "form start:send", "form channels:acknowledge"],
   // A thread's window sends these with certain arguments alone (`thread-window-contract.test.ts`).
   ...["thread composer:tick", "thread prefs:set", "thread window:open", "thread window:show-main"],
   // The phone's page sends these with certain arguments alone (`phone-main.test.ts`).
@@ -119,6 +120,8 @@ const HELD = new Set([
   // The Settings window and the menu panel send some acts on the arrangement alone (`host-interface.test.ts`).
   "settings sections:arrange",
   "menu-panel sections:arrange",
+  // The Settings window takes off the link what it was told alone (below).
+  "settings channels:acknowledge",
 ]);
 /** The kinds that may send `channel` with no binding to hold them. */
 const free = (channel: Channel) =>
@@ -292,16 +295,17 @@ test("an error names the cause and carries nothing of the argument", async () =>
   const h = harness();
   const main = h.open("main");
   const reply = h.open("reply");
-  const text = { text: MARK, extra: MARK };
+  const sent = { text: MARK, pasted: true };
+  const text = { ...sent, extra: MARK };
   const failure = (promise: Promise<unknown>) =>
     promise.then(
       () => assert.fail("not refused"),
       (error: Error) => error,
     );
   const errors = await Promise.all([
-    failure(h.router.route(main, "pairing:retype-secret", [text])), // shape
-    failure(h.router.route(reply, "pairing:retype-secret", [{ text: MARK }])), // kind
-    failure(h.router.route({ ...main, origin: "null" }, "pairing:retype-secret", [{ text: MARK }])), // sender
+    failure(h.router.route(main, "pairing:enter", [text])), // shape
+    failure(h.router.route(reply, "pairing:enter", [sent])), // kind
+    failure(h.router.route({ ...main, origin: "null" }, "pairing:enter", [sent])), // sender
   ]);
   for (const error of errors) {
     assert.ok(error instanceof Refusal);
@@ -312,9 +316,9 @@ test("an error names the cause and carries nothing of the argument", async () =>
   assert.deepEqual(
     errors.map((error) => error.message),
     [
-      "refused: pairing:retype-secret (wrong shape)",
-      "refused: pairing:retype-secret (not allowed)",
-      "refused: pairing:retype-secret (wrong sender)",
+      "refused: pairing:enter (wrong shape)",
+      "refused: pairing:enter (not allowed)",
+      "refused: pairing:enter (wrong sender)",
     ],
   );
 });
@@ -429,7 +433,7 @@ test("one registration answers for every router, the one that holds the sending 
 
 // What a bound window may send, through the router
 
-test("a window opened with an issue binding sends its one prompt and asks about its own channel", async () => {
+test("a window opened with an issue binding sends its one request and asks about its own channel", async () => {
   for (const kind of BOUND) {
     const h = harness();
     const from = h.open(kind, CONTENT[kind]);
@@ -440,9 +444,10 @@ test("a window opened with an issue binding sends its one prompt and asks about 
     await h.router.route(from, "window:close", []);
     const before = h.heard.length;
     const attacks = [
-      prompt({ text: "/bypass on" }),
+      prompt({ do: "set", bypass: true }),
+      prompt({ do: "open", path: "a" }),
       prompt({ text: "!ls" }),
-      prompt({ control: true }),
+      { message: { is: "prompt", channel: ID, bot: ID, text: "!ls", files: [] } },
       prompt({ channel: OTHER }),
       prompt({ bot: OTHER }),
       prompt({ panel: PANEL[kind], about: { channel: ID } }),
@@ -468,7 +473,7 @@ test("a file window is refused every send, delete and fetch, and hears no readin
   const [held] = FILE_OPEN;
   const file = h.open("file", held?.content as Parameters<typeof h.open>[1]);
   for (const [channel, argument] of [
-    ["channels:send", { message: { ...FORM.issue, text: "/open /a", panel: undefined } }],
+    ["channels:send", { message: { ...FORM.issue, do: "open", path: "/a", panel: undefined } }],
     ["channels:delete-messages", { channel: ID, targets: [REF] }],
     ["files:fetch", { channel: ID, blob: ID }],
     ["link:sync", undefined],
@@ -483,7 +488,7 @@ test("a file window is refused every send, delete and fetch, and hears no readin
   assert.equal(h.heard.at(-1)?.method, "windowHeld");
   assert.equal(h.heard.at(-1)?.from.binding, null);
   h.router.deliver("link:reading", { is: "loaded" });
-  h.router.deliver("link:channels", { outboxes: {}, faulted: [], unreadable: [], undelivered: {} });
+  h.router.deliver("link:channels", { outboxes: {}, unreadable: [], undelivered: {} });
   h.router.deliverTo(file.id, "link:reading", { is: "reset" });
   assert.deepEqual(h.sent, []);
 });
@@ -503,7 +508,7 @@ const deletion = (channel: string) => ({
   scope: "messages",
   covered: [],
 });
-const item = (content: string) => ({ name: "n", kind: 2, content, state: "waiting", files: [] });
+const item = (content: string) => ({ name: "n", content, state: "waiting", files: [] });
 
 /** Everything the link says of its channels and its reading, with the messages of two channels in it. */
 const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
@@ -512,7 +517,6 @@ const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
     {
       creating: OTHER,
       refusal: { channel: OTHER, code: 4 },
-      faulted: [OTHER, ID],
       unreadable: [OTHER, ID],
       outboxes: { [ID]: [item("mine")], [OTHER]: [item("theirs")] },
       undelivered: { [OTHER]: [item("theirs too")], [ID]: [item("mine too")] },
@@ -529,6 +533,7 @@ const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
         deletion(ID),
         { do: "rest", first: true },
         { do: "incarnation", incarnation: bytes(ID), first: true, changed: false },
+        { do: "update-needed" },
         { do: "a-new-view", text: "unknown" },
       ],
     },
@@ -555,7 +560,6 @@ const SAID: [event: "link:channels" | "link:reading", payload: unknown][] = [
 /** What of `SAID` a window bound to the channel `ID` is told. */
 const OWN_ONLY: unknown[] = [
   {
-    faulted: [ID],
     unreadable: [ID],
     outboxes: { [ID]: [item("mine")] },
     undelivered: { [ID]: [item("mine too")] },
@@ -567,6 +571,7 @@ const OWN_ONLY: unknown[] = [
       deletion(ID),
       { do: "rest", first: true },
       { do: "incarnation", incarnation: bytes(ID), first: true, changed: false },
+      { do: "update-needed" },
     ],
   },
   { is: "page", value: { do: "page", page: 1, channel: bytes(ID), done: true } },
@@ -607,7 +612,6 @@ test("an issue window is told the channel-naming fields of the link's state for 
   const state = (over: object) => ({
     outboxes: {},
     undelivered: {},
-    faulted: [OTHER, ID],
     unreadable: [ID, OTHER],
     ...over,
   });
@@ -619,7 +623,7 @@ test("an issue window is told the channel-naming fields of the link's state for 
     state({ creating: OTHER, refusal: { channel: OTHER, code: 4 } }) as never,
   );
   const [first, second, third] = h.sent.map((entry) => entry.payload);
-  const mine = { outboxes: {}, undelivered: {}, faulted: [ID], unreadable: [ID] };
+  const mine = { outboxes: {}, undelivered: {}, unreadable: [ID] };
   assert.deepEqual(first, { ...mine, ...own });
   assert.deepEqual(second, { ...mine, ...own }, "a field the list does not name is not passed");
   assert.deepEqual(third, mine, "another channel's creation and refusal are not passed");
@@ -640,13 +644,11 @@ test("a channel named as a property of an object is no channel of an issue windo
   const issue = h.open("issue", CONTENT.issue);
   h.router.deliverTo(issue.id, "link:channels", {
     outboxes: {},
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
   assert.deepEqual(h.sent[0]?.payload, {
     outboxes: {},
-    faulted: [],
     unreadable: [],
     undelivered: {},
   });
@@ -876,13 +878,12 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
   const twin = h.open("main");
   for (const event of Object.keys(EVENT_METHODS) as (keyof Events)[]) {
     h.sent.length = 0;
-    // What the link says of channels and its reading, which an issue window is told a part of, holds here nothing to cut.
+    // What the link says of channels and its reading, which an issue and a Settings window are told a part of, holds here nothing to cut.
     const payload = {
       marker: event,
       ...(event === "link:channels" && {
         outboxes: {},
         undelivered: {},
-        faulted: [],
         unreadable: [],
       }),
       ...(event === "link:reading" && { is: "reset" }),
@@ -899,10 +900,12 @@ test("an event reaches the windows of the kinds that hear it, and no other", () 
     assert.deepEqual(h.sent.map((entry) => entry.id).sort(), expected.sort(), event);
     for (const entry of h.sent) {
       assert.equal(entry.channel, event);
-      // An issue window is told the fields of the channels state by name, so a field the list does not name is not passed to it.
+      // An issue and a Settings window are told the fields of the channels state by name, so a field not named is not passed to them.
       const { marker: _, ...listed } = payload;
-      const toIssue = event === "link:channels" && entry.id === windows.issue.id;
-      assert.deepEqual(entry.payload, toIssue ? listed : payload);
+      const cut =
+        event === "link:channels" &&
+        (entry.id === windows.issue.id || entry.id === windows.settings.id);
+      assert.deepEqual(entry.payload, cut ? listed : payload);
     }
   }
 });
@@ -1065,11 +1068,13 @@ test("the phase goes to the main window alone, and the panel is told whether the
   const panel = h.open("menu-panel");
   const settings = h.open("settings");
   const phase = {
-    is: "joining",
-    pairingString: "p",
-    shortForm: "s",
-    waiting: false,
+    is: "entering",
+    address: "a",
     name: "n",
+    asking: false,
+    reading: false,
+    closed: false,
+    unanswered: false,
   } as const;
   h.router.publishPhase(phase);
   assert.deepEqual(h.sent, [
@@ -1106,4 +1111,96 @@ test("the gate is paired when the pairing is, starting while it starts, and not 
     { is: "recovering", step: { is: "starting" } },
   ] as const)
     assert.equal(gateOf(phase), "not-ready", phase.is);
+});
+
+test("a Settings window hears the refused names and settings alone, and takes no other off the link", async () => {
+  const h = harness();
+  const settings = h.open("settings");
+  const of = (name: string, row: "person" | "device" | "sidebar" | "prompt") => ({
+    name,
+    ...head(row),
+    content: "{}",
+    state: "refused" as const,
+    files: [],
+    code: 1,
+  });
+  const names = [REF, ID, OTHER].map((_, i) => `${i + 1}`.repeat(32));
+  const [person, message, deletion] = names as [string, string, string];
+  const paneRow = of(person, "person");
+  const state = {
+    creating: OTHER,
+    refusal: { channel: OTHER, code: 4 },
+    unreadable: [OTHER],
+    outboxes: { [ID]: [of(message, "prompt")] },
+    undelivered: {
+      [ID]: [of(message, "prompt"), { ...of(deletion, "prompt"), targets: [] }],
+      [OTHER]: [paneRow],
+    },
+  };
+  h.router.deliver("link:channels", state as never);
+  assert.deepEqual(h.sent.at(-1)?.payload, {
+    outboxes: {},
+    unreadable: [],
+    undelivered: { [OTHER]: [paneRow] },
+  });
+
+  const take = (channel: string, taken: string[]) =>
+    h.router.route(settings, "channels:acknowledge", [{ channel, names: taken }]);
+  assert.equal(await take(OTHER, [person]), "answer:acknowledgeUndelivered");
+  for (const [channel, taken] of [
+    [ID, [message]],
+    [ID, [deletion]],
+    [ID, [person]],
+    [OTHER, [person, message]],
+  ] as const)
+    await refused(take(channel, [...taken]), /not allowed/);
+});
+
+test("a set-up's window takes off the link the set it sent, and no other refusal of its channel", async () => {
+  const name = "5".repeat(32);
+  const h = harness({ send: () => Promise.resolve({ is: "queued", name }) });
+  const content = {
+    kind: "form",
+    form: { is: "setup", channel: ID, bot: OTHER, mode: "change" },
+  } as const;
+  const setup = h.open("form", content);
+  const take = (from: typeof setup, names: string[]) =>
+    h.router.route(from, "channels:acknowledge", [{ channel: ID, names }]);
+  await refused(take(setup, [name]), /not allowed/);
+  const set = { is: "control", channel: ID, bot: OTHER, do: "set", folder: "demo", files: [] };
+  await h.router.route(setup, "channels:send", [{ message: set }]);
+  assert.equal(await take(setup, [name]), "answer:acknowledgeUndelivered");
+  await refused(take(setup, ["6".repeat(32)]), /not allowed/);
+  // Another set-up window of the same channel sent nothing.
+  await refused(take(h.open("form", content), [name]), /not allowed/);
+});
+
+test("the main window is not told a setting the Settings window wrote, while that window is open", async () => {
+  const mine = "7".repeat(32);
+  const h = harness({ arrange: () => Promise.resolve({ is: "queued", name: mine }) });
+  const main = h.open("main");
+  const settings = h.open("settings");
+  await h.router.route(settings, "sections:arrange", [{ act: { is: "ask-beside", ask: false } }]);
+  const of = (name: string) => ({
+    name,
+    ...head("sidebar"),
+    content: "{}",
+    state: "refused" as const,
+    files: [],
+    code: 1,
+  });
+  const other = "8".repeat(32);
+  const state = {
+    outboxes: {},
+    unreadable: [],
+    undelivered: { [ID]: [of(mine), of(other)], [OTHER]: [of(mine)] },
+  };
+  const heard = (id: number) =>
+    h.sent.filter((one) => one.id === id && one.channel === "link:channels").at(-1)?.payload;
+  h.router.deliver("link:channels", state as never);
+  assert.deepEqual(heard(main.id), { ...state, undelivered: { [ID]: [of(other)] } });
+  assert.deepEqual(heard(settings.id), state);
+  h.close(settings.id);
+  h.router.deliver("link:channels", state as never);
+  assert.deepEqual(heard(main.id), state, "nobody else is left to say it");
 });

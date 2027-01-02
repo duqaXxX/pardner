@@ -1,18 +1,17 @@
 /**
  * What the Files panel, the repository view, a new issue and the file viewer have in common:
- * a hidden prompt to a bot, its answer read from the reading, the blob fetched and decoded, and the request and the bot's messages
+ * a control to a bot, its answer read from the reading, the blob fetched and decoded, and the request and the bot's messages
  * deleted once read. One object for a window, made beside its reading and outside the React tree, so a hidden or closed panel leaks no
  * request. What is read is held in memory alone: a page that reloads asks again.
  */
 import { shownInProse } from "../../../../src/notification/marks.ts";
-import { KIND_ANSWER } from "../../../../src/protocol/kinds.ts";
-import type { ArgOf, HostApi, Results } from "../../../host-interface.ts";
+import type { Panel as ServedPanel } from "../../../../src/protocol/words.ts";
+import type { ArgOf, ChannelsState, HostApi, Results } from "../../../host-interface.ts";
 import type { LinkStore } from "../../composer/view/hooks.ts";
 import { thisDevice } from "../../shared/presence.ts";
-import { isAnswerKind } from "../../shared/reading/channel.ts";
 import { type Hex, type Ref, refKey } from "../../shared/reading/ids.ts";
-import type { FileInfo } from "../../shared/reading/message.ts";
-import { shownBot, takesCard } from "../../shared/reading/naming.ts";
+import { type FileInfo, type Message, refOf } from "../../shared/reading/message.ts";
+import { shownBot, takesCard, updateWords } from "../../shared/reading/naming.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { callEach } from "../../shared/store.ts";
@@ -27,26 +26,13 @@ export interface PanelPlace {
   readonly repository?: string;
 }
 
-/** The panel word of a request, which its text `/word` repeats. */
-export type PanelWord =
-  | "files"
-  | "github"
-  | "commit"
-  | "github-item"
-  | "issue-templates"
-  | "issue"
-  | "updates"
-  | "update"
-  | "usage"
-  | "card"
-  | "agent"
-  | "word";
+/** The panel word of a request. */
+export type PanelWord = ServedPanel;
 
 /** The sentences a view shows for what its request came to when the bot gave none. */
 export interface PanelWords {
   readonly unreadable: string;
   readonly notSent: string;
-  readonly restarted: (bot: string) => string;
   readonly notRead: (bot: string) => string;
 }
 
@@ -54,9 +40,24 @@ export interface PanelWords {
 export const BOT_WORDS: PanelWords = {
   unreadable: "The answer of the bot could not be read.",
   notSent: "The request could not be sent.",
-  restarted: (bot) => `${bot} restarted before it answered.`,
   notRead: (bot) => `${bot} did not read the request.`,
 };
+
+/** What came of the control queued as `name`: its bot's `control-answer` or `not-run`, else the relay's refusal; nothing while neither. */
+export const controlOutcome = (
+  world: { readonly reading: ReadingState; readonly channels?: ChannelsState | undefined },
+  channel: Hex,
+  name: Hex,
+) =>
+  world.reading.channels.get(channel)?.answers.get(name) ??
+  world.channels?.undelivered[channel]?.find((item) => item.name === name);
+
+/** What the bot said in `answer` to a control; nothing when its `control-answer` holds no words. */
+export function botSaid(answer: Message, bot: string): string | undefined {
+  if (answer.body.is === "not-run" && answer.body.why === "newer-bot") return updateWords(bot);
+  if (answer.row === "not-run") return BOT_WORDS.notRead(bot);
+  return (answer.body.is === "control-answer" && answer.body.markdown) || undefined;
+}
 
 /** Whether `bot`'s profile lists the panel `word`, or for `card` has the field; undefined while its profile is not read. */
 export const panelServed = (
@@ -98,12 +99,12 @@ export interface PanelState<V> {
 export const isWaiting = ({ step }: PanelState<unknown>): boolean =>
   step === "resolving" || step === "sending" || step === "waiting" || step === "fetching";
 
-type Prompt = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Control = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 
 /** A request's own fields beside its word. */
 export type PanelFields = Partial<
   Pick<
-    Prompt,
+    Control,
     | "sha"
     | "item"
     | "number"
@@ -124,7 +125,7 @@ export type PanelFields = Partial<
 >;
 
 /** The one file a request may carry: a card's picture. */
-export type PanelFile = Prompt["files"][number];
+export type PanelFile = Control["files"][number];
 
 interface View<V> {
   snapshot(): PanelState<V>;
@@ -136,8 +137,9 @@ export interface Panel<V> extends View<V> {
   /** The panel is about `place` now; a new place forgets what the old one read and replaces its request. True when it changed. */
   use(place: PanelPlace | undefined): boolean;
   /**
-   * `use`, and ask once it can when nothing was read yet; with `reload` also when something was. With `retrying` (the panel appears) a
-   * sentence that is not the bot's refusal is asked again too. Called again when `served` changes.
+   * `use`, and ask once it can when nothing was read yet or a restart cut the last request; with `reload` also when something was.
+   * With `retrying` (the panel appears) a sentence that is not the bot's refusal is asked again too. Called again when `served` or
+   * `cut` changes, and only for what reads.
    */
   follow(place: PanelPlace | undefined, options?: { reload?: boolean; retrying?: boolean }): void;
   /** Asks the bot again; the newest request wins. Nothing happens for a bot that does not serve the panel. */
@@ -248,7 +250,8 @@ interface Pending<V> {
   /** The value of the blob the answer carries. */
   readonly decode: (bytes: Uint8Array, file: FileInfo, modified?: number) => V | undefined;
   channel?: Hex;
-  prompt?: Ref;
+  /** The control that asked, as the channel holds it. */
+  control?: Ref;
   answer?: Answered<V>;
   /** The wait before a fetch is asked again. */
   timer?: ReturnType<typeof setTimeout> | undefined;
@@ -270,7 +273,7 @@ interface Slot<V> extends View<V> {
 /** A request deleted or to be deleted, whose bot may not have said its last word. */
 interface Superseded {
   readonly channel: Hex;
-  readonly prompt: Ref;
+  readonly control: Ref;
   /** The bot it went to, once the reading held it and the first deletion was made. */
   bot?: Hex;
   readonly deleted: Set<string>;
@@ -354,7 +357,7 @@ export function createExchange({
   const slots = new Set<Slot<never>>();
   let superseded: Superseded[] = [];
   /** What waits for `purge`, where deletions do. */
-  let kept: { readonly channel: Hex; readonly prompt: Ref }[] = [];
+  let kept: { readonly channel: Hex; readonly control: Ref }[] = [];
   let stopped = false;
   /** Set by `purge`, after which an exchange that deletes at close keeps nothing. */
   let purged = false;
@@ -371,53 +374,63 @@ export function createExchange({
     void host.deleteMessages({ channel, targets: refs.map(bare) }).catch(() => {});
   }
 
+  /** The request `control` as the channel holds it: a panel's, or a click that opens a file. */
+  const requestOf = (channel: Hex, control: Ref) => {
+    const read = state().channels.get(channel);
+    return read?.panels.get(refKey(control)) ?? read?.opens.get(refKey(control));
+  };
+
   /**
    * Deletes the replaced requests the reading holds now, and what their bots sent since. The echo of a request comes before the bot's
-   * start and answer, so an entry stays until the bot's last word (an answer, a restart, a not-read). It is looked for in the channel's
-   * messages, not in `panels`: a deletion takes the request out of those, and what comes after it is found all the same. An entry whose
-   * request was never held stays however many there are: the outbox holds each one.
+   * start and answer, so an entry stays until the bot's last word (an answer, or a not-run). It is looked for in the channel's
+   * messages, not in `panels`: a deletion takes the request out of those, and what comes after it is found all the same. A start and
+   * a not-run name the request, an answer its start. An entry whose request was never held stays however many there are: the outbox
+   * holds each one.
    */
   function sweep(): void {
     superseded = superseded.filter((entry) => {
-      const channel = state().channels.get(entry.channel);
       if (entry.bot === undefined) {
-        const request = channel?.panels.get(refKey(entry.prompt));
+        const request = requestOf(entry.channel, entry.control);
         if (!request) return true;
-        const refs = [entry.prompt, ...request.replies];
+        const refs = [entry.control, ...request.replies];
         remove(entry.channel, refs);
-        // A request that names no bot has no one to wait for.
-        if (request.prompt.to === undefined) return false;
-        entry.bot = request.prompt.to;
+        entry.bot = request.control.to;
         for (const ref of refs) entry.deleted.add(refKey(ref));
       }
-      const prompt = refKey(entry.prompt);
-      const sent = (channel?.messages ?? []).filter(
-        (m) => m.re && refKey(m.re) === prompt && m.sender === entry.bot && isAnswerKind(m.kind),
-      );
+      const control = refKey(entry.control);
+      const starts = new Set<string>();
+      const sent: Message[] = [];
+      for (const m of state().channels.get(entry.channel)?.messages ?? []) {
+        if (!m.re || m.sender !== entry.bot) continue;
+        const re = refKey(m.re);
+        if (m.row === "control-answer") {
+          if (starts.has(re) || entry.deleted.has(re)) sent.push(m);
+        } else if (re === control && (m.row === "started" || m.row === "not-run")) {
+          sent.push(m);
+          starts.add(m.key);
+        }
+      }
       const fresh = sent.filter((m) => !entry.deleted.has(m.key));
       if (fresh.length > 0) {
         for (const m of fresh) entry.deleted.add(m.key);
-        remove(
-          entry.channel,
-          fresh.map((m) => ({ device: m.sender, name: m.name })),
-        );
+        remove(entry.channel, fresh.map(refOf));
       }
-      return !sent.some((m) => m.kind >= KIND_ANSWER);
+      return !sent.some((m) => m.row === "control-answer" || m.row === "not-run");
     });
     let excess = superseded.filter((entry) => entry.bot !== undefined).length - MOST_DELETED;
     if (excess > 0)
       superseded = superseded.filter((entry) => entry.bot === undefined || excess-- <= 0);
   }
 
-  function supersede(channel: Hex, prompt: Ref): void {
+  function supersede(channel: Hex, control: Ref): void {
     if (deletes === "at-close") {
       // A request sent as the view was left lands after `purge`: nothing else would delete it.
-      if (purged) remove(channel, [prompt]);
-      else kept.push({ channel, prompt });
+      if (purged) remove(channel, [control]);
+      else kept.push({ channel, control });
       return;
     }
     if (stopped) return;
-    superseded.push({ channel, prompt, deleted: new Set() });
+    superseded.push({ channel, control, deleted: new Set() });
     sweep();
   }
 
@@ -468,7 +481,7 @@ export function createExchange({
         if (!old) return;
         held.pending = undefined;
         clearTimeout(old.timer);
-        if (old.deletes && old.channel && old.prompt) supersede(old.channel, old.prompt);
+        if (old.deletes && old.channel && old.control) supersede(old.channel, old.control);
       },
     };
     slots.add(held as unknown as Slot<never>);
@@ -485,8 +498,8 @@ export function createExchange({
    * The answer is read: the request and the bot's messages go. They go as a replaced request does, so that a reading which holds none
    * of them now (a link restart) has them deleted when it does.
    */
-  function discard<V>({ deletes, channel, prompt }: Pending<V>): void {
-    if (deletes && channel && prompt) supersede(channel, prompt);
+  function discard<V>({ deletes, channel, control }: Pending<V>): void {
+    if (deletes && channel && control) supersede(channel, control);
   }
 
   function end<V>(
@@ -503,7 +516,7 @@ export function createExchange({
   interface Request<V> extends Pick<Pending<V>, "words" | "bot" | "deletes" | "decode"> {
     /** The channel of a request that asks no gate: a click on a call's path, in its thread's. */
     readonly channel?: Hex;
-    readonly message: (channel: Hex) => Prompt;
+    readonly message: (channel: Hex) => Control;
   }
 
   function begin<V>(held: Slot<V>, request: Request<V>): void {
@@ -548,14 +561,14 @@ export function createExchange({
       // Not sent.
     }
     if (name === undefined) return notSent();
-    const prompt = { device, name };
+    const control = { device, name };
     if (!mine()) {
       // Replaced while the call was in flight: the request is queued all the same, and nobody waits for it.
-      if (pending.deletes) supersede(channel, prompt);
+      if (pending.deletes) supersede(channel, control);
       return;
     }
     pending.channel = channel;
-    pending.prompt = prompt;
+    pending.control = control;
     held.put({ step: "waiting" });
     settle(held);
   }
@@ -563,20 +576,19 @@ export function createExchange({
   /** Reads the answer, once the reading holds the bot's last word to the request. */
   function settle<V>(held: Slot<V>): void {
     const { pending } = held;
-    if (!pending?.channel || !pending.prompt || pending.answer) return;
-    const channel = state().channels.get(pending.channel);
-    const store = pending.deletes ? channel?.panels : channel?.opens;
-    const answer = store?.get(refKey(pending.prompt))?.answer;
+    if (!pending?.channel || !pending.control || pending.answer) return;
+    const answer = requestOf(pending.channel, pending.control)?.answer;
     if (!answer) return;
     const { words } = pending;
     // A bot names itself: its hidden code points are made visible before the name joins a sentence.
     const bot = () => shownInProse(shownBot(pending.bot ?? "", state()));
     switch (answer.is) {
       case "cut":
-        end(held, pending, words.restarted(bot()), false, true);
+        // Drawn as a line of the panel's own, so the bot's hidden code points are made visible here.
+        end(held, pending, shownInProse(answer.text) || words.unreadable, false, true);
         break;
       case "not-read":
-        end(held, pending, words.notRead(bot()), false);
+        end(held, pending, (answer.newer ? updateWords : words.notRead)(bot()), false);
         break;
       case "refused":
         end(held, pending, answer.text || words.unreadable, answer.text !== "");
@@ -654,15 +666,15 @@ export function createExchange({
   function onLink(): void {
     if (!link.get().channels) return;
     superseded = superseded.filter(
-      (entry) => entry.bot !== undefined || !refusedByRelay(entry.channel, entry.prompt.name),
+      (entry) => entry.bot !== undefined || !refusedByRelay(entry.channel, entry.control.name),
     );
     for (const held of slots) {
       const { pending } = held;
       // Nothing is left to delete: the relay never took it.
       if (
         pending?.channel &&
-        pending.prompt &&
-        refusedByRelay(pending.channel, pending.prompt.name)
+        pending.control &&
+        refusedByRelay(pending.channel, pending.control.name)
       )
         fail(held, pending.words.notSent, false);
     }
@@ -688,8 +700,10 @@ export function createExchange({
       },
       follow(place, { reload = false, retrying = false } = {}) {
         view.use(place);
-        const { value, sentence, refused } = held.state;
-        const nothing = value === undefined && (sentence === undefined || (retrying && !refused));
+        const { value, sentence, refused, cut } = held.state;
+        // Only what reads is followed: what a restart cut is asked again, over what was read before too (messages design 9).
+        const nothing =
+          cut || (value === undefined && (sentence === undefined || (retrying && !refused)));
         if (!held.pending && (reload || nothing)) view.refresh();
       },
       refresh(fields = {}, file) {
@@ -706,12 +720,10 @@ export function createExchange({
           message: (to) => ({
             ...own,
             ...(by && { by }),
-            is: "prompt",
+            is: "control",
             channel: to,
             bot,
-            text: own.text ?? `/${word}`,
             files: file ? [file] : [],
-            open: true,
             panel: word,
             ...(about && {
               about: {
@@ -782,17 +794,17 @@ export function createExchange({
           read(held, pending, { blob, at, info: { name, type }, decode });
           return;
         }
-        const text = `/open ${target.path}`;
+        const { path } = target;
         if (target.from === "call") {
           const { channel, root, bot } = target;
-          const message: Prompt = {
-            is: "prompt",
+          const message: Control = {
+            is: "control",
             channel,
             bot,
             thread: bare(root),
-            text,
+            do: "open",
+            path,
             files: [],
-            open: true,
           };
           begin(held, {
             words,
@@ -805,7 +817,7 @@ export function createExchange({
           return;
         }
         const { channel, thread, bot } = target.place;
-        // A bot that does not serve the panel gets nothing it would refuse or take for a prompt.
+        // A bot that does not serve the panel gets nothing it would refuse.
         if (servedBy(bot, "files") !== true) {
           held.put({ step: "failed", sentence: words.notSent });
           return;
@@ -816,13 +828,12 @@ export function createExchange({
           deletes: true,
           decode: opened,
           message: (to) => ({
-            is: "prompt",
+            is: "control",
             channel: to,
             bot,
-            text,
+            do: "open",
+            path,
             files: [],
-            open: true,
-            panel: "open",
             about: { channel, ...(thread !== undefined && { thread }) },
           }),
         });
@@ -833,14 +844,19 @@ export function createExchange({
   return {
     panel,
     file,
-    lateReplies: () => new Set([...superseded, ...kept].map((entry) => refKey(entry.prompt))),
+    // A late answer names a start, which a deletion may have taken from the reading.
+    lateReplies: () =>
+      new Set([
+        ...superseded.flatMap((entry) => [refKey(entry.control), ...entry.deleted]),
+        ...kept.map((entry) => refKey(entry.control)),
+      ]),
     purge() {
       for (const held of slots) held.drop();
       purged = true;
       const targets = new Map<Hex, Ref[]>();
-      for (const { channel, prompt } of kept) {
-        const replies = state().channels.get(channel)?.panels.get(refKey(prompt))?.replies ?? [];
-        targets.set(channel, [...(targets.get(channel) ?? []), prompt, ...replies]);
+      for (const { channel, control } of kept) {
+        const replies = requestOf(channel, control)?.replies ?? [];
+        targets.set(channel, [...(targets.get(channel) ?? []), control, ...replies]);
       }
       kept = [];
       for (const [channel, refs] of targets)

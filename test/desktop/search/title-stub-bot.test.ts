@@ -10,6 +10,7 @@ import type { ArgOf, Found, Results } from "../../../app/host-interface.ts";
 import { hostCandidate, searchFilters, searchScope } from "../../../app/link/host-values.ts";
 import { createSearch } from "../../../app/pages/shell/search/model.ts";
 import type { AppEffect } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import {
   type App,
   answer,
@@ -23,7 +24,7 @@ import {
 } from "../../protocol/search-world.ts";
 import { type FakeHost, fakeReading, ManualClock, until } from "./rig.ts";
 
-const title = (words: string) => JSON.stringify({ say: "title", markdown: words });
+const title = (words: string) => JSON.stringify({ title: words });
 
 /** The page's three search calls, served by the link of `a` and a relay that answers a batch in the order `relay` says. */
 function linked(
@@ -71,8 +72,8 @@ function scene() {
   const w = world();
   const root = w.prompt(text("open the thread"));
   for (let i = 0; i < 260; i++) w.say(text(`message ${i}`));
-  const botTitle = w.bot(1, title("the real needle title"), { thread: root.ref });
-  const mTitle = w.say(title("the fake needle title"), { thread: root.ref });
+  const botTitle = w.bot("title", title("the real needle title"), { thread: root.ref });
+  const mTitle = w.say(title("the fake needle title"), { ...head("title"), thread: root.ref });
   return { w, root, botTitle, mTitle };
 }
 

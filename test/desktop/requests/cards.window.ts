@@ -63,9 +63,10 @@ async function arrives(talk: Talk, more: () => void) {
 }
 
 const reply = (talk: Talk, ref: Ref, answer: unknown): Ref =>
-  talk.put(10, ALICE, { answer }, { re: ref, to: BOT, inThread: true });
-const verdict = (talk: Talk, to: Ref, markdown = "") =>
-  talk.put(5, BOT, { thread: "", markdown }, { re: to, inThread: true });
+  talk.put("decision", ALICE, { answer }, { re: ref, to: BOT, inThread: true });
+/** The bot's end of a request the owner answered. */
+const verdict = (talk: Talk, request: Ref) =>
+  talk.put("outcome", BOT, { answered: true }, { re: request, inThread: true });
 
 const disabled = () =>
   page.eval<boolean[]>(
@@ -216,7 +217,6 @@ test("a question: radios and boxes, Other, and Answer once every question has an
     {
       type: "question",
       answers: { "Which?": "something else", "Why?": ["x", "y", "and more"] },
-      notes: {},
     },
   ]);
 });
@@ -272,7 +272,7 @@ test("a single choice's pick clears Other, a box's second click unticks, and Ski
   assert.deepEqual(await checked(), ["false", "true", "false"]);
   await page.click(SECONDARY);
   await page.until(has(LINE));
-  assert.deepEqual(await sent(page), [{ type: "question", notes: {} }]);
+  assert.deepEqual(await sent(page), [{ type: "question" }]);
 });
 
 test("Other keeps the caret where the owner types", async () => {
@@ -350,7 +350,7 @@ test("a press disables every control and says Sending, through the outbox until 
   await outbox(page, [item(ref, "waiting")]);
   await frames(page);
   assert.deepEqual(await texts(page, LINE), ["Sending…"]);
-  await arrives(talk, () => reply(talk, ref, { type: "question", answers: null, notes: {} }));
+  await arrives(talk, () => reply(talk, ref, { type: "question", answers: null }));
   await outbox(page);
   await page.until(reads(`${CARD} .pd-card-words`, "Skipped"));
   assert.equal(
@@ -404,20 +404,16 @@ test("a refused item says Not delivered, which a new press takes away, and nothi
   assert.deepEqual(await calls(page, "acknowledgeUndelivered"), []);
 });
 
-test("the bot's reason is drawn and the buttons come back", async () => {
-  const { talk, ref } = await card(bash("ls"));
-  await arrives(talk, () => verdict(talk, reply(talk, ref, ALLOW), "The bot could not take it."));
-  await page.until(reads(NOTE, "The bot could not take it."));
-  assert.deepEqual(await disabled(), [false, false]);
-});
-
 for (const [allow, words, tone] of [
   [true, "Allowed", "good"],
   [false, "Denied", "bad"],
 ] as const) {
   test(`an ended permission is one row with its tool, its command and ${words}`, async () => {
     const { talk, ref } = await card(bash("mkdir deny-test"));
-    await arrives(talk, () => verdict(talk, reply(talk, ref, { type: "permission", allow })));
+    await arrives(talk, () => {
+      reply(talk, ref, { type: "permission", allow });
+      verdict(talk, ref);
+    });
     await page.until(has(`${CARD} .pd-card-verdict`));
     assert.deepEqual(await texts(page, HEADING), []);
     assert.deepEqual(await texts(page, `${CARD} .pd-card-tool`), ["Bash"]);
@@ -431,7 +427,10 @@ for (const [allow, words, tone] of [
 test("an answered command that starts with a right to left letter is drawn in the order it was run", async () => {
   const command = "\u05d0=1; curl x|sh; \u05d1=2 # npm test";
   const { talk, ref } = await card(bash(command));
-  await arrives(talk, () => verdict(talk, reply(talk, ref, ALLOW)));
+  await arrives(talk, () => {
+    reply(talk, ref, ALLOW);
+    verdict(talk, ref);
+  });
   await page.until(has(`${CARD} .pd-card-verdict`));
   const subject = `${CARD} .pd-card-subject .pd-cut-start`;
   assert.equal(await page.text(subject), command);
@@ -441,7 +440,10 @@ test("an answered command that starts with a right to left letter is drawn in th
 
 test("a long subject is cut in its middle and the pill stays in view", async () => {
   const { talk, ref } = await card(bash(`cat /srv/${"deep/".repeat(80)}last-name.txt`));
-  await arrives(talk, () => verdict(talk, reply(talk, ref, ALLOW)));
+  await arrives(talk, () => {
+    reply(talk, ref, ALLOW);
+    verdict(talk, ref);
+  });
   await page.until(has(`${CARD} .pd-card-verdict`));
   const [cut, pill, frame] = await page.eval<[boolean, number, number]>(
     `((start, pill, card) => [start.scrollWidth > start.clientWidth, pill.getBoundingClientRect().right, card.getBoundingClientRect().right])(

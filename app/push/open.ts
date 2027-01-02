@@ -1,15 +1,16 @@
 /**
- * A push envelope on the iPhone (push design 7): opened with the phone's push key and its entry, and
- * composed into the notification. The extension runs it in JavaScriptCore and the link in its own
- * context, each over a key store of its own.
+ * A push envelope on the iPhone (push design 7, keys design 7): opened with the phone's note key and its
+ * entry, and composed into the notification. The note keys are in a file of their own, sealed to a key of
+ * the Secure Enclave. The extension runs it in JavaScriptCore and the link in its own context, each over a
+ * key store of its own.
  */
 import { refKey } from "../../src/notification/ids.ts";
 import { type Composed, headed, phoneGroup } from "../../src/notification/notes.ts";
-import type { KeyStore } from "../../src/platform-js/key-store.ts";
+import { type KeyStore, KeyStoreFault } from "../../src/platform-js/key-store.ts";
 import { createPlatform } from "../../src/platform-js/platform.ts";
 import type { Primitives } from "../../src/platform-js/primitives.ts";
-import { bytesEqual, toHex } from "../../src/protocol/bytes.ts";
-import type { Bytes } from "../../src/protocol/platform.ts";
+import { bytesEqual, concat, decode, noBytes, toHex, Writer } from "../../src/protocol/bytes.ts";
+import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import { openPush, type PushNote, pushAddress } from "../../src/protocol/push.ts";
 import { fail, ok } from "../../src/protocol/result.ts";
 import type { Enclave } from "../link/host.ts";
@@ -24,7 +25,7 @@ export interface PushHost {
   readonly enclave: Pick<Enclave, "publicKey" | "agree">;
 }
 
-/** An envelope that opened: the phone it is sealed for, the bot of the entry that signed it, and its note. */
+/** An envelope that opened: the phone it is encrypted for, the bot of the entry it names, and its note. */
 export interface Unsealed {
   readonly phone: Bytes;
   readonly bot: Bytes;
@@ -40,18 +41,27 @@ export interface Composition {
   readonly thread: string;
 }
 
+/** The phone's note keys (keys design 7): the one in use, the generation of the person's log it belongs to, and the one before it. */
+export interface NoteKeys {
+  readonly generation: Bytes;
+  readonly current: Bytes;
+  /** Kept until the next change, for a tap on a notification already shown alone. */
+  readonly previous?: Bytes | undefined;
+}
+
 /**
- * The extension's key store: the push key alone, the blob it read. Nothing is made, signed or removed, so that an
- * envelope opens with nothing written.
+ * The extension's key store: the enclave key that opens the note keys alone, the blob it read. Nothing is made, signed or
+ * removed, so that an envelope opens with nothing written.
  */
 export function blobKey(enclave: PushHost["enclave"], blob: Bytes): KeyStore {
   const refused = () => fail("bad-input");
   return {
-    has: (name, use) => name === PUSH_KEY && use !== "sign",
-    publicKey: () => ok(given(enclave.publicKey(blob, "receive"))),
+    has: (name, use) => name === PUSH_KEY && (use === undefined || use === "p256-receive"),
+    publicKey: () => ok(given(enclave.publicKey(blob))),
     agree: (_name, peer) => agreement(enclave.agree(blob, peer)),
     make: refused,
     sign: refused,
+    decapsulate: refused,
     delete: refused,
   };
 }
@@ -70,15 +80,49 @@ export const placeOf = ({ channel, thread }: PushNote) => ({
 const heading = (note: PushNote, bot: string, channel: string) =>
   headed({ ...note, chip: note.chip as Composed["chip"] }, { bot, channel });
 
+const noteKeysInfo = (phone: Bytes) => new Writer().label("note-keys").b32(phone).bytes();
+
+/** The file of the note keys: HPKE's `enc`, then the keys sealed to `to`, the public half of the phone's enclave key. */
+export function sealedNoteKeys(platform: Platform, to: Bytes, phone: Bytes, keys: NoteKeys): Bytes {
+  const written = new Writer()
+    .b32(keys.generation)
+    .b32(keys.current)
+    .opt(keys.previous, (w, key) => void w.b32(key))
+    .bytes();
+  const sealed = platform.hpkeSeal(to, noteKeysInfo(phone), noBytes(), written);
+  if (!sealed.ok) throw new KeyStoreFault("the note keys cannot be sealed");
+  return concat([sealed.value.enc, sealed.value.sealed]);
+}
+
 /**
- * The envelope opened with the key `name` of `keys` and the entry of the phone it names
- * (`pushAddress`, not trusted before this): the bot is one of the entry, its signature verifies and
- * the seal opens. `undefined` for any other; a key the enclave cannot use throws.
+ * The note keys of the phone's `file`, opened with the enclave key of `store`: `undefined` for a file that does not open
+ * or read. A key the enclave cannot use throws.
+ */
+export function openedNoteKeys(
+  crypto: Primitives,
+  store: KeyStore,
+  phone: Bytes,
+  file: Bytes,
+): NoteKeys | undefined {
+  const [enc, sealed] = [file.subarray(0, 65), file.subarray(65)];
+  const info = noteKeysInfo(phone);
+  const written = createPlatform(crypto, store).hpkeOpen(PUSH_KEY, enc, info, noBytes(), sealed);
+  if (!written.ok) return undefined;
+  const read = decode(written.value, (r): NoteKeys => {
+    const [generation, current] = [r.b32(), r.b32()];
+    const previous = r.opt((x) => x.b32());
+    return { generation, current, ...(previous && { previous }) };
+  });
+  return read.ok ? read.value : undefined;
+}
+
+/**
+ * The envelope opened with the first of the note `keys` that opens it, and the entry of the phone it names
+ * (`pushAddress`, not trusted before this): the bot is one of the entry. `undefined` for any other.
  */
 export function unsealed(
   crypto: Primitives,
-  keys: KeyStore,
-  name: string,
+  keys: readonly Bytes[],
   envelope: Bytes,
   entry: PushEntry,
 ): Unsealed | undefined {
@@ -87,19 +131,22 @@ export function unsealed(
   const { phone } = address.value;
   const bot = botOf(entry, address.value.bot);
   if (!bot) return undefined;
-  const note = openPush(createPlatform(crypto, keys), name, phone, bot, envelope);
-  return note.ok ? { phone, bot: bot.id, note: note.value } : undefined;
+  const platform = createPlatform(crypto);
+  for (const key of keys) {
+    const note = openPush(platform, key, phone, bot.id, envelope);
+    if (note.ok) return { phone, bot: bot.id, note: note.value };
+  }
+  return undefined;
 }
 
 /** The notification of an envelope, or `undefined` for one that does not open. */
 export function opened(
   crypto: Primitives,
-  keys: KeyStore,
-  name: string,
+  key: Bytes,
   envelope: Bytes,
   entry: PushEntry,
 ): Composition | undefined {
-  const got = unsealed(crypto, keys, name, envelope, entry);
+  const got = unsealed(crypto, [key], envelope, entry);
   const by = got && botOf(entry, got.bot);
   if (!got || !by) return undefined;
   const { note } = got;

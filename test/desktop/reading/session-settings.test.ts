@@ -21,7 +21,7 @@ import {
 import { fixture, messageView } from "./fixtures.ts";
 
 const message = (content: unknown) => {
-  const read = readMessage(messageView({ kind: 1, text: content }));
+  const read = readMessage(messageView({ row: "control-answer", text: content }));
   assert.ok(read);
   return read;
 };
@@ -64,18 +64,6 @@ test("every case of the shared thread settings fixture reads as it says", () => 
       ...(c.settings.runs !== undefined && { runs: c.settings.runs }),
     };
     assert.deepEqual(message(c.content).settings, expected ?? undefined, c.name);
-  }
-});
-
-test("every case of the shared answers fixture reads as it says", () => {
-  const cases = fixture<{ name: string; content: unknown; answers: string | null }>(
-    "content-vectors",
-    "thread-answers-content",
-  );
-  assert.ok(cases.length >= 8);
-  for (const c of cases) {
-    const read = message(c.content).answers;
-    assert.equal(read && read.device + read.name, c.answers ?? undefined, c.name);
   }
 });
 
@@ -301,73 +289,11 @@ test("each pair of switches has its help line and its name", () => {
   );
 });
 
-test("a set-up's words from any defaults to any other: /plan first for Plan with On, /bypass first for the rest", () => {
-  const off = "/bypass off";
-  const on = "/bypass on";
-  const pairs: [Switches | undefined, Switches, string[]][] = [
-    [N, N, []],
-    [N, B, [on]],
-    [N, P, ["/plan on"]],
-    [N, PB, ["/plan on", on]],
-    [B, N, [off]],
-    [B, B, []],
-    [B, P, [off, "/plan on"]],
-    [B, PB, ["/plan on"]],
-    [P, N, ["/plan off"]],
-    [P, B, [on, "/plan off"]],
-    [P, P, []],
-    // The plan word goes also where plan is already on: nothing before `/bypass on` says the bot still plans.
-    [P, PB, ["/plan on", on]],
-    [PB, N, [off, "/plan off"]],
-    [PB, B, ["/plan off"]],
-    [PB, P, [off]],
-    [PB, PB, []],
-    // Nothing said yet: both switches are set, whatever the bot holds.
-    [undefined, N, [off, "/plan off"]],
-    [undefined, B, [on, "/plan off"]],
-    [undefined, P, [off, "/plan on"]],
-    [undefined, PB, ["/plan on", on]],
-  ];
-  for (const [from, to, words] of pairs)
-    assert.deepEqual(
-      SessionWord.defaults(to, from),
-      words,
-      `${JSON.stringify(from) ?? "unknown"} to ${JSON.stringify(to)}`,
-    );
-});
-
-test("the defaults are never bypass without plan between two words, unless the old or the chosen default is Bypass", () => {
-  const all: Switches[] = [
-    { plan: false, bypass: false },
-    { plan: false, bypass: true },
-    { plan: true, bypass: false },
-    { plan: true, bypass: true },
-  ];
-  const alone = ({ plan, bypass }: Switches) => bypass && !plan;
-  const safe = all.filter((one) => !alone(one));
-  // The words from what the bot said, and the words for a bot that has said nothing and holds `from`.
-  for (const to of safe)
-    for (const from of safe)
-      for (const known of [from, undefined]) {
-        let now = from;
-        for (const word of SessionWord.defaults(to, known)) {
-          now = word.startsWith("/plan")
-            ? { ...now, plan: word === "/plan on" }
-            : { ...now, bypass: word === "/bypass on" };
-          assert.ok(
-            !alone(now),
-            `${JSON.stringify(from)} to ${JSON.stringify(to)}${known ? "" : ", unknown"}: ${word}`,
-          );
-        }
-        assert.deepEqual(now, to);
-      }
-});
-
 test("the words of the switches and of the values", () => {
   assert.equal(SessionWord.plan(true), "/plan on");
   assert.equal(SessionWord.plan(false), "/plan off");
-  assert.equal(SessionWord.bypass(true), "/bypass on");
-  assert.equal(SessionWord.bypass(false), "/bypass off");
+  assert.equal(SessionWord.bypass(true), "/bypass-permissions on");
+  assert.equal(SessionWord.bypass(false), "/bypass-permissions off");
   assert.equal(SessionWord.model("opus"), "/model opus");
   assert.equal(SessionWord.effort("default"), "/effort default");
 });
@@ -387,21 +313,24 @@ test("the words are confirmed by what the line reports", () => {
   assert.equal(confirms("/model haiku", settings()), false);
   assert.equal(confirms("/effort high", settings()), true);
   assert.equal(confirms("/effort low", settings()), false);
-  assert.equal(confirms("/bypass on", settings("opus", "high", "bypass", true)), true);
+  assert.equal(confirms("/bypass-permissions on", settings("opus", "high", "bypass", true)), true);
   assert.equal(
-    confirms("/bypass on", settings("opus", "high", "normal", true)),
+    confirms("/bypass-permissions on", settings("opus", "high", "normal", true)),
     false,
     "stored, but not in force",
   );
-  assert.equal(confirms("/bypass off", settings()), true);
-  assert.equal(confirms("/bypass off", settings("opus", "high", "bypass", true)), false);
+  assert.equal(confirms("/bypass-permissions off", settings()), true);
   assert.equal(
-    confirms("/bypass off", settings("opus", "high", "plan", true)),
+    confirms("/bypass-permissions off", settings("opus", "high", "bypass", true)),
+    false,
+  );
+  assert.equal(
+    confirms("/bypass-permissions off", settings("opus", "high", "plan", true)),
     false,
     "plan over a stored bypass is not off",
   );
   assert.equal(
-    confirms("/bypass off", settings("opus", "high", "normal", true)),
+    confirms("/bypass-permissions off", settings("opus", "high", "normal", true)),
     false,
     "normal over a stored bypass is not off",
   );
@@ -409,10 +338,10 @@ test("the words are confirmed by what the line reports", () => {
     ...settings("opus", "high", "plan", bypass),
     runs: "plan",
   });
-  assert.equal(confirms("/bypass on", planning(true)), true, "on for after the plan");
-  assert.equal(confirms("/bypass on", planning(false)), false);
-  assert.equal(confirms("/bypass off", planning(false)), true, "off, and plan stays");
-  assert.equal(confirms("/bypass off", planning(true)), false);
+  assert.equal(confirms("/bypass-permissions on", planning(true)), true, "on for after the plan");
+  assert.equal(confirms("/bypass-permissions on", planning(false)), false);
+  assert.equal(confirms("/bypass-permissions off", planning(false)), true, "off, and plan stays");
+  assert.equal(confirms("/bypass-permissions off", planning(true)), false);
   assert.equal(confirms("/plan on", settings("opus", "high", "plan")), true);
   assert.equal(confirms("/plan on", settings()), false);
   assert.equal(confirms("/plan off", settings("opus", "high", "bypass", true)), true);

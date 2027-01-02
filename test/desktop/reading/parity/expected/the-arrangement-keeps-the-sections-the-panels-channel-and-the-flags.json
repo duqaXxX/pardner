@@ -9,7 +9,6 @@
         "arrangement" : {
           "behind" : false,
           "current" : true,
-          "notApplied" : true,
           "panels" : "0909090909090909090909090909090909090909090909090909090909090909",
           "sections" : [
             {
@@ -68,8 +67,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -87,8 +85,7 @@
         ],
         "arrangement" : {
           "behind" : true,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -128,8 +125,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -147,8 +143,7 @@
         ],
         "arrangement" : {
           "behind" : true,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -188,8 +183,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 
@@ -208,7 +202,6 @@
         "arrangement" : {
           "behind" : false,
           "current" : true,
-          "notApplied" : false,
           "panels" : "0909090909090909090909090909090909090909090909090909090909090909",
           "sections" : [
 
@@ -252,8 +245,7 @@
         "profileShown" : {
           "base" : false,
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "usages" : {
 

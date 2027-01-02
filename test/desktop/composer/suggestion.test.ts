@@ -97,11 +97,11 @@ test("a prompt of this device that the relay did not echo takes the guess away, 
 
 test("a later message in the thread takes the guess away", () => {
   const later = put(hinted(conversation()), {
-    kind: 2,
+    row: "prompt",
     sender: ALICE,
     thread: [ALICE, 1],
     to: MINI,
-    text: { thread: MINE, text: "never mind" },
+    text: { text: "never mind" },
   });
   assert.equal(suggestion(where(later, threadPlace(MINE)), "", []), undefined);
 });
@@ -113,7 +113,6 @@ test("a guess that begins with / or ! goes as a daemon word or a shell command: 
     const made = plan(context(threadPlace(MINE)), draft(text ?? ""));
     assert.equal(made.is, "send", hint);
     assert.ok(made.is === "send");
-    assert.equal(made.kind, 2);
     assert.equal(made.message.text, hint);
     assert.equal(made.message.is === "prompt" && made.message.bot, id(MINI));
     assert.equal(isSendable({ ...made.message, files: [] }), true);

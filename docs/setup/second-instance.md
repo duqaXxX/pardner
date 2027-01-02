@@ -27,27 +27,19 @@ a pairing of its own.
 
 ### Pair it with a relay
 
-10. Collect the values of Part 1 for the instance: the relay's address and key, and the person id
-    the instance's bot obeys. They can be those of the first instance's relay, but the instance
-    makes keys of its own when it is paired: two instances never share a pairing.
+10. Copy a new text in the app, as in step 2: one text lets one bot in. The relay can be the first
+    instance's, but the instance makes keys of its own when it is paired: two instances never share a
+    pairing.
 
 Each instance needs a pairing of its own. A chat identity takes one daemon, so a second daemon on
 the same pairing is refused at start ([One daemon per chat identity](#one-daemon-per-chat-identity)).
 
 ### Write its `.env`
 
-11. Run `pardner setup --instance work`, which asks for the relay's values and writes the
-    instance's `.env` (step 3), then pairs the bot. Or create the instance's folder and `.env` by hand, with the name
-    in the folder:
-
-    ```bash
-    mkdir -m 700 -p ~/.config/pardner-work
-    touch ~/.config/pardner-work/.env
-    chmod 600 ~/.config/pardner-work/.env
-    ```
-
-    Write the variables of step 4 in it. The instance does not read `~/.config/pardner/.env`,
-    and a file written by hand holds no pairing: use the setup for the instance's first `.env`.
+11. Run `pardner setup --instance work`, which takes the text of step 10, writes the instance's
+    `.env`, pairs the bot and, on macOS, installs and starts its service (step 3). The instance does
+    not read `~/.config/pardner/.env`, and a file written by hand holds no pairing: use the setup
+    for the instance's first `.env`.
 
 ### Optional: its own Claude Code login
 
@@ -64,17 +56,17 @@ the same pairing is refused at start ([One daemon per chat identity](#one-daemon
     What this changes, and the rules for the path, are under
     [An instance with its own Claude Code login](#an-instance-with-its-own-claude-code-login).
 
-### Install its service
+### Its service
 
-13. Install and start the instance's service:
+13. `pardner setup` of step 11 installed and started the instance's service: the plist is
+    `~/Library/LaunchAgents/local.pardner.work.plist` and the log
+    `~/Library/Logs/pardner/work.log`. After step 12, restart it:
 
     ```bash
-    pardner service install --instance work
+    pardner service restart --instance work
     ```
 
-    It writes `~/Library/LaunchAgents/local.pardner.work.plist`, loads it, and prints the plist's
-    path, the log's (`~/Library/Logs/pardner/work.log`) and the copy of the package the plist
-    starts, as in step 7. `uninstall`, `status` and `restart` take the same flag. In a terminal,
+    `service install`, `uninstall` and `status` take the same flag. In a terminal,
     `pardner --instance work` runs the daemon in the foreground, as in checkpoint 2.
 
 ### Checkpoint 4: both instances run

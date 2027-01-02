@@ -156,7 +156,7 @@ export default async function (running: Running) {
   const from = talk.views.length;
   for (let n = 0; n < 60; n++) talk.said("floor");
   talk.put(
-    11,
+    "state",
     ALICE,
     { state: "done" },
     {

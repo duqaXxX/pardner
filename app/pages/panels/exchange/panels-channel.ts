@@ -5,11 +5,11 @@
  * (#115) holds an exchange too, and makes no channel: its files and calls' paths are asked in their own channel, and what an agent's view
  * asks (#617) in the Panels channel already made (`namedChannel`), as the phone's page asks it.
  */
-import { KIND_CHANNEL_NAME } from "../../../../src/protocol/kinds.ts";
 import { type HostApi, PANELS_NAME, type Results } from "../../../host-interface.ts";
-import { type Channel, isAnswerKind } from "../../shared/reading/channel.ts";
+import type { Channel } from "../../shared/reading/channel.ts";
 import type { History } from "../../shared/reading/history.ts";
 import { type Hex, refKey } from "../../shared/reading/ids.ts";
+import type { Message } from "../../shared/reading/message.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 
 /** The sentences a panel shows in place of its content while there is no channel to ask through. */
@@ -63,19 +63,32 @@ export const namedChannel = (
   };
 };
 
+/** Whether `m` is a panel's request or a click that opens a file, and not a `set` or a `stop`. */
+const asksPanel = ({ row, body }: Message) =>
+  row === "control" && body.is === "control" && (body.panel !== undefined || body.do === "open");
+
 /**
  * Whether what the reading holds of `channel` is panel traffic alone: its name (a light start delivers a channel not shown nothing else),
- * panel requests, and the answers to those held or in `late`, the ones this window deleted: a bot's late reply to one is panel traffic
- * still. What is not known to be panel traffic counts as an ordinary message, and a channel with none read is panel traffic alone.
+ * panel requests, and what bots said to those held or in `late`, the ones this window deleted: a bot's late reply to one is panel
+ * traffic still. An answer names a start of the request, any bot's, and a request is any device's (an earlier pairing of this Mac
+ * among them). What is not known to be panel traffic counts as an ordinary message, and a channel with none read is panel traffic alone.
  */
-export const holdsOnlyPanelMessages = (channel: Channel, late: ReadonlySet<string>): boolean =>
-  channel.messages.every((m) => {
-    if (m.kind === KIND_CHANNEL_NAME) return true;
-    if (m.panel !== undefined && m.body.is === "prompt") return true;
-    if (!m.re || !isAnswerKind(m.kind)) return false;
+export const holdsOnlyPanelMessages = (channel: Channel, late: ReadonlySet<string>): boolean => {
+  const starts = new Map(
+    channel.messages.flatMap((m) =>
+      m.row === "started" && m.re ? [[m.key, refKey(m.re)] as const] : [],
+    ),
+  );
+  return channel.messages.every((m) => {
+    if (m.row === "channel-name" || asksPanel(m)) return true;
+    if (!m.re || (m.row !== "started" && m.row !== "not-run" && m.row !== "control-answer"))
+      return false;
     const re = refKey(m.re);
-    return channel.panelPrompts.has(re) || late.has(re);
+    const request = starts.get(re) ?? re;
+    // A control of the channel that asks no panel is an ordinary message itself, so what answers it need not be told apart.
+    return channel.controls.has(request) || late.has(request) || late.has(re);
   });
+};
 
 export interface PanelsDeps {
   readonly host: Pick<HostApi, "createChannel" | "arrange" | "aloneIn" | "ownAloneNamed">;
@@ -194,7 +207,7 @@ export function panelsChannel({
       if (shown.current && shown.panels !== known) await write(known);
       return { is: "channel", channel: known };
     }
-    // Looked for and made only once every kind 17 is read, so that a field still to come is not made twice or named over.
+    // Looked for and made only once every change of the arrangement is read, so that a field still to come is not made twice or named over.
     if (!shown.current) return { is: "unavailable", sentence: PANELS_WORDS.notRead };
     try {
       return (await existing()) ?? (await make());

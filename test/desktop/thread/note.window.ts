@@ -5,11 +5,13 @@
  * from another device, a text too long, a newest note that does not read here) and a send that did not go. The link's side is played by the
  * fake host's answers and its `link:channels`. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { ChannelsState, OutboxItem } from "../../../app/host-interface.ts";
 import { PARAGRAPH_STYLES, ROW } from "../../../app/pages/composer/field/tools.ts";
 import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { CHANNEL_ID, Talk } from "../conversation/data.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import { count, rect } from "../rows/page.ts";
@@ -44,9 +46,8 @@ const FOCUSED = `document.activeElement?.matches('${FIELD}') === true`;
 
 /** A note field message of `from`'s in the thread; `content` undefined is one this device cannot open. */
 const note = (talk: Talk, content: object | undefined, from = ALICE) =>
-  talk.put(11, from, content, {
+  talk.put("note", from, content, {
     inThread: true,
-    re: [from, 0xf0],
     field: { slot: "note", senderKind: "app" },
   });
 
@@ -54,7 +55,7 @@ const note = (talk: Talk, content: object | undefined, from = ALICE) =>
 const queued = (talk: Talk, name: string, text: string, state: OutboxItem["state"] = "waiting") =>
   ({
     name,
-    kind: 11,
+    ...head("note"),
     thread: refOfKey(keyOf(talk.prompt)),
     re: { device: hexOf(ALICE, 32), name: hexOf(0xf0, 16) },
     content: JSON.stringify({ note: text }),
@@ -65,7 +66,6 @@ const queued = (talk: Talk, name: string, text: string, state: OutboxItem["state
 /** `link:channels` with the channel's outbox and refused items. */
 const channels = (outbox: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsState => ({
   outboxes: outbox.length > 0 ? { [CHANNEL_ID]: outbox } : {},
-  faulted: [],
   unreadable: [],
   undelivered: undelivered.length > 0 ? { [CHANNEL_ID]: undelivered } : {},
 });

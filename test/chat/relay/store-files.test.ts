@@ -29,6 +29,7 @@ import { WriteAtFailed, writeAt } from "../../../src/platform-node/write-at.ts";
 import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
 import type { Decision } from "../../../src/protocol/bot-reader.ts";
 import { idKey } from "../../../src/protocol/device-log.ts";
+import { head } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { KeptItem } from "../../../src/protocol/records.ts";
 import { errorCode } from "../../../src/values.ts";
@@ -41,8 +42,8 @@ const bytes = (n: number, length = 32) => {
   new DataView(out.buffer).setUint32(0, n);
   return out;
 };
-const who: Identity = { device: bytes(1), relay: new Uint8Array(65).fill(7) };
-const otherRelay: Identity = { ...who, relay: new Uint8Array(65).fill(8) };
+const who: Identity = { device: bytes(1), relay: new Uint8Array(32).fill(7) };
+const otherRelay: Identity = { ...who, relay: new Uint8Array(32).fill(8) };
 /** A prompt's `refKey`, bytes above 127 among them. */
 const ref = (n: number) => idKey(bytes(n)) + idKey(bytes(n + 200, 16));
 const channel = "ab".repeat(32);
@@ -65,12 +66,17 @@ const reading = (from: number, to: number): AppPersist["kept"] => {
     ids: idRecords(at.map((n) => bytes(n + 1))).since(0),
     itemsFrom: from,
     items: itemRecords(at.map(item)).since(0),
-    head: { n: to, chain: bytes(to), sig: bytes(to, 64) },
+    head: { n: to, chain: bytes(to), mark: bytes(to) },
     putBack: false,
     fed: [],
   };
 };
-const message = (n: number) => ({ name: bytes(n, 16), kind: 3, content: `answer ${n}`, files: [] });
+const message = (n: number) => ({
+  name: bytes(n, 16),
+  ...head("closing"),
+  content: `answer ${n}`,
+  files: [],
+});
 
 /** What a start finds in the files, as values. */
 const state = (dir: string, of = who) => {
@@ -166,7 +172,9 @@ test("a decision that has not changed is not written again, and the files are th
     lists.decide(new Map([[ref(1), "started"]]));
   });
   await store.change((_, lists) => lists.decide(new Map([[ref(1), "done"]])));
-  await store.change((s) => s.faults.add(channel));
+  await store.change((s) => {
+    s.incarnation = bytes(7);
+  });
   for (const [name, records] of [
     ["store-ids", 2],
     ["store-items", 2],
@@ -199,11 +207,11 @@ test("a write that cannot be made names the file and the cause, at the start and
 });
 
 test("a stored head that no relay gives is refused, naming the file", async () => {
-  const head = { n: 1, chain: bytes(1), sig: bytes(1, 64) };
+  const head = { n: 1, chain: bytes(1), mark: bytes(1) };
   for (const wrong of [
     { ...head, n: -1 },
     { ...head, chain: bytes(1, 31) },
-    { ...head, sig: bytes(1, 63) },
+    { ...head, mark: bytes(1, 31) },
   ]) {
     const dir = folder();
     const store = Store.open(dir, who);
@@ -221,7 +229,7 @@ test("a stored head that no relay gives is refused, naming the file", async () =
     json.kept.head = {
       n: wrong.n,
       chain: { $hex: Buffer.from(wrong.chain).toString("hex") },
-      sig: { $hex: Buffer.from(wrong.sig).toString("hex") },
+      mark: { $hex: Buffer.from(wrong.mark).toString("hex") },
     };
     writeFileSync(path, JSON.stringify(json));
     assert.throws(() => Store.open(dir, who), /store\.json does not parse/);
@@ -312,7 +320,7 @@ test("the decisions outlive a store.json that is gone, and one that does not par
   const written = async () => {
     const dir = folder();
     await Store.open(dir, who).change((s, lists) => {
-      s.faults.add(channel);
+      s.fault = true;
       lists.append(reading(0, 4));
       lists.decide(new Map([[ref(1), "done"]]));
     });
@@ -322,7 +330,7 @@ test("the decisions outlive a store.json that is gone, and one that does not par
   rmSync(join(gone, "store.json"));
   const found = state(gone);
   assert.deepEqual(found.decided, { [ref(1)]: "done" });
-  assert.deepEqual([found.ids.length, found.items.length, found.faults.size], [0, 0, 0]);
+  assert.deepEqual([found.ids.length, found.items.length, found.fault], [0, 0, false]);
   // The next write covers what the files held of the sequence.
   await Store.open(gone, who).change((_, lists) => lists.append(reading(0, 1)));
   assert.equal(statSync(join(gone, "store-ids")).size, 32);

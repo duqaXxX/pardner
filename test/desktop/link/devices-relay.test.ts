@@ -1,19 +1,18 @@
 /**
  * Two devices of one person on a real relay: the
- * first sets up, the second joins with the three values and shows its pairing string, the first
- * checks and confirms the add, both lists show both devices, a bot is added the same way, and the
- * first removes the second, which ends removed. Channels and files are the
+ * first sets up, the second enters by the first's text and code, both lists show both devices, a bot
+ * enters the same way, and the first removes the second, which ends removed. Channels and files are the
  * channels' and the driver's own scenarios.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DevicesState } from "../../../app/host-interface.ts";
+import { enterByText } from "../../../src/chat/relay/enter.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import { pairingString, SIGN } from "../../../src/protocol/index.ts";
-import { makeProof } from "../../protocol/proof.ts";
+import { entryCodeText } from "../../../src/protocol/symbols.ts";
 import { macLink } from "../../support/mac-link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
-import { device } from "./driver-rig.ts";
+import { tempDirSync } from "../../support/temp.ts";
 
 test("a second device joins, is added by the first and is removed by it", {
   timeout: 300_000,
@@ -24,36 +23,22 @@ test("a second device joins, is added by the first and is removed by it", {
   const second = macLink("Second Mac");
   try {
     const target = await relay.open();
-    const values = await first.setUp(`localhost:${target.port}`, target);
-    assert.equal(values.relayAddress, `localhost:${target.port}`);
-    assert.equal(values.relayKey, toHex(target.relay));
+    await first.setUp(`localhost:${target.port}`, target);
 
-    // The second joins with the values; the relay does not know it yet.
+    // The second pastes the first's text, which types its code and adds it; the second is asked before it reads.
     await second.pairing.launch();
     assert.deepEqual(
-      await second.table["pairing:join"](
-        {
-          address: values.relayAddress,
-          relayKey: values.relayKey,
-          person: values.person,
-          name: "Second Mac",
-        },
-        1,
-      ),
+      await second.table["pairing:enter"]({ text: await first.openEntry(), pasted: true }, 1),
       {},
     );
-    const joining = () => second.pairing.core.phase();
-    await second.wait(() => {
-      const now = joining();
-      return now.is === "joining" && now.waiting;
-    }, "not told to wait");
-    const now = joining();
-    assert.ok(now.is === "joining");
-
-    const shown = await first.inspect(now.pairingString);
-    assert.equal(shown.name, "Second Mac");
-    assert.equal(shown.shortForm, now.shortForm, "the two screens show one short form");
-    await first.add(shown.token);
+    const entering = () => {
+      const phase = second.pairing.core.phase();
+      return phase.is === "entering" ? phase : undefined;
+    };
+    await second.wait(() => entering()?.code !== undefined, "no code");
+    assert.equal(await first.add(entering()?.code ?? ""), "Second Mac");
+    await second.wait(() => entering()?.asking === true, "not told added");
+    await second.table["pairing:confirm-entry"](null, 1);
 
     await second.phase("paired");
     await first.wait(
@@ -65,21 +50,29 @@ test("a second device joins, is added by the first and is removed by it", {
     assert.deepEqual(ids(first.list()), ids(second.list()));
     const added = first.list().rows.find((row) => !row.isThisMac);
     assert.equal(added?.label, "Second Mac");
-    assert.equal(added?.shortForm, now.shortForm);
     const self = (s: DevicesState) => s.rows.find((row) => row.isThisMac)?.id;
     assert.notEqual(self(first.list()), self(second.list()));
     const stored = first.pairing.core.stores().pairing.load();
     assert.equal(toHex(stored?.device as Uint8Array), self(first.list()));
 
-    // A bot is a device of the person that a pairing string adds.
-    const bot = device();
-    const keys = { kind: "bot" as const, signing: bot.signing, receiving: bot.receiving };
-    const proof = makeProof(bot.platform, SIGN, Buffer.from(values.person, "hex"), keys);
-    const text = pairingString(bot.platform, keys, proof, "Helper");
-    assert.ok(text.ok);
-    const botShown = await first.inspect(text.value);
-    assert.equal(botShown.kind, "bot");
-    await first.add(botShown.token);
+    // A bot is a device of the person that enters by a text too.
+    const entry = enterByText({
+      directory: tempDirSync("pardner-test-devices-bot-"),
+      text: await first.openEntry(),
+      name: "Helper",
+      changed: () => {},
+    });
+    assert.ok("done" in entry, JSON.stringify(entry));
+    t.after(() => entry.stop());
+    await first.wait(() => entry.view().code !== undefined, "the bot has no code");
+    assert.equal(
+      await first.add(entryCodeText(entry.view().code as Uint8Array<ArrayBuffer>)),
+      "Helper",
+    );
+    assert.equal(first.list().entry?.device?.kind, "bot");
+    await first.wait(() => entry.view().asking, "the bot was not told added");
+    entry.yes();
+    await entry.done;
     const botRow = () => first.list().rows.find((row) => row.kind === "bot");
     await first.wait(
       () => botRow()?.active === true && !first.list().pendingEntry,

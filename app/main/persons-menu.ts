@@ -15,8 +15,7 @@ import {
 import type { Disk } from "../link/host.ts";
 import { join, WHO_FILE } from "../link/path.ts";
 import { defined } from "../same-value.ts";
-import { fromJson } from "../shape.ts";
-import { utf8Encode } from "../utf8.ts";
+import { fromJson, utf8Encode } from "../utf8.ts";
 import type { Router } from "./router.ts";
 
 /** What a row says of a person by the phase their link holds; a person halfway through a pairing is not set up. */
@@ -27,7 +26,7 @@ const MARKS: Record<Phase["is"], PersonRow["mark"]> = {
   "setting-up": "not-set-up",
   sheet: "not-set-up",
   enrolling: "not-set-up",
-  joining: "not-set-up",
+  entering: "not-set-up",
   recovering: "not-set-up",
   removed: "removed",
   "keys-missing": "keys-missing",

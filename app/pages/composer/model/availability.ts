@@ -2,7 +2,7 @@
  * Whether a composer takes text, and if not why: the device list read, the thread's opening message
  * read, and the session's bot still one of the person's active devices.
  */
-import { threadBot } from "../../../../src/protocol/kinds.ts";
+import { threadBot } from "../../../../src/protocol/items.ts";
 import type { DeviceRow, DevicesState } from "../../../host-interface.ts";
 import type { ReadingState } from "../../shared/reading/reading.ts";
 import { READING_DEVICES, REMOVED_BOT } from "../../shared/sentences.ts";

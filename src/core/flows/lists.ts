@@ -21,7 +21,7 @@ export function lists(deps: FlowDeps, talk: Talk): Lists {
   const resume = resuming(deps, talk);
   return {
     resume: { word: resume.word },
-    bind: { to: bind.to, list: bind.list, unbind: bind.unbind },
+    bind,
     picks: {
       picked: (pick) =>
         talk.ofPick(pick, () => (pick.type === "folder" ? bind.picked(pick) : resume.picked(pick))),

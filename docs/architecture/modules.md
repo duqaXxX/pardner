@@ -33,17 +33,19 @@ gives it, names the variable by which the module hands its agent a thread's scri
 (`CLAUDE_ENV_FILE`): at its start `daemon.run` drops one it inherited that names a thread's script
 of an instance's configuration folder (`work/marks.isThreadScript`). `ChatEntry.build` returns a `ChatProvider` from a `ChatContext`: the variables, the folder
 sessions may start under, the instance's scratch folder (`ChatContext.scratchDir`), two clocks, the instance's name (`ChatContext.instance`), the agent's `AgentWords.brand` (`ChatContext.brand`) and what the agent reads as images (`ChatContext.images`, its
-`Capabilities.images`) and the code hosts' names (`ChatContext.hosts`), for the sentences about their lists. `ChatEntry.setup` and `AgentEntry.setup`, when a module gives them, are what `pardner setup`
-asks for that module; the chat's takes the picked agent's `AgentEntry.brand`, the names a bot may not carry, so that the setup checks the bot's handle as the start does (`ModuleSetup`, in `src/module-setup.ts` since both seams use it: intro
-lines and questions, each with its check and the variables it may set, `sets`); the core runs the
-flow and writes the file. It takes `SetupModules` (`chats` and `agents` by name, as the registry
-holds them, and the `defaults`), asks which chat and which agent through `Prompter.choose` (a
-list, the default first and preselected, shown even when it holds one name), and writes the two
-selectors as picked. A chosen chat with no `setup` is refused; a chosen agent with none asks
-nothing more. The chosen chat's questions come first, then `ALLOWED_ROOT`, then the agent's. The
-service question is a list too (Yes, No). `test/setup-coverage.test.ts` fails
-for a wizard that does not ask a selector or leaves out a variable the core requires, and for a registry entry that declares a variable its setup neither asks nor sets. A check that sets a variable its
-question did not declare in `sets` is refused by the wizard when it runs (`test/core/wizard.test.ts`). `config.loadConfig` gives a
+`Capabilities.images`) and the code hosts' names (`ChatContext.hosts`), for the sentences about their lists. `ChatEntry.setup`, when the module gives it, is what
+`pardner setup` asks for the chat (`ModuleSetup`, in `src/module-setup.ts` since both seams use it): intro
+lines, questions each with its check, and a last step, `finish`, which talks to the owner through
+`SetupTerminal`: lines to say and a question of yes or no. It takes the default agent's `AgentEntry.brand`, the names a bot may not carry,
+so that the setup refuses a name as the start does. `AgentEntry.setupValues` are the lines setup writes for an agent,
+with no question. The core runs the flow and writes the file. `wizard.answerWizard` takes `SetupModules`
+(the one chat, the agents by name as the registry holds them, and the `defaults`) and refuses a chat with
+no `setup`. It takes the instance's lock, asks the chat's questions and then `ALLOWED_ROOT`, and calls
+`finish`, asking the chat's questions again when it answers `again`. Then it writes the default agent's
+selector and values with the answers, and starts the service where the host has one.
+`test/setup-coverage.test.ts` fails for a wizard that does not write a selector or a variable the core
+requires, and for a registry entry whose setup leaves out a required variable or writes one the entry does
+not declare. `config.loadConfig` gives a
 module the values of its own variables only, and a required one that is missing stops the start.
 The Claude entry requires none and reads `BASH_DEFAULT_TIMEOUT_MS` and `CLAUDE_CONFIG_DIR`, variables
 of Claude Code that it hands to each thread's session. `CLAUDE_CONFIG_DIR` is the folder of a login

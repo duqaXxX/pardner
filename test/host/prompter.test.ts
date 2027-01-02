@@ -149,24 +149,30 @@ test("a secret answer on a stream that is no terminal is read as a line", async 
   assert.equal(await answer, "abc");
 });
 
-test("chooseTerminal lists the names, preselected first, and takes the number typed", async () => {
+test("chooseTerminal lists the names in order and takes the number typed", async () => {
   const fake = fakeTerminal();
-  const answer = chooseTerminal("Agent?", ["claude", "codex", "other"], "codex", fake.io);
+  const answer = chooseTerminal("Agent?", ["claude", "codex", "other"], fake.io);
   fake.type("3\r");
   assert.equal(await answer, "other");
-  assert.match(fake.shown(), /1\) codex[\s\S]*2\) claude[\s\S]*3\) other/);
+  assert.match(fake.shown(), /1\) claude[\s\S]*2\) codex[\s\S]*3\) other/);
 });
 
-test("chooseTerminal takes the preselected name on Enter", async () => {
+test("chooseTerminal has no default: an empty line, typed ahead or not, asks again", async () => {
   const fake = fakeTerminal();
-  const answer = chooseTerminal("Agent?", ["claude", "codex"], "codex", fake.io);
+  fake.type("\r"); // pressed before the question is on the screen
+  const answer = chooseTerminal("Sure?", ["No", "Yes"], fake.io);
+  await settle();
   fake.type("\r");
-  assert.equal(await answer, "codex");
+  await settle();
+  fake.type("2\r");
+  assert.equal(await answer, "Yes");
+  assert.equal(fake.shown().match(/Enter a number from 1 to 2/g)?.length, 2);
+  assert.doesNotMatch(fake.shown(), /Enter for/);
 });
 
 test("chooseTerminal asks again on a number out of range or on a word", async () => {
   const fake = fakeTerminal();
-  const answer = chooseTerminal("Agent?", ["claude", "codex"], "claude", fake.io);
+  const answer = chooseTerminal("Agent?", ["claude", "codex"], fake.io);
   fake.type("0\r");
   await settle();
   fake.type("3\r");
@@ -183,7 +189,7 @@ test("chooseTerminal asks again on a number out of range or on a word", async ()
 test("chooseTerminal returns null on Ctrl-C and on Ctrl-D", async () => {
   for (const ending of ["\x03", "\x04"]) {
     const fake = fakeTerminal();
-    const answer = chooseTerminal("Agent?", ["claude", "codex"], "claude", fake.io);
+    const answer = chooseTerminal("Agent?", ["claude", "codex"], fake.io);
     await settle();
     fake.type(ending);
     assert.equal(await answer, null, JSON.stringify(ending));
@@ -234,7 +240,7 @@ test("a secret's line is erased, and a cancelled answer erases nothing", async (
 
 test("chooseTerminal erases the list, every try and every retry once a name is taken", async () => {
   const fake = fakeTerminal();
-  const answer = chooseTerminal("Agent?", ["claude", "codex"], "claude", fake.io);
+  const answer = chooseTerminal("Agent?", ["claude", "codex"], fake.io);
   fake.type("9\r");
   await settle();
   fake.type("2\r");

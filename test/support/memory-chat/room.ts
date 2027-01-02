@@ -100,6 +100,8 @@ export interface OpenRequest {
   readonly ref: ThreadRef;
   readonly request: OwnerRequest;
   readonly title: string;
+  /** The owner's message the core asked it for, when it named one. */
+  readonly prompt?: MessageId;
 }
 
 /** A list the owner can pick from. */
@@ -112,6 +114,8 @@ export interface OpenList {
 
 /** A file shared into a thread. */
 export interface SharedFile {
+  /** The owner's message the core shared it for, when it named one. */
+  readonly prompt?: MessageId;
   readonly ref: ThreadRef;
   readonly name: string;
   readonly title: string;

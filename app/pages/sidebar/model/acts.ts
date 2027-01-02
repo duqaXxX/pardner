@@ -4,8 +4,8 @@
  * before sending (#682); and the `before` of Move Up and Move Down.
  */
 
+import { codePoints } from "../../../../src/protocol/shape.ts";
 import type { ArgOf, HostApi, Sent } from "../../../host-interface.ts";
-import { codePoints } from "../../../shape.ts";
 import type { Hex } from "../../shared/reading/ids.ts";
 import { NAME_RULE, NOT_CONNECTED } from "../../shared/sentences.ts";
 import { listenerSet } from "../../shared/store.ts";

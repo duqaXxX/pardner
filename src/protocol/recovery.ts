@@ -1,5 +1,4 @@
 import { recoveryKeyId } from "./ids.ts";
-import { labelBytes } from "./labels.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import { ok, type Result } from "./result.ts";
 
@@ -16,7 +15,7 @@ function keyOf(
 ): Result<RecoveryKey> {
   if (!made.ok) return made;
   const { signing, receiving } = made.value;
-  return ok({ signing, receiving, id: recoveryKeyId(platform, signing, receiving) });
+  return ok({ signing, receiving, id: recoveryKeyId(platform, made.value) });
 }
 
 /**
@@ -27,10 +26,7 @@ function keyOf(
  * starts over with new keys (design 3.5).
  */
 export const createRecoveryKey = (platform: Platform, name: string): Result<RecoveryKey> =>
-  keyOf(
-    platform,
-    platform.createRecovery(name, labelBytes("recovery-signing"), labelBytes("recovery-receiving")),
-  );
+  keyOf(platform, platform.createRecovery(name));
 
 /**
  * Shows the held secret with the sheet's public `context`, then the platform erases it. `bad-input`
@@ -46,7 +42,4 @@ export const showRecoveryKey = (platform: Platform, name: string, context: strin
  * `<name>.sign` and `<name>.receive` for their use; the caller deletes both with `deleteKey`.
  */
 export const enterRecoveryKey = (platform: Platform, name: string): Result<RecoveryKey> =>
-  keyOf(
-    platform,
-    platform.enterRecovery(name, labelBytes("recovery-signing"), labelBytes("recovery-receiving")),
-  );
+  keyOf(platform, platform.enterRecovery(name));

@@ -8,7 +8,7 @@ import {
   shownStates,
   toggled,
 } from "../../../app/pages/conversation/state-filter.ts";
-import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../src/protocol/words.ts";
 import { ALICE, bash, Deck, keyOf, ONE, ONE_ID, type Ref } from "../requests/deck.ts";
 
 test("a channel shows Active, To verify and To publish until it is changed", () => {
@@ -50,7 +50,7 @@ test("a session at rest whose state is not ticked is hidden; one that waits or r
   deck.state(runs, ONE, "done", 52);
   const published = deck.ended("ready", ONE, 70, 71);
   deck.state(published, ONE, "publish", 72);
-  const text = deck.send(1, ONE, ALICE, { text: "hello" }, 80);
+  const text = deck.send("text", ONE, ALICE, { markdown: "hello" }, 80);
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
   const hidden = (ref: Ref, shown: readonly WorkState[] = ["active", "verify"]) =>

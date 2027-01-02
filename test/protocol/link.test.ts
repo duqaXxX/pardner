@@ -8,20 +8,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keptOf, StoreWrites, storedHead } from "../../src/protocol/app-store.ts";
 import type { Fed } from "../../src/protocol/deleted.ts";
-import type { LoggedEpoch } from "../../src/protocol/epochs.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
 import { newKept } from "../../src/protocol/reading.ts";
 import { platform } from "../relay/support.ts";
-import { fill, keyed } from "../relay/world.ts";
+import { fill, signedBy } from "../relay/world.ts";
 import { copyKept, idList, idRecords, itemList } from "../support/records.ts";
-import { historySeal, prompt, type Scene, scene } from "./reading-world.ts";
+import { prompt, receivingOf, type Scene, scene, Wire } from "./reading-world.ts";
 
 const NONCE = fill(4);
 const BINDING = fill(9);
+const RELAY_BINDING = fill(10);
 const SHORT = { first: 1000, max: 60_000, patience: 30_000, ask: 600_000 };
+
+/** The `hello` of the scene's relay on a connection whose relay binding is `RELAY_BINDING`. */
+const helloOf = (s: Scene) => s.wire.hello(NONCE, RELAY_BINDING);
 
 /** A link on a scene's wire, with the relay's side of each connection played by `give`. */
 function rig(
@@ -42,7 +45,7 @@ function rig(
     ...over,
   });
   const log: Effect[] = [];
-  let frames: Frame[] | undefined; // one read of the wire: a head signs afresh each time
+  let frames: Frame[] | undefined; // one read of the wire for the whole event
   const heard = new Set<number>(); // connections the device proved on
   const note = (fx: Effect[]) => {
     for (const e of fx) {
@@ -79,8 +82,8 @@ function rig(
     /** The device dials, TLS comes up and `hello` arrives. */
     hello(now = 0, conn = 1): Effect[] {
       return [
-        ...note(link.opened(conn, BINDING, now)),
-        ...this.give(conn, [{ type: "hello", relayNonce: NONCE }], now),
+        ...note(link.opened(conn, BINDING, RELAY_BINDING, now)),
+        ...this.give(conn, [helloOf(s)], now),
       ];
     },
     /** Dial, hello, served, a read of the wire: the link is at rest at `now`. */
@@ -126,7 +129,7 @@ test("2.1.2 one PATIENCE covers the handshake and the wait for hello", () => {
   assert.equal(a.link.state, "waiting", "a dial that never came up is dropped");
   const b = rig();
   b.link.start(0);
-  b.link.opened(1, BINDING, 10_000);
+  b.link.opened(1, BINDING, RELAY_BINDING, 10_000);
   assert.equal(b.link.state, "hello");
   assert.deepEqual(
     b.link.tick(20_000),
@@ -208,29 +211,6 @@ test("2.1.6 submit sends only at rest, and a result for no request in flight is 
   assert.ok(a.link.submit(1, item.signed, item.sig, 400) !== "busy", "free again");
 });
 
-test("2.1.6 giveSeal sends a give-seal at rest only, numbered with the submits, and its result is answered", () => {
-  const a = rig();
-  const e = a.epoch;
-  const late = keyed("app");
-  const made = historySeal(a.s.epochs[0] as LoggedEpoch, a.s.alice.first, late, e.key);
-  assert.equal(a.link.giveSeal(made.seal, made.sig, 0), "busy", "not even dialed");
-  a.toRest(0);
-  const r = a.link.giveSeal(made.seal, made.sig, 100);
-  assert.ok(r !== "busy");
-  assert.deepEqual(sends(r.effects), [
-    { type: "give-seal", request: r.request, seal: made.seal, sig: made.sig },
-  ]);
-  const item = a.s.alice.genesis;
-  const next = a.link.submit(1, item.signed, item.sig, 100);
-  assert.ok(next !== "busy" && next.request === r.request + 1, "one request counter");
-  assert.deepEqual(
-    a
-      .give(1, [{ type: "result", request: r.request, code: 0 }], 200)
-      .filter((x) => x.do === "answer"),
-    [{ do: "answer", request: r.request, code: 0 }],
-  );
-});
-
 test("2.1.6 two submits in flight are each answered by their own result", () => {
   const a = rig();
   a.toRest(0);
@@ -292,8 +272,8 @@ test("an upload's deadline says hello before its proof is sent and the give-back
       ],
       632_000,
     );
-    a.link.opened(3, BINDING, 632_000);
-    if (hello) a.give(3, [{ type: "hello", relayNonce: NONCE }], 632_000);
+    a.link.opened(3, BINDING, RELAY_BINDING, 632_000);
+    if (hello) a.give(3, [helloOf(a.s)], 632_000);
     return (a.link.tick(662_000).find((e) => e.do === "close") as { why: string }).why;
   };
   assert.equal(upload(false), "no hello for 30 s, connection dropped");
@@ -398,8 +378,9 @@ test("2.1.7 put-back and fault persist, deliver, close and dial no more", () => 
   const b = rig();
   b.link.start(0);
   b.hello(0);
-  const bad = { ...b.s.wire.head(), sig: fill(1, 64) };
-  const fx = b.give(1, [b.s.wire.served(), bad], 1);
+  const bad = b.s.wire.head(undefined, fill(1)); // not the running hash of the items
+  b.give(1, [b.s.wire.served(), ...b.read().slice(0, -1)], 1);
+  const fx = b.give(1, [bad], 1);
   const i = fx.findIndex((e) => e.do === "persist" && "fault" in e.what);
   assert.deepEqual(fx[i], { do: "persist", what: { fault: true } });
   assert.deepEqual(fx[i + 1]?.do, "deliver");
@@ -444,8 +425,8 @@ test("2.1.8 refused 2 with a head held gives it back first, and a give-back refu
   a.hello(631_000, 2);
   const fx = a.give(2, [{ type: "refused", reason: 2 }], 632_000);
   assert.deepEqual(dials(fx), [{ do: "dial", conn: 3, purpose: "upload" }]);
-  a.link.opened(3, BINDING, 632_000);
-  a.give(3, [{ type: "hello", relayNonce: NONCE }], 632_000);
+  a.link.opened(3, BINDING, RELAY_BINDING, 632_000);
+  a.give(3, [helloOf(a.s)], 632_000);
   const end = a.give(3, [{ type: "refused", reason: 2 }], 633_000);
   assert.deepEqual(
     wake(end),
@@ -506,12 +487,12 @@ test("2.1.10 a reading that turns to giving-back dials an upload at once, sends 
   const closeAt = fx.findIndex((e) => e.do === "close");
   const dialAt = fx.findIndex((e) => e.do === "dial");
   assert.ok(closeAt < dialAt, "the active connection is torn down first");
-  const up = a.link.opened(3, BINDING, 632_000);
+  const up = a.link.opened(3, BINDING, RELAY_BINDING, 632_000);
   assert.deepEqual(
     up.filter((e) => e.do !== "wake"),
     [],
   );
-  const out = a.give(3, [{ type: "hello", relayNonce: NONCE }], 640_000);
+  const out = a.give(3, [helloOf(a.s)], 640_000);
   assert.deepEqual(
     sends(out).map((f) => f.type),
     ["prove-upload", "upload-done"],
@@ -542,8 +523,8 @@ test("2.1.10 an upload that is refused with a reason other than 6 waits ASK; one
       ],
       632_000,
     );
-    a.link.opened(3, BINDING, 632_000);
-    a.give(3, [{ type: "hello", relayNonce: NONCE }], 632_000);
+    a.link.opened(3, BINDING, RELAY_BINDING, 632_000);
+    a.give(3, [helloOf(a.s)], 632_000);
     return a;
   };
   const refused = upload();
@@ -585,9 +566,10 @@ test("2.1.11 a failed sign is a drop", () => {
     kept: newKept(),
   });
   link.start(0);
-  link.opened(1, BINDING, 0);
-  const fx = link.received(1, encodeFrame({ type: "hello", relayNonce: NONCE }, false), 0);
-  assert.deepEqual(fx[0], {
+  link.opened(1, BINDING, RELAY_BINDING, 0);
+  const fx = link.received(1, encodeFrame(helloOf(a.s), false), 0);
+  assert.deepEqual(fx[0], { do: "relay-proof", conn: 1, holds: true });
+  assert.deepEqual(fx[1], {
     do: "close",
     conn: 1,
     why: "connection error: the platform did not sign",
@@ -598,32 +580,24 @@ test("2.1.11 a failed sign is a drop", () => {
 test("2.1.12 a bad length or an undecodable frame closes the connection", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, BINDING, 0);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
   const fx = a.link.received(1, new Uint8Array([0, 0, 0, 0]), 0);
   assert.equal(fx[0]?.do, "close");
   const b = rig();
   b.link.start(0);
-  b.link.opened(1, BINDING, 0);
+  b.link.opened(1, BINDING, RELAY_BINDING, 0);
   const junk = b.link.received(1, new Uint8Array([0, 0, 0, 1, 0xee]), 0);
   assert.equal(junk[0]?.do, "close");
   assert.equal(b.link.state, "waiting");
 });
 
-test("4.3 hello: a frame other than hello or refused is dropped; refused before the proof goes through the Reading", () => {
+test("4.3 hello: a first frame other than hello closes the connection", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, BINDING, 0);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
   const fx = a.link.received(1, encodeFrame({ type: "served", incarnation: fill(1, 16) }, true), 0);
   assert.equal(fx[0]?.do, "close", "served does not cross before a proof");
-  const b = rig();
-  b.link.start(0);
-  b.link.opened(1, BINDING, 0);
-  const refused = b.give(1, [{ type: "refused", reason: 5 }], 0);
-  assert.deepEqual(
-    refused.find((e) => e.do === "deliver"),
-    { do: "deliver", out: { do: "refused", reason: 5 } },
-  );
-  assert.equal(b.link.state, "waiting");
+  assert.equal(a.link.state, "waiting");
 });
 
 test("4.3 reading and rest: a frame that leaves rest returns to reading; networkUp probes with a read", () => {
@@ -744,29 +718,110 @@ test("7.1 under the Clock seam of section 5, a clock that does not move yields t
 test("4.4.1 no frame is sent before opened or before hello", () => {
   const a = rig();
   a.link.start(0);
-  const early = a.link.received(1, encodeFrame({ type: "hello", relayNonce: NONCE }, false), 0);
+  const early = a.link.received(1, encodeFrame(helloOf(a.s), false), 0);
   assert.deepEqual(sends(early), []);
   assert.deepEqual(sends(a.log), []);
-  const opened = a.link.opened(1, BINDING, 0);
+  const opened = a.link.opened(1, BINDING, RELAY_BINDING, 0);
   assert.deepEqual(sends(opened), [], "opened sends nothing: the proof waits for hello");
+});
+
+// Keys design 6 and its rule `relay-proof-without-binding`: before the relay proves itself over this
+// connection, a device sends nothing and believes nothing.
+const FORGED: [string, (s: Scene) => Frame][] = [
+  ["another connection's binding", (s) => s.wire.hello(NONCE, fill(11))],
+  ["the device's own binding", (s) => s.wire.hello(NONCE, BINDING)],
+  ["another relay's key", () => new Wire().hello(NONCE, RELAY_BINDING)],
+  ["another nonce than the signed", (s) => ({ ...helloOf(s), relayNonce: fill(5) }) as Frame],
+  ["a signature of zeros", (s) => ({ ...helloOf(s), sig: fill(0, 3309) }) as Frame],
+  ["no hello at all", (s) => s.wire.served()],
+  ["a refusal", () => ({ type: "refused", reason: 5 })],
+];
+
+/** The first frame `hello` on the connection `conn`, just opened, sends and delivers nothing and ends it. */
+function unbelieved(link: Link, conn: number, hello: Frame, now: number, name: string): void {
+  const fx = link.received(conn, encodeFrame(hello, hello.type !== "hello"), now);
+  assert.deepEqual(sends(fx), [], name);
+  assert.equal(
+    fx.some((e) => e.do === "deliver"),
+    false,
+    name,
+  );
+  assert.equal(
+    fx.some((e) => e.do === "close"),
+    true,
+    name,
+  );
+  assert.equal(link.state, "waiting", name);
+  assert.deepEqual(
+    fx.filter((e) => e.do === "relay-proof"),
+    hello.type === "hello" ? [{ do: "relay-proof", conn, holds: false }] : [],
+    name,
+  );
+}
+
+test("keys 6: a hello signed for another connection's binding, by another key, or with bytes changed is not believed, and nothing is sent", () => {
+  for (const [name, frame] of FORGED) {
+    const a = rig();
+    a.link.start(0);
+    a.link.opened(1, BINDING, RELAY_BINDING, 0);
+    unbelieved(a.link, 1, frame(a.s), 0, name);
+  }
+});
+
+test("keys 6: a give-back connection sends nothing before its relay's proof, the head and its mark included", () => {
+  for (const [name, frame] of FORGED) {
+    const a = rig({}, 1);
+    a.toRest(0);
+    a.link.tick(600_000);
+    a.link.tick(630_000);
+    a.link.tick(631_000);
+    a.hello(631_000, 2);
+    const lacking = { type: "position", from: 0, incarnation: a.s.wire.incarnation } as const;
+    a.give(2, [a.s.wire.served(), lacking, a.s.wire.head(0)], 632_000);
+    assert.equal(a.link.state, "uploading", name);
+    a.link.opened(3, BINDING, RELAY_BINDING, 632_000);
+    unbelieved(a.link, 3, frame(a.s), 632_000, name);
+  }
+});
+
+test("keys 6: a recovery connection sends nothing before its relay's proof", () => {
+  for (const [name, frame] of FORGED) {
+    const a = rig();
+    const { recoveryId, sign } = a.s.alice.recovery;
+    const key = { id: recoveryId, sign, receiving: receivingOf(a.s.alice.recovery) };
+    assert.ok(a.link.recover({ key }).ok, name);
+    assert.deepEqual(dials(a.link.start(0))[0], { do: "dial", conn: 1, purpose: "recover" }, name);
+    a.link.opened(1, BINDING, RELAY_BINDING, 0);
+    unbelieved(a.link, 1, frame(a.s), 0, name);
+  }
+});
+
+test("keys 6: each connection is proved anew, and the hello of the one before is not believed on the next", () => {
+  const a = rig();
+  a.toRest(0);
+  a.link.closed(1, 100);
+  const dialed = dials(a.link.tick(10_000))[0]?.conn as number;
+  a.link.opened(dialed, BINDING, fill(12), 10_000);
+  const fx = a.link.received(dialed, encodeFrame(helloOf(a.s), false), 10_000);
+  assert.deepEqual(sends(fx), []);
 });
 
 test("4.4.2 the proof binds the binding of the connection it is sent on", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, fill(1), 0);
+  a.link.opened(1, fill(1), RELAY_BINDING, 0);
   a.link.closed(1, 0);
   a.link.tick(1000);
-  a.link.opened(2, fill(2), 1000);
-  const fx = a.give(2, [{ type: "hello", relayNonce: NONCE }], 1000);
+  a.link.opened(2, fill(2), RELAY_BINDING, 1000);
+  const fx = a.give(2, [helloOf(a.s)], 1000);
   const prove = sends(fx)[0];
   assert.ok(prove?.type === "prove-active");
   const verdict = checkProof(
     platform,
     prove.proof,
     [prove.sig],
-    { relayPublic: a.s.wire.key.keys.signing, relayNonce: NONCE, binding: fill(2) },
-    a.s.bot.keys,
+    { relay: a.s.wire.key.id, relayNonce: NONCE, binding: fill(2) },
+    a.s.bot.device,
   );
   assert.deepEqual(verdict, { ok: true });
   assert.deepEqual(prove.proof.binding, fill(2));
@@ -843,9 +898,9 @@ test("4.4.7 every state but put-back, fault and stopped holds a deadline", () =>
   };
   a.link.start(0);
   check();
-  a.link.opened(1, BINDING, 0);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
   check();
-  a.give(1, [{ type: "hello", relayNonce: NONCE }], 0);
+  a.give(1, [helloOf(a.s)], 0);
   check();
   a.give(1, [a.s.wire.served()], 0);
   check();
@@ -869,10 +924,10 @@ test("4.4.8 put-back, fault and stopped dial no more", () => {
 test("4.4.9 a length over the limit of the state closes the connection before its body is read", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, BINDING, 0);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
   const over = new Uint8Array(4);
-  new DataView(over.buffer).setUint32(0, 4097);
-  assert.equal(a.link.received(1, over, 0)[0]?.do, "close", "4,096 before a proof");
+  new DataView(over.buffer).setUint32(0, 16_385);
+  assert.equal(a.link.received(1, over, 0)[0]?.do, "close", "16,384 before a proof");
   const b = rig();
   b.toRest(0);
   const big = new Uint8Array(4);
@@ -888,8 +943,8 @@ test("4.4.9 a length over the limit of the state closes the connection before it
 test("B: a frame arriving one byte at a time is cut once it is whole", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, BINDING, 0);
-  const bytes = encodeFrame({ type: "hello", relayNonce: NONCE }, false);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
+  const bytes = encodeFrame(helloOf(a.s), false);
   const out = [...bytes].flatMap((b) => a.link.received(1, new Uint8Array([b]), 0));
   assert.deepEqual(
     sends(out).map((f) => f.type),
@@ -900,8 +955,8 @@ test("B: a frame arriving one byte at a time is cut once it is whole", () => {
 test("bytes of one frame in pieces are one frame", () => {
   const a = rig();
   a.link.start(0);
-  a.link.opened(1, BINDING, 0);
-  const bytes = encodeFrame({ type: "hello", relayNonce: NONCE }, false);
+  a.link.opened(1, BINDING, RELAY_BINDING, 0);
+  const bytes = encodeFrame(helloOf(a.s), false);
   const half = a.link.received(1, bytes.subarray(0, 3), 0);
   assert.deepEqual(sends(half), []);
   const rest = a.link.received(1, bytes.subarray(3, 9), 0);
@@ -1005,8 +1060,8 @@ test("P: put-back and fault leave the link final, delivered and closed, whatever
       const a = rig();
       a.link.start(0);
       a.hello(0);
-      const bad = { ...a.s.wire.head(), sig: fill(1, 64) };
-      if (!frame) a.give(1, [a.s.wire.served()], 1);
+      const bad = a.s.wire.head(undefined, fill(1)); // not the running hash of the items
+      if (!frame) a.give(1, [a.s.wire.served(), ...a.read().slice(0, -1)], 1);
       const first = a.chunk(1, frame ? [frame] : [bad], 1);
       assert.deepEqual(dos(first).at(-1), "persist");
       const rest = a.link.persisted(ok, 2);
@@ -1061,13 +1116,21 @@ test("N1: a call the link ignores still gives the wake of a live link", () => {
   a.give(1, [{ type: "refused", reason: 3 }], 10);
   assert.deepEqual(a.link.closed(1, 11), [{ do: "wake", at: 1010 }], "an old token's closed");
   assert.deepEqual(a.link.received(1, new Uint8Array([0]), 12), [{ do: "wake", at: 1010 }]);
-  assert.deepEqual(a.link.opened(1, BINDING, 13), [{ do: "wake", at: 1010 }]);
+  assert.deepEqual(a.link.opened(1, BINDING, RELAY_BINDING, 13), [{ do: "wake", at: 1010 }]);
   assert.deepEqual(a.link.persisted(true, 14), [{ do: "wake", at: 1010 }], "a stale persisted");
   const b = rig();
   b.link.start(0);
-  assert.deepEqual(b.link.opened(9, BINDING, 1), [{ do: "wake", at: 30_000 }], "an unknown token");
+  assert.deepEqual(
+    b.link.opened(9, BINDING, RELAY_BINDING, 1),
+    [{ do: "wake", at: 30_000 }],
+    "an unknown token",
+  );
   b.hello(0);
-  assert.deepEqual(b.link.opened(1, BINDING, 2), [{ do: "wake", at: 30_000 }], "opened twice");
+  assert.deepEqual(
+    b.link.opened(1, BINDING, RELAY_BINDING, 2),
+    [{ do: "wake", at: 30_000 }],
+    "opened twice",
+  );
 });
 
 test("N2: a call that emits a persist ends with it, and persisted gives the rest in the order connection.ts acts", () => {
@@ -1091,7 +1154,7 @@ test("pre-start: before start only start and stop act, and no wake exists", () =
   assert.equal(a.link.state, "unstarted");
   assert.deepEqual(a.link.networkUp(0), []);
   assert.deepEqual(a.link.tick(0), []);
-  assert.deepEqual(a.link.opened(1, BINDING, 0), []);
+  assert.deepEqual(a.link.opened(1, BINDING, RELAY_BINDING, 0), []);
   assert.deepEqual(a.link.received(1, new Uint8Array([0]), 0), []);
   assert.deepEqual(a.link.closed(1, 0), []);
   assert.deepEqual(a.link.persisted(true, 0), []);
@@ -1103,7 +1166,7 @@ test("pre-start: before start only start and stop act, and no wake exists", () =
   assert.equal(b.link.state, "stopped");
 });
 
-test("a head read again with a fresh signature is the same head: nothing to persist", () => {
+test("a head read again is the same head: nothing to persist", () => {
   const a = rig();
   a.toRest(0);
   a.link.closed(1, 1);
@@ -1153,9 +1216,9 @@ test("a throw with an empty message, or none, still closes the connection", () =
       kept: newKept(),
     });
     link.start(0);
-    link.opened(1, BINDING, 0);
-    const fx = link.received(1, encodeFrame({ type: "hello", relayNonce: NONCE }, false), 0);
-    assert.deepEqual(dos(fx), ["close", "wake"]);
+    link.opened(1, BINDING, RELAY_BINDING, 0);
+    const fx = link.received(1, encodeFrame(helloOf(a.s), false), 0);
+    assert.deepEqual(dos(fx), ["relay-proof", "close", "wake"]);
     assert.equal(link.state, "waiting");
   }
 });
@@ -1169,7 +1232,7 @@ test("contract: while a persist is held every call but persisted and stop throws
   const calls = [
     () => a.link.received(1, new Uint8Array([0]), 2),
     () => a.link.closed(1, 2),
-    () => a.link.opened(1, BINDING, 2),
+    () => a.link.opened(1, BINDING, RELAY_BINDING, 2),
     () => a.link.tick(2),
     () => a.link.networkUp(2),
     () => a.link.submit(1, item.signed, item.sig, 2),
@@ -1199,7 +1262,7 @@ test("contract: stop while a persist is held drops the rest of its call and answ
 test("token: a closed, opened or received for conn 0 changes nothing before start, after stop or while waiting", () => {
   const a = rig();
   assert.deepEqual(a.link.closed(0, 1), []);
-  assert.deepEqual(a.link.opened(0, BINDING, 1), []);
+  assert.deepEqual(a.link.opened(0, BINDING, RELAY_BINDING, 1), []);
   assert.deepEqual(a.link.received(0, new Uint8Array([0]), 1), []);
   assert.equal(a.link.state, "unstarted");
   a.link.stop(2);
@@ -1497,7 +1560,7 @@ test("device pairing 3.5.7 an enrol that cannot be framed is refused at construc
   const bad = [
     { ...ENROL, secret: fill(3, 31) },
     { ...ENROL, sig: fill(2, 63) },
-    { ...ENROL, signed: fill(1, 5000) },
+    { ...ENROL, signed: fill(1, 16_384) },
     { ...ENROL, signed: "x" },
   ];
   for (const enrol of bad) {
@@ -1906,7 +1969,7 @@ test("a kept with no fed names is not written again by a start that read nothing
   a.toRest(0);
   const { ids, items, head, putBack } = copyKept(a.link.reading.kept);
   // As a store gives it back, with no name fed.
-  const old = keptOf(platform, a.s.wire.key.keys.signing, {
+  const old = keptOf(a.s.wire.key.id, {
     ids,
     items,
     head: head && storedHead(head),
@@ -2034,7 +2097,7 @@ test("design 4.2 a get is busy while the link is not reading or at rest and befo
   a.note(a.link.start(0));
   a.hello(0);
   assert.equal(a.link.get([at], 0), "busy", "proving");
-  a.give(1, [s.wire.served(), ...s.wire.readLight().slice(0, 3)], 0);
+  a.give(1, [s.wire.served(), ...s.wire.readLight().slice(0, 2)], 0);
   assert.equal(a.link.get([at], 0), "busy", "the first pass has not rested");
   a.give(1, s.wire.readLight(a.link.reading.cursor), 0);
   assert.equal(a.link.get([], 0), "bad-input", "an empty list");
@@ -2520,4 +2583,103 @@ test("a store persist that fails while no connection is up drops nothing: the li
   const failed = a.link.persisted(false, 2);
   assert.deepEqual(dos(failed), [], "no connection to close, and no wait to start");
   assert.equal(a.link.state, "stopped");
+});
+
+test("entry 4: an app's link sends invite at once at rest or with its first watch, again on each new connection, and never once dropped", () => {
+  const hashed = fill(0x41);
+  const invites = (fx: Effect[]) => sends(fx).filter((f) => f.type === "invite");
+  const a = appRig();
+  a.link.start(0);
+  a.hello(0);
+  assert.deepEqual(invites(a.link.invite(hashed)), [], "not before a rest");
+  const rested = a.give(1, [a.s.wire.served(), ...a.read()], 1);
+  assert.deepEqual(invites(rested), [{ type: "invite", hashed }]);
+  assert.deepEqual(invites(a.link.invite(hashed)), [{ type: "invite", hashed }], "at once at rest");
+
+  const asked = { type: "invite-is", hashed, box: fill(5, 100) } as const;
+  assert.deepEqual(
+    a.give(1, [asked], 2).filter((e) => e.do === "invite-is"),
+    [{ do: "invite-is", hashed, box: asked.box }],
+  );
+  assert.equal(a.link.state, "rest");
+
+  a.link.closed(1, 3);
+  assert.deepEqual(sends(a.link.invite(hashed)), [], "no connection to send it on");
+  assert.deepEqual(invites(restAgain(a, 2, 2000)), [{ type: "invite", hashed }]);
+
+  a.link.invite(undefined);
+  a.link.closed(2, 3000);
+  assert.deepEqual(invites(restAgain(a, 3, 6000)), []);
+});
+
+test("messages rule 7: at an entry of a newer form the link says so once, stores no fault, and dials again only after ASK", () => {
+  const a = rig();
+  a.toRest(0);
+  const from = a.s.wire.items.length;
+  const removal = a.s.alice.remove(a.s.log, a.s.bot);
+  a.s.wire.put(1, signedBy(a.s.alice.first, new Uint8Array([...removal.signed, 0])));
+  const fx = a.give(1, a.s.wire.push(from), 100);
+  assert.deepEqual(
+    fx.flatMap((e) => (e.do === "deliver" ? [e.out.do] : [])),
+    ["update-needed"],
+  );
+  assert.deepEqual(
+    fx.filter((e) => e.do === "persist"),
+    [],
+  );
+  assert.ok(dos(fx).includes("close"));
+  assert.equal(a.link.state, "waiting");
+  assert.deepEqual(dials(a.link.networkUp(200)), [], "a network change cuts no such wait");
+  assert.deepEqual(dials(a.link.tick(600_099)), []);
+  assert.equal(dials(a.link.tick(600_100)).length, 1);
+});
+
+test("messages rule 6: a link given its version says it just before its proof, after an enrolment, on every connection", () => {
+  const item = scene().alice.genesis;
+  const enrol = { secret: fill(5), signed: item.signed, sig: item.sig };
+  const a = rig({ version: "0.23.0", enrol });
+  a.link.start(0);
+  const first = sends(a.hello(0));
+  assert.deepEqual(
+    first.map((f) => f.type),
+    ["enrol", "my-version", "prove-active"],
+  );
+  assert.deepEqual(first[1], { type: "my-version", version: "0.23.0" });
+  a.link.closed(1, 1);
+  a.link.tick(1001);
+  assert.deepEqual(
+    sends(a.hello(1001, 2)).map((f) => f.type),
+    ["enrol", "my-version", "prove-active"],
+  );
+});
+
+test("messages rule 6: a link given no version, or one no frame can carry, says none", () => {
+  for (const version of [undefined, "1.2.3+build", ""]) {
+    const a = rig(version === undefined ? {} : { version });
+    a.link.start(0);
+    assert.deepEqual(
+      sends(a.hello(0)).map((f) => f.type),
+      ["prove-active"],
+      String(version),
+    );
+  }
+});
+
+test("messages rule 6: refused for its version, the link says so, stores nothing, and asks again after ASK", () => {
+  const a = rig({ version: "0.22.0" });
+  a.link.start(0);
+  a.hello(0);
+  const fx = a.give(1, [{ type: "refused", reason: 7 }], 10);
+  assert.deepEqual(
+    fx.flatMap((e) => (e.do === "deliver" ? [e.out] : [])),
+    [{ do: "refused", reason: 7 }],
+  );
+  assert.deepEqual(
+    fx.filter((e) => e.do === "persist"),
+    [],
+  );
+  assert.equal(a.link.state, "waiting");
+  assert.deepEqual(dials(a.link.networkUp(20)), []);
+  assert.deepEqual(dials(a.link.tick(600_009)), []);
+  assert.equal(dials(a.link.tick(600_010)).length, 1);
 });

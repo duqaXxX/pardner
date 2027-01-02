@@ -4,30 +4,21 @@
  * a screen, it only sets a line. It lives as long as the screens do, so a Cancel or a refused value finds the form still filled.
  */
 
+import { codePoints } from "../../../../src/protocol/shape.ts";
 import type { Device, Entered, Events, HostApi, Phase, Results } from "../../../host-interface.ts";
 import { FAILED } from "../../shared/sentences.ts";
 import { held } from "../../shared/store.ts";
-import {
-  type FieldName,
-  fitName,
-  type Refused,
-  sendableSecret,
-  unsendableJoin,
-  unsendableRecover,
-  unsendableSetUp,
-} from "./fields.ts";
+import { type FieldName, fitName, type Refused, unsendableRecover } from "./fields.ts";
 import { isBlock, NOT_PASTED, readPublicPart } from "./recovery.ts";
 
 export type PairingHost = Pick<
   HostApi,
   | "appInfo"
-  | "setUp"
-  | "join"
-  | "retypeSecret"
+  | "enterText"
+  | "confirmEntry"
   | "cancel"
   | "pairAgain"
   | "retry"
-  | "writeClipboard"
   | "recover"
   | "answerDevices"
   | "answerNewKey"
@@ -37,15 +28,15 @@ export type PairingHost = Pick<
   | "earlierKey"
   | "giveUp"
 > &
-  // The iPhone's alone: its join form scans a code, and its pairing string goes to the share sheet.
-  Partial<Pick<HostApi, "shareText" | "scanCode" | "readJoinCode">>;
+  // The iPhone's alone: its first screen scans a text's QR code.
+  Partial<Pick<HostApi, "scanCode">>;
 
 /** What the screens read of the link: `relay` is the last one it named. */
 export interface PairingLink {
   readonly phase: Phase;
   readonly light: Events["link:light"];
   readonly reachable: boolean;
-  readonly relay?: { readonly address: string; readonly key: string };
+  readonly relay?: Readonly<NonNullable<Events["link:relay"]["relay"]>>;
 }
 
 interface LinkStore {
@@ -58,14 +49,13 @@ export type CancelNote =
 
 export interface PairingState {
   readonly link: PairingLink;
-  readonly page: "first" | "first-device" | "join" | "recover";
+  readonly page: "first" | "name" | "recover";
   readonly values: Readonly<Record<FieldName, string>>;
-  /** A request of a form or of the retyped secret is on its way. */
+  /** A request of a form is on its way. */
   readonly working: boolean;
   readonly refused?: Refused | undefined;
   /** A line of a form that belongs to no field. */
   readonly problem?: string | undefined;
-  readonly retypeProblem?: string | undefined;
   readonly note?: CancelNote | undefined;
   readonly pairAgainFailed: boolean;
   /** The past last waited on an earlier recovery key: the key asked for next is one. */
@@ -78,35 +68,21 @@ export interface PairingState {
   readonly scans?: true;
 }
 
-type Form = "setUp" | "join";
-const CANNOT_START = { setUp: "Setup cannot start now.", join: "Joining cannot start now." };
-const STOPPED = {
-  setUp: "Setup was stopped before it finished. Nothing was kept; start again.",
-  join: "Joining was stopped before it finished. Nothing was kept; start again.",
-};
-const NOT_A_SECRET = "The enrolment secret is 64 hexadecimal characters.";
-/** Why a scan filled nothing. */
+const STOPPED = "Setup was stopped before it finished. Nothing was kept; start again.";
+const DECLINED = "Nothing was kept. Look at the list of devices on your other device.";
+/** Why a scan read nothing. */
 const NO_SCAN = {
   denied:
-    "Pardner cannot use the camera. Allow it in the Settings app, under Pardner, or paste the three values.",
-  unavailable: "The camera cannot scan now. Paste the three values.",
-  "not-a-code":
-    "That code does not hold the three values. Scan the code your other device shows under Add a device, or paste them.",
+    "Pardner cannot use the camera. Allow it in the Settings app, under Pardner, or paste the text.",
+  unavailable: "The camera cannot scan now. Paste the text.",
 };
 
 const EMPTY: Record<FieldName, string> = {
-  address: "",
-  relayKey: "",
-  secret: "",
+  entry: "",
   name: "",
-  joinAddress: "",
-  joinKey: "",
-  person: "",
-  joinName: "",
   recoverPerson: "",
   recoverAddress: "",
   recoverKey: "",
-  retyped: "",
 };
 
 /** A first device's setup or a join runs; a recovery's sheet is not one. */
@@ -139,11 +115,7 @@ function waits({ earlier, givingUp }: PairingState, phase: Phase) {
 }
 
 /** What a change from `before` to the link's new phase does to what is kept. */
-function moved(
-  state: PairingState,
-  before: Phase,
-  { phase, relay }: PairingLink,
-): Partial<PairingState> {
+function moved(state: PairingState, before: Phase, { phase }: PairingLink): Partial<PairingState> {
   let { page, values } = state;
   if (phase.is === "unpaired") {
     // A setup that ended unpaired (a declined sheet, a failure) stays on its form, where its line is drawn. A note says the link
@@ -151,27 +123,23 @@ function moved(
     const stays =
       before.is === "unpaired" || ((settingUp(before) || recovering(before)) && !phase.note);
     if (!stays) page = "first";
-    // A setup cancelled from its wait reopens the form with that relay, to type it again.
-    if (before.is === "enrolling" && relay) {
-      page = "first-device";
-      values = { ...values, address: relay.address, relayKey: relay.key };
-    }
   }
   // The recovery's form and what was typed in it do not outlive the recovery.
   if (!KEEPS_RECOVERY.has(phase.is)) {
     if (page === "recover") page = "first";
     values = { ...values, recoverPerson: "", recoverAddress: "", recoverKey: "" };
   }
-  const enrolling = phase.is === "enrolling";
   const keepsLines = settingUp(phase) || (phase.is === "unpaired" && page === state.page);
+  // Back from a setup, the answer says whether the text was taken.
+  const back = settingUp(before) && phase.is === "unpaired";
   return {
     ...waits(state, phase),
     page,
-    values: enrolling ? values : { ...values, retyped: "" },
+    // The text holds a secret: it does not outlive the screen it was typed on.
+    values: before.is === phase.is || settingUp(phase) || back ? values : { ...values, entry: "" },
     note: undefined,
     pairAgainFailed: false,
     choosing: undefined, // a list belongs to the question it opened from
-    ...(!enrolling && { retypeProblem: undefined }),
     ...(!keepsLines && { refused: undefined, problem: undefined }),
   };
 }
@@ -213,36 +181,36 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     put({ link: next, ...change });
   }
 
-  /** What `pairing:set-up` or `pairing:join` answered; `undefined`, the request itself failed. */
-  function answered(form: Form, answer: Entered | undefined) {
-    const { phase } = state.get().link;
-    // The secret is dropped once the link has had it, or when it is what was refused. A link not ready once the phase is no longer
-    // `unpaired` had it: its process ended under the setup.
-    const keeps =
-      answer?.refused !== undefined &&
-      answer.refused !== "enrolmentSecret" &&
-      (answer.refused !== "notReady" || phase.is === "unpaired");
-    const values = form === "setUp" && !keeps ? set("secret", "") : state.get().values;
-    // Elsewhere the phase's own sentence says what happened and what to do next.
-    if (phase.is !== "unpaired" && !settingUp(phase)) return put({ working: false, values });
+  /** What `pairing:enter` answered: a first device's setup answers once the sheet did. */
+  function entered(answer: Results["pairing:enter"] | undefined) {
+    const { link, page, values } = state.get();
+    const { phase } = link;
+    if (answer?.asksName) {
+      put({ working: false, page: "name" });
+      return prefill();
+    }
+    // The text holds a secret: dropped once the link took it, kept to try again.
+    const taken = answer && !answer.refused && !answer.failed && answer.retyped !== false;
+    const kept = taken ? { ...values, entry: "" } : values;
+    // Elsewhere the phase's own screen says what happened.
+    if (phase.is !== "unpaired" && phase.is !== "enrolling" && !settingUp(phase))
+      return put({ working: false, values: kept });
     let problem: string | undefined;
     if (!answer) problem = FAILED;
-    else if (answer.refused) {
-      if (answer.refused === "notReady") problem = CANNOT_START[form];
-    } else problem = answer.failed ?? (phase.is === "unpaired" ? STOPPED[form] : undefined);
-    put({ working: false, values, refused: answer?.refused, problem });
+    else if (answer.failed !== undefined) problem = answer.failed;
+    else if (answer.retyped === false)
+      problem = "The connection could not take it just now. Try again.";
+    else if (!answer.refused && phase.is === "unpaired") problem = STOPPED;
+    const next = answer?.refused === "name" ? page : "first";
+    put({ working: false, values: kept, page: next, refused: answer?.refused, problem });
   }
 
-  function retyped(answer: Results["pairing:retype-secret"] | undefined) {
-    if (state.get().link.phase.is !== "enrolling") return put({ working: false });
-    if (answer?.retyped) return put({ working: false, values: set("retyped", "") });
-    let retypeProblem: string;
-    if (!answer) retypeProblem = FAILED;
-    else if (answer.refused === "notReady")
-      retypeProblem = "Pardner is not waiting for the secret now.";
-    else if (answer.refused) retypeProblem = NOT_A_SECRET;
-    else retypeProblem = answer.failed ?? "The connection could not take it just now. Try again.";
-    put({ working: false, retypeProblem });
+  /** `pairing:enter`: a text just pasted or scanned; `name` is the person's, for the first device's. */
+  function enter(text: string, pasted: boolean, name?: string) {
+    if (state.get().working) return;
+    put({ working: true, refused: undefined, problem: undefined });
+    const asked = { text, pasted, ...(name !== undefined && { name }) };
+    void host.enterText(asked).then(entered, () => entered(undefined));
   }
 
   /** Whether the recovery's form is the screen, where its lines are drawn. */
@@ -279,31 +247,26 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     return phase.is === "recovering" && phase.step.is === "ask-devices" ? phase.step : undefined;
   };
   const earlierKey = () => ask(host.earlierKey());
-  /** The share sheet is open: it is asked for once. */
-  let sharing = false;
 
-  /** Fills an empty name with the one the machine gives, unless the person typed one meanwhile. */
-  function prefill(field: "name" | "joinName", of: "userName" | "computerName") {
-    if (state.get().values[field]) return;
+  /** Fills an empty name with the user's, unless the person typed one meanwhile. */
+  function prefill() {
+    if (state.get().values.name) return;
     void host
       .appInfo()
       .then((info) => {
-        if (!state.get().values[field]) put({ values: set(field, fitName(info[of])) });
+        if (!state.get().values.name) put({ values: set("name", fitName(info.userName)) });
       })
       .catch(() => {});
   }
 
-  /** What a scan ends in: the three fields filled, a line that says why not, or nothing for a scanner closed. */
-  async function scanned(): Promise<Partial<PairingState>> {
-    const outcome = await host.scanCode?.();
-    if (!outcome || outcome.is === "cancelled") return {};
-    if (outcome.is !== "scanned") return { problem: NO_SCAN[outcome.is] };
-    const read = await host.readJoinCode?.({ text: outcome.text });
-    if (!read) return { problem: NO_SCAN["not-a-code"] };
-    const { address, relayKey, person } = read;
-    return {
-      values: { ...state.get().values, joinAddress: address, joinKey: relayKey, person },
-    };
+  /** What a scan ends in, kept only while the first screen is still the screen. */
+  function scanned(outcome: Awaited<ReturnType<HostApi["scanCode"]>> | undefined) {
+    const { page, link } = state.get();
+    put({ working: false });
+    if (page !== "first" || link.phase.is !== "unpaired") return;
+    if (outcome?.is === "scanned") enter(outcome.text, false);
+    else if (!outcome) put({ problem: FAILED });
+    else if (outcome.is !== "cancelled") put({ problem: NO_SCAN[outcome.is] });
   }
 
   return {
@@ -315,33 +278,28 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
       heard();
       return stop;
     },
-    openFirst() {
-      put({ page: "first-device" });
-      prefill("name", "userName");
-    },
-    openJoin() {
-      put({ page: "join" });
-      prefill("joinName", "computerName");
-    },
-    openRecover: () => put({ page: "recover" }),
-    /** `Scan QR code`: one scan at a time, its outcome kept only while the join form is still the screen. */
+    openRecover: () => put({ page: "recover", refused: undefined, problem: undefined }),
+    /** `Scan QR code`: one scan at a time. */
     scan() {
       if (state.get().working) return;
       put({ working: true, refused: undefined, problem: undefined });
-      const onJoin = () => state.get().page === "join" && state.get().link.phase.is === "unpaired";
-      const settled = (change: Partial<PairingState>) =>
-        put({ ...(onJoin() && change), working: false });
-      void scanned().then(settled, () => settled({ problem: FAILED }));
+      void host.scanCode?.().then(scanned, () => scanned(undefined));
     },
-    /** `Share…`: the pairing string in the system's share sheet. */
-    share() {
-      const { phase } = state.get().link;
-      if (phase.is !== "joining" || sharing) return;
-      sharing = true;
-      const closed = () => {
-        sharing = false;
-      };
-      void host.shareText?.({ text: phase.pairingString }).then(closed, closed);
+    /** `Continue`: the text of the field, on the name page with the name. */
+    enter() {
+      const { page, values } = state.get();
+      if (page !== "name") return enter(values.entry, true);
+      const name = values.name.trim();
+      if (!name || !codePoints(64).is(name)) return put({ refused: "name", problem: undefined });
+      enter(values.entry, true, name);
+    },
+    confirmEntry: () => ask(host.confirmEntry()),
+    /** `No`: the keys and the text are erased, and the first screen says where to look. */
+    decline() {
+      void host.cancel({ confirmedUnreachable: false }).then(
+        (answer) => answer.is === "erased" && put({ problem: DECLINED }),
+        () => {},
+      );
     },
     /**
      * Text pasted into a field of the recovery's form. True when it is a block of lines, which fills the three fields or says why
@@ -422,52 +380,10 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     },
     /** The first screen again, with no secret kept. */
     back: () =>
-      put({ page: "first", values: set("secret", ""), refused: undefined, problem: undefined }),
-    /** Typing in a field takes back its form's lines; emptying a secret keeps the line that says why it was refused. */
-    edit(field: FieldName, value: string) {
-      const values = set(field, value);
-      if (field === "retyped") return put({ values, ...(value && { retypeProblem: undefined }) });
-      if (field === "secret" && !value) return put({ values });
-      put({ values, refused: undefined, problem: undefined });
-    },
-    setUp() {
-      if (state.get().working) return;
-      const { address, relayKey, secret } = state.get().values;
-      const name = state.get().values.name.trim();
-      const refused = unsendableSetUp({ address, relayKey, secret, name });
-      if (refused) {
-        const values = refused === "enrolmentSecret" ? set("secret", "") : state.get().values;
-        return put({ values, refused, problem: undefined });
-      }
-      put({ working: true, refused: undefined, problem: undefined });
-      void host.setUp({ address, relayKey, secret, ...(name && { name }) }).then(
-        (answer) => answered("setUp", answer),
-        () => answered("setUp", undefined),
-      );
-    },
-    join() {
-      if (state.get().working) return;
-      const {
-        joinAddress: address,
-        joinKey: relayKey,
-        person,
-        joinName: name,
-      } = state.get().values;
-      const refused = unsendableJoin({ address, relayKey, person, name });
-      if (refused) return put({ refused, problem: undefined });
-      put({ working: true, refused: undefined, problem: undefined });
-      void host.join({ address, relayKey, person, name }).then(
-        (answer) => answered("join", answer),
-        () => answered("join", undefined),
-      );
-    },
-    retype() {
-      if (state.get().working) return;
-      const text = state.get().values.retyped;
-      if (!sendableSecret(text)) return put({ retypeProblem: NOT_A_SECRET });
-      put({ working: true, retypeProblem: undefined });
-      void host.retypeSecret({ text }).then(retyped, () => retyped(undefined));
-    },
+      put({ page: "first", values: set("entry", ""), refused: undefined, problem: undefined }),
+    /** Typing in a field takes back its form's lines. */
+    edit: (field: FieldName, value: string) =>
+      put({ values: set(field, value), refused: undefined, problem: undefined }),
     /** The answer's note is said only while the phase is the one the cancel was asked in. */
     cancel(confirmedUnreachable = false) {
       const still = inPhase();
@@ -497,12 +413,6 @@ export function createPairing(host: PairingHost, link: LinkStore, device?: Devic
     },
     retry() {
       void host.retry().catch(() => {});
-    },
-    /** Copies the pairing string of the joining screen. */
-    copy() {
-      const { phase } = state.get().link;
-      if (phase.is === "joining")
-        void host.writeClipboard({ text: phase.pairingString }).catch(() => {});
     },
   };
 }

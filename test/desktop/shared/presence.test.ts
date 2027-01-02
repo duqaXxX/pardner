@@ -28,7 +28,6 @@ function lists(): (DevicesState | undefined)[] {
     position,
     active: pick(3) > 0,
     isThisMac: false,
-    onlyHolderEpochs: 0,
     addedWhileRemoving: false,
     isEarlierKeys: false,
   });

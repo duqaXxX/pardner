@@ -289,7 +289,7 @@ test("neither the stop, nor the close, nor a lost process says a marked thread's
     agent.next(say("Ready."));
     await session.submit("hello", null, undefined, "msg-1");
     await until("idle", () => agent.sessions[0]?.prompts.length === 1 && !session.busy);
-    await session.switchPlan(true);
+    await session.ask({ plan: true });
     agent.next(say("Planning."), hold());
     await session.submit("plan it", null, undefined, "msg-2");
     await until("the turn holds", () => agent.sessions[0]?.holding === true);

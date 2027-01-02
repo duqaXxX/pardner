@@ -6,7 +6,6 @@
  * (transition design 4.3's marker check).
  */
 import assert from "node:assert/strict";
-import { createECDH } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -16,7 +15,7 @@ import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { literal } from "../window/page-driver.ts";
 import { waitFor } from "../window/wait.ts";
 import { blobs, openApp } from "./app-driver.ts";
-import { light, phase, reading, view } from "./page-side.ts";
+import { firstText, light, phase, reading, view } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
@@ -143,6 +142,15 @@ const paired = async (app: App) => {
   );
 };
 
+/** The relay's text pasted on the first screen and the name given, up to the recovery key's sheet. */
+async function enter(app: App, text: string) {
+  await fill(app, "Paste the text", text);
+  await press(app, "Continue");
+  await shows(app, "What is your name?");
+  await fill(app, "Your name", "Alice");
+  await press(app, "Continue");
+}
+
 test("the pairing's screens set up a first device on a fresh relay", {
   skip,
   timeout: 600_000,
@@ -151,13 +159,8 @@ test("the pairing's screens set up a first device on a fresh relay", {
   const app = openApp(t);
   await app.launched();
   const from = await app.mark();
-  await press(app, "This is my first device");
-  await shows(app, "Your first device");
-  await fill(app, "Relay address", form.address);
-  await fill(app, "Relay public key", form.relayKey);
-  await fill(app, "Enrolment secret", form.secret);
-  await fill(app, "Your name", "Alice");
-  await press(app, "Set up");
+  await shows(app, "Welcome to Pardner");
+  await enter(app, firstText(form));
   const secret = await confirmSheet(app, from);
   await app.until("paired", phase("paired"), from, 60_000);
   await paired(app);
@@ -168,7 +171,7 @@ test("the pairing's screens set up a first device on a fresh relay", {
   assert.deepEqual(holding(app.userData, forms(secret)), [], "the recovery key is on no disk");
 });
 
-test("the screens ask a refused secret again, and a cancel from it reopens the form filled", {
+test("the screens ask a refused secret's text again, and a cancel from it reopens the first screen", {
   skip,
   timeout: 600_000,
 }, async (t) => {
@@ -176,26 +179,19 @@ test("the screens ask a refused secret again, and a cancel from it reopens the f
   const app = openApp(t);
   await app.launched();
   const from = await app.mark();
-  await press(app, "This is my first device");
-  await fill(app, "Relay address", form.address);
-  await fill(app, "Relay public key", form.relayKey);
-  await fill(app, "Enrolment secret", "00".repeat(32));
-  await press(app, "Set up");
+  await enter(app, firstText({ ...form, secret: "00".repeat(32) }));
   await confirmSheet(app, from);
-  await shows(app, "The relay did not take the enrolment secret");
-  // After a refusal it erases at once; the link says the relay is gone before it says the phase.
+  await shows(app, "Paste your relay's text again");
+  // After a refusal it erases at once; the text holds a secret and is not kept.
   await press(app, "Cancel");
-  await shows(app, "Your first device");
-  assert.equal(await held(app, "Relay address"), form.address);
-  assert.equal(await held(app, "Relay public key"), form.relayKey);
-  assert.equal(await held(app, "Enrolment secret"), "");
+  await shows(app, "Welcome to Pardner");
+  assert.equal(await held(app, "Paste the text"), "");
   const again = await app.mark();
-  await fill(app, "Enrolment secret", "11".repeat(32));
-  await press(app, "Set up");
+  await enter(app, firstText({ ...form, secret: "11".repeat(32) }));
   await confirmSheet(app, again);
-  await shows(app, "The relay did not take the enrolment secret");
-  await fill(app, "Enrolment secret", form.secret);
-  await press(app, "Send the secret");
+  await shows(app, "Paste your relay's text again");
+  await fill(app, "Paste the text", firstText(form));
+  await press(app, "Continue");
   await app.until("paired", phase("paired"), again, 60_000);
   await paired(app);
   await app.close();
@@ -227,7 +223,7 @@ test("a second app recovers through the screens with the recovery key and ends d
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); })()`,
   );
   assert.equal(await held(app, "Relay address"), form.address);
-  assert.equal(await held(app, "Relay public key"), form.relayKey);
+  assert.equal(await held(app, "Relay key"), form.relayKey);
   await press(app, "Continue");
   await shows(app, "Type your recovery key");
   await waitFor("the typed field focused", () =>
@@ -311,7 +307,7 @@ test("a page sets up a first device on a fresh relay, and a restarted app stays 
   assert.deepEqual(keyBlobs(first.userData), keys, "no key was made again");
 });
 
-test("a refused enrolment secret is asked for again, and the retyped one pairs", {
+test("a refused enrolment secret is asked for again, and the text pasted again pairs", {
   skip,
   timeout: 600_000,
 }, async (t) => {
@@ -323,24 +319,25 @@ test("a refused enrolment secret is asked for again, and the retyped one pairs",
     (h) => phase("enrolling")(h) && h.value.asksSecret === true,
   );
   const from = await app.mark();
-  assert.deepEqual(await app.call("retypeSecret", { text: "not a secret" }), {
-    refused: "enrolmentSecret",
+  assert.deepEqual(await app.call("enterText", { text: "not a text", pasted: true }), {
+    refused: "not-a-text",
   });
-  assert.deepEqual(await app.call("retypeSecret", { text: form.secret }), { retyped: true });
+  assert.deepEqual(await app.call("enterText", { text: firstText(form), pasted: true }), {
+    retyped: true,
+  });
   await app.until("paired", phase("paired"), from);
   assert.ok(!app.heard.slice(0, asked).some(phase("paired")));
   await app.close();
   assert.equal(stored(app.userData).stage, "paired");
 });
 
-test("a relay whose key is not the one typed is refused before anything is read", {
+test("a relay whose key is not the text's is refused before anything is read", {
   skip,
   timeout: 600_000,
 }, async (t) => {
   const form = await freshRelay(t);
-  const other = createECDH("prime256v1");
   const app = openApp(t);
-  await app.setUp({ ...form, relayKey: other.generateKeys("hex") });
+  await app.setUp({ ...form, relayKey: "ab".repeat(32) }); // the id of another relay's key
   await app.until("the light of another key", light("other-key"));
   await app.until("the relay unreached", reading("unreached"));
   await app.until(

@@ -17,7 +17,6 @@ import type { Decision } from "../../protocol/bot-reader.ts";
 import { ascii, bytesEqual, isBytes, isCount, noBytes } from "../../protocol/bytes.ts";
 import type { Fed } from "../../protocol/deleted.ts";
 import { type DeviceKeys, idKey } from "../../protocol/device-log.ts";
-import type { EpochClock } from "../../protocol/epochs.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { OutboxItem } from "../../protocol/outbox.ts";
 import type { Bytes, Platform } from "../../protocol/platform.ts";
@@ -52,7 +51,7 @@ export interface Identity {
 
 /** The identity of a pairing's keys, hashed by `platform`. */
 export const identityOf = (platform: Platform, device: DeviceKeys, relay: Bytes): Identity => ({
-  device: deviceId(platform, device.signing, device.receiving),
+  device: deviceId(platform, device),
   relay,
 });
 
@@ -69,10 +68,13 @@ export interface Saved extends Identity {
    * the file; its bytes are the blob file `blobs/<id hex>` (design G 3.5), and `blob` is empty.
    */
   outboxes: Map<string, OutboxItem[]>;
-  /** The channels where the bot met a relay fault: stored until a new pairing (row N2). */
-  faults: Set<string>;
-  clocks: Map<string, EpochClock>;
 }
+
+/** Whether a store stops its bot from dialing until a new pairing. */
+export const dialsNoMore = (saved: Saved): boolean => saved.fault || saved.kept.putBack;
+
+const sameBot = (a: Identity, b: Identity) =>
+  bytesEqual(a.device, b.device) && bytesEqual(a.relay, b.relay);
 
 /** What the appended files held at the start. The reading and `BotReader` take them over and go on with them: the store keeps no copy. */
 export interface Lists {
@@ -110,13 +112,11 @@ const fresh = (who: Identity): Saved => ({
   incarnation: undefined,
   fault: false,
   outboxes: new Map(),
-  faults: new Set(),
-  clocks: new Map(),
 });
 
 const HEX = /^(?:[0-9a-f]{2})*$/;
 
-// Bytes, maps and sets are tagged so that the file holds what the protocol's own types hold. The
+// Bytes and maps are tagged so that the file holds what the protocol's own types hold. The
 // replacer reads the holder's raw value: a Node Buffer would otherwise reach it through `toJSON`.
 function encode(saved: Saved, files: Files): string {
   check(saved);
@@ -137,7 +137,6 @@ function encode(saved: Saved, files: Files): string {
       const raw = this[key];
       if (isBytes(raw)) return { $hex: toHex(raw) };
       if (raw instanceof Map) return { $map: [...raw] };
-      if (raw instanceof Set) return { $set: [...raw] };
       return value;
     },
   );
@@ -171,7 +170,9 @@ function check(saved: Saved): void {
       if (
         !isRecord(item) ||
         !isBytes(item.name) ||
-        !Number.isInteger(item.kind) ||
+        !Number.isInteger(item.type) ||
+        !Number.isInteger(item.topic) ||
+        typeof item.closes !== "boolean" ||
         !text(item.content) ||
         !Array.isArray(item.files) ||
         !item.files.every(
@@ -197,16 +198,6 @@ function check(saved: Saved): void {
       )
         bad("outbox item");
     }
-  }
-  for (const channel of saved.faults) if (!text(channel)) bad("fault");
-  for (const [channel, clock] of saved.clocks) {
-    if (
-      !text(channel) ||
-      !isRecord(clock) ||
-      !isBytes(clock.epoch) ||
-      !Number.isFinite(clock.since)
-    )
-      bad("clock");
   }
 }
 
@@ -237,21 +228,15 @@ interface Content {
 /** Throws for anything but what a store of this version writes. */
 function decode(content: string): Content {
   const read = JSON.parse(content, (_key, value: unknown) => {
-    const tagged = value as { $hex?: unknown; $map?: unknown; $set?: unknown } | null;
+    const tagged = value as { $hex?: unknown; $map?: unknown } | null;
     if (text(tagged?.$hex)) {
       if (!HEX.test(tagged.$hex)) throw new Error("bad hex");
       return Uint8Array.from(Buffer.from(tagged.$hex, "hex"));
     }
     if (Array.isArray(tagged?.$map)) return new Map(tagged.$map as [unknown, unknown][]);
-    if (Array.isArray(tagged?.$set)) return new Set(tagged.$set);
     return value;
   }) as Saved & { version?: unknown; count?: Counts };
-  if (
-    !isRecord(read) ||
-    !(read.outboxes instanceof Map) ||
-    !(read.faults instanceof Set) ||
-    !(read.clocks instanceof Map)
-  ) {
+  if (!isRecord(read) || !(read.outboxes instanceof Map)) {
     throw new Error("wrong shape");
   }
   for (const items of read.outboxes.values())
@@ -393,6 +378,27 @@ function writeOrRefuse(directory: string, { saved, files }: Loaded): void {
   }
 }
 
+/**
+ * Whether the bot `who` goes on with the store of `directory` (entry design 8): not with one that does not parse or dials
+ * no more. One of another identity is reset at the start (row N1), so what it holds does not count. A file that cannot be
+ * read throws; nothing is written.
+ */
+export function storeOpens(directory: string, who?: Identity): boolean {
+  const opens = ifParsed(() => {
+    const saved = load(directory)?.saved;
+    if (!saved) decidedOf(directory);
+    return !saved || !who || !sameBot(saved, who) || !dialsNoMore(saved);
+  });
+  return opens ?? false;
+}
+
+/** A store that keeps nothing, for a connection that only asks the relay what a bot's keys are to it. */
+export const unkept = (who: Identity): Pick<Store, "saved" | "lists" | "change"> => ({
+  saved: fresh(who),
+  lists: { ids: new Records(ID_SIZE), items: new Records(ITEM_SIZE), decided: new Map() },
+  change: async () => {},
+});
+
 /** One writer: every change goes through `change`, one write at a time, and its size does not depend on how much history there is. */
 export class Store {
   readonly saved: Saved;
@@ -418,8 +424,7 @@ export class Store {
   static open(directory: string, who: Identity, log: (line: string) => void = () => {}): Store {
     const loaded = load(directory) ?? empty(directory, who, decidedOf(directory));
     for (const line of loaded.short) log(line);
-    const { device, relay } = loaded.saved;
-    if (!bytesEqual(device, who.device) || !bytesEqual(relay, who.relay))
+    if (!sameBot(loaded.saved, who))
       return new Store(directory, resetStore(directory, who, loaded));
     // Before anything is appended to the files, `store.json` counts what they hold: else a first write cut half way would leave its records to count.
     if (!loaded.counted) writeOrRefuse(directory, loaded);

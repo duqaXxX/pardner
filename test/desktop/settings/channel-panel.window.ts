@@ -41,7 +41,7 @@ const OFFERED =
 
 /** The words a bot said in the channel: its folder, and what its new threads start with. */
 const state = (folder: string, more: object = {}, from = MINI): ViewOptions => ({
-  kind: 8,
+  row: "channel",
   sender: from,
   name: from,
   position: from,
@@ -167,22 +167,13 @@ test("Change opens the set-up of that bot, to change it; Return alone opens noth
 });
 
 // Before the device list there is no card to press: `channel-model.test.ts` holds that case.
-test("Change is off for a removed bot and a faulted channel", async () => {
+test("Change is off for a removed bot", async () => {
   await open([state(API), state(under("apps/web"), {}, GONE)]);
   await cards(2);
   await disabled(CHANGE, false);
   const gone = `button[aria-label='Change ${hexOf(GONE, 4)}']`;
   await disabled(gone, true);
   await page.click(gone);
-  await page.emit("link:channels", {
-    outboxes: {},
-    faulted: [CHANNEL_ID],
-    unreadable: [],
-    undelivered: {},
-  });
-  await disabled(CHANGE, true);
-  await page.click(CHANGE);
-  await cards(2);
   assert.deepEqual(await asked(page, "openWindow"), []);
 });
 
@@ -224,16 +215,9 @@ test("a bot not set up here is offered, and Set up opens its first set-up with n
   assert.deepEqual(await problems(page), []);
 });
 
-test("once the bot has a folder its offer becomes a card, and a faulted channel turns Set up off", async () => {
+test("once the bot has a folder its offer becomes a card", async () => {
   await open([], { root: true });
   await offers(1);
-  await page.emit("link:channels", {
-    outboxes: {},
-    faulted: [CHANNEL_ID],
-    unreadable: [],
-    undelivered: {},
-  });
-  await disabled(SET_UP, true);
   await open([state(API)], { root: true });
   await cards(1);
   await offers(0);

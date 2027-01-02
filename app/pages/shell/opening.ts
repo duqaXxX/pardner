@@ -4,7 +4,7 @@
  * list drops a row it does not draw, with no retry.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { WorkState } from "../../../src/protocol/fields.ts";
+import type { WorkState } from "../../../src/protocol/words.ts";
 import type { OutboxItem } from "../../host-interface.ts";
 import type { Reveal, RevealRequest } from "../shared/column/reveal.ts";
 import { type History, keyOf, viewOf } from "../shared/reading/history.ts";

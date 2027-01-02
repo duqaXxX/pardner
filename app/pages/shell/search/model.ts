@@ -5,15 +5,17 @@
  * A thread's title counts only under the thread's verdict, which three verified sources give: a found root's signed `to`, a root the screens were delivered and the reading's
  * thread when it holds its root; never a stub's `to` (search by title design 2026-12-22, stub headers design R5).
  */
-import { beginsThread, KIND_TEXT } from "../../../../src/protocol/kinds.ts";
+import { beginsThread, rootRow, searched } from "../../../../src/protocol/items.ts";
+import type { RowName } from "../../../../src/protocol/table.ts";
 import type { ArgOf, Candidate, Found, HostApi, Results } from "../../../host-interface.ts";
 import { fold, matches, snippetAround } from "../../shared/match.ts";
+import { endsReading } from "../../shared/reading/history.ts";
 import { type Hex, isRecord, readBytesId, readRef, refKey } from "../../shared/reading/ids.ts";
 import { readMessage } from "../../shared/reading/message.ts";
 import type { ReadingStore } from "../../shared/reading/store.ts";
 import { listenerSet } from "../../shared/store.ts";
 import { type Clock, realClock } from "./clock.ts";
-import { type Entry, entryFrom, entryOf, SEARCHED_KINDS } from "./entry.ts";
+import { type Entry, entryFrom, entryOf } from "./entry.ts";
 import { EVERYWHERE } from "./scope.ts";
 
 /** Where a search looks, as the link's `search:candidates` takes it. */
@@ -41,7 +43,7 @@ export interface SearchResult {
   readonly channel: Hex;
   /** The key of the thread's opening prompt; none for a message of the timeline. */
   readonly thread?: string;
-  readonly kind: number;
+  readonly row: RowName;
   readonly time: number;
   /** The words around the first match, cut to a line. */
   readonly snippet: string;
@@ -363,7 +365,7 @@ export function createSearch(options: SearchOptions): SearchStore {
   /** The roots a batch asks, whether as candidates (a prompt with no thread names its own key) or as extras, that no verdict decided yet. */
   function rootsOf(batch: Batch): Root[] {
     const own = batch.cands
-      .filter(beginsThread)
+      .filter((c) => rootRow(c.row, c.thread))
       .map((c): Root => ({ position: c.position, channel: c.channel, thread: c.sender + c.name }));
     return [...own, ...batch.extras].filter((r) => !verdicts.has(threadKey(r.channel, r.thread)));
   }
@@ -403,9 +405,9 @@ export function createSearch(options: SearchOptions): SearchStore {
     return { cands, extras };
   }
 
-  /** The root a kind 1 candidate of a thread owes: none when its thread has a verdict or its root is owed or out already, or the link named none. */
+  /** The root a title candidate owes: none when its thread has a verdict or its root is owed or out already, or the link named none. */
   function rootOwedBy(c: Candidate): Root | undefined {
-    if (c.kind !== KIND_TEXT || !c.thread || c.root === undefined) return undefined;
+    if (c.row !== "title" || !c.thread || c.root === undefined) return undefined;
     const thread = refKey(c.thread);
     const key = threadKey(c.channel, thread);
     if (verdictOf(c.channel, thread) || rootOut.has(key) || owed.has(key)) return undefined;
@@ -514,7 +516,7 @@ export function createSearch(options: SearchOptions): SearchStore {
         const c = inFlight.get(value.position);
         if (!c) return;
         inFlight.delete(value.position);
-        if (bot && beginsThread(c))
+        if (bot && rootRow(c.row, c.thread))
           learn({ position: c.position, channel: c.channel, thread: c.sender + c.name }, bot);
         if ("unread" in value) unsearch([c]);
         else {
@@ -591,7 +593,8 @@ export function createSearch(options: SearchOptions): SearchStore {
       if (!isRecord(view)) continue;
       if (view.do === "message") intake(view);
       else if (view.do === "deletion") touched = remove(view) || touched;
-      else if (view.do === "refused" || view.do === "put-back" || view.do === "fault") invalidate();
+      // A channel back after a refused deletion is listed again by the next run alone.
+      else if (view.do === "channel-back" || endsReading(view)) invalidate();
       else if (view.do === "incarnation" && view.changed === true) invalidate(); // tells its readers on its own
     }
     if (touched) changed();
@@ -603,8 +606,10 @@ export function createSearch(options: SearchOptions): SearchStore {
     const m = readMessage(view);
     // A root the screens were delivered names its thread's bot, signed and checked: the verdict's second source.
     if (m && beginsThread(m) && m.to !== undefined) bots.set(threadKey(m.channel, m.key), m.to);
-    if (!m || !SEARCHED_KINDS.has(m.kind) || m.body.is === "unreadable") return;
-    if (channels.has(m.channel)) cache.set(m.position, entryOf(m));
+    if (!m?.row || !searched(m.row) || m.body.is === "unreadable") return;
+    const content = isRecord(view) && typeof view.text === "string" ? view.text : undefined;
+    const entry = channels.has(m.channel) ? entryOf(m, content) : undefined;
+    if (entry) cache.set(m.position, entry);
   }
 
   /** Takes a deletion's messages out; whether it changed what a reader sees (the results, the total, the unsearched). */
@@ -749,7 +754,7 @@ export function createSearch(options: SearchOptions): SearchStore {
       name: entry.name,
       channel: entry.channel,
       ...(entry.thread !== undefined && { thread: entry.thread }),
-      kind: entry.kind,
+      row: entry.row,
       time: entry.time,
       snippet: snippetAround(entry.text, query),
       ...(entry.title && { title: true as const }),

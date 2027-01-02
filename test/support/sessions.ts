@@ -271,7 +271,7 @@ export class Harness {
     if (this.#heard.has(session)) return;
     this.#heard.add(session);
     const owner = session as unknown as Record<string, (...args: unknown[]) => unknown>;
-    for (const name of ["submit", "status", "stop", "setBypass", "switchBypass"] as const) {
+    for (const name of ["submit", "status", "stop", "ask"] as const) {
       const original = owner[name]?.bind(session);
       if (original === undefined) throw new Error(`a session has no ${name}`);
       owner[name] = (...args: unknown[]) => {

@@ -4,6 +4,7 @@
  * arrow and their reasons, the notice, the popover of the session's settings, a pending row and its dismiss, and where the row gives up its
  * hint. The logic is `card-controller.test.ts`'s. Synthetic content.
  */
+
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,8 +12,9 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { ChannelsState, DraftState, Json, OutboxItem } from "../../../app/host-interface.ts";
 import { ROW } from "../../../app/pages/composer/field/tools.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { png } from "../../support/png.ts";
-import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
+import { BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { BOT, keyOf } from "../rows/session.ts";
 import { computed, enter } from "../window/components.ts";
@@ -154,6 +156,10 @@ async function typed(text: string) {
 }
 
 // MARK: the card and its field's place
+
+/** What each control of `sent` asks, its header apart. */
+const asks = (sent: { message: Record<string, unknown> }[]) =>
+  sent.map(({ message: { channel: _, bot: _bot, thread: _thread, files: _files, ...ask } }) => ask);
 
 test("the card is drawn around a field's host that React leaves alone, and the slot's field is taken away with the card", async () => {
   await show();
@@ -456,14 +462,9 @@ test("the sparkles button opens the thread's settings; before the bot reported o
     "Available once the bot has reported this thread's settings, with its first reply",
   );
   await page.click(".pd-settings-modes button:nth-child(2)");
-  const sent = (await called("send")) as {
-    message: { text: string; control: boolean; bot: string };
-  }[];
-  assert.equal(sent.length, 1);
-  assert.deepEqual(
-    [sent[0]?.message.text, sent[0]?.message.control, sent[0]?.message.bot],
-    ["/plan on", true, BOT_ID],
-  );
+  const sent = (await called("send")) as { message: Record<string, unknown> }[];
+  assert.deepEqual(asks(sent), [{ is: "control", do: "set", plan: true }]);
+  assert.equal(sent[0]?.message.bot, BOT_ID);
   assert.equal(
     await page.eval(`document.querySelector('.pd-settings-modes [aria-pressed="true"]')`),
     null,
@@ -471,35 +472,18 @@ test("the sparkles button opens the thread's settings; before the bot reported o
   );
 });
 
-test("before the bot reported, a press of Default sends /bypass off and then /plan off", async () => {
+test("before the bot reported, a press of Default turns both switches off in one set", async () => {
   await show({ thread: true });
   await page.click(tool("Session settings"));
   await page.until(`document.querySelector(".pd-settings").matches(":popover-open")`);
   await page.click(".pd-settings-modes:first-of-type button:nth-child(1)");
-  const sent = (await called("send", 2)) as { message: { text: string; control: boolean } }[];
-  assert.deepEqual(
-    sent.map((call) => [call.message.text, call.message.control]),
-    [
-      ["/bypass off", true],
-      ["/plan off", true],
-    ],
-  );
+  const sent = (await called("send")) as { message: Record<string, unknown> }[];
+  assert.deepEqual(asks(sent), [{ is: "control", do: "set", plan: false, bypass: false }]);
 });
 
 const reports = (settings: Json): Talk => {
   const talk = new Talk();
-  const key = keyOf(talk.prompt);
-  talk.put(
-    1,
-    BOT,
-    {
-      thread: ALICE_ID + key.slice(ALICE_ID.length),
-      say: "turn-end",
-      markdown: "5s",
-      settings,
-    },
-    { re: talk.prompt, thread: talk.prompt },
-  );
+  talk.put("settings", BOT, { settings }, { thread: talk.prompt });
   return talk;
 };
 const pressed = () => texts('.pd-settings-modes [aria-pressed="true"]');
@@ -532,7 +516,7 @@ test("what the bot reported is what the pickers show, and both Bypass permission
   );
 });
 
-test("a thread planning with bypass after it says so, and a press of Off sends the bypass word alone", async () => {
+test("a thread planning with bypass after it says so, and a press of Off sends the bypass switch alone", async () => {
   const talk = reports({
     model: "default",
     effort: "default",
@@ -552,23 +536,17 @@ test("a thread planning with bypass after it says so, and a press of Off sends t
   ]);
   assert.deepEqual(await texts(".pd-settings-note"), [], "nothing is off");
   await page.click(".pd-settings-modes:last-of-type button:nth-child(1)");
-  const sent = (await called("send")) as { message: { text: string } }[];
-  assert.deepEqual(
-    sent.map((call) => call.message.text),
-    ["/bypass off"],
-  );
+  const sent = (await called("send")) as { message: Record<string, unknown> }[];
+  assert.deepEqual(asks(sent), [{ is: "control", do: "set", bypass: false }]);
 });
 
-test("Stop of the thread sends one /stop for a press, and is off where the composer cannot command", async () => {
+test("Stop of the thread sends one stop for a press, and is off where the composer cannot command", async () => {
   await show({ thread: true });
   assert.equal(await disabled(".pd-activity-stop"), false);
   assert.equal(await page.style(".pd-activity-stop", "cursor"), "pointer");
   await page.click(".pd-activity-stop");
-  const sent = (await called("send")) as { message: { text: string; control: boolean } }[];
-  assert.deepEqual(
-    sent.map((call) => [call.message.text, call.message.control]),
-    [["/stop", true]],
-  );
+  const sent = (await called("send")) as { message: Record<string, unknown> }[];
+  assert.deepEqual(asks(sent), [{ is: "control", do: "stop" }]);
   await show({ thread: true, bot: false });
   assert.equal(await disabled(".pd-activity-stop"), true);
   assert.equal(await page.style(".pd-activity-stop", "cursor"), "default");
@@ -592,7 +570,7 @@ test("a Stop the link did not queue leaves a failed row with its words, which Di
 
 const waiting = (name: string, text: string, more: Partial<OutboxItem> = {}): OutboxItem => ({
   name,
-  kind: 1,
+  ...head("text"),
   content: JSON.stringify({ markdown: text }),
   state: "waiting",
   files: [],
@@ -601,7 +579,6 @@ const waiting = (name: string, text: string, more: Partial<OutboxItem> = {}): Ou
 const outbox = (items: OutboxItem[], undelivered: OutboxItem[] = []): ChannelsState => ({
   outboxes: { [CHANNEL_ID]: items },
   undelivered: { [CHANNEL_ID]: undelivered },
-  faulted: [],
   unreadable: [],
 });
 
@@ -986,7 +963,7 @@ test("a long guess is one line with its key after it, and the empty card stays o
   const talk = new Talk();
   talk.answer();
   const next = "Open the pull request and wait for its checks before you tell me anything at all";
-  talk.put(1, BOT, { thread: keyOf(talk.prompt), say: "next", next }, { thread: talk.prompt });
+  talk.put("next", BOT, { next }, { thread: talk.prompt });
   await showReal({ thread: true, width: 420, talk });
   await page.until(`document.querySelector(${literal(FIELD)}).hasAttribute("data-suggestion")`);
   await frames(page);
@@ -1058,11 +1035,11 @@ test("the mode picker commits a pick by click, Enter or Space, never by an arrow
   await called("send", 1);
   await focus(3);
   await page.press(" ");
-  const sent = (await called("send", 2)) as { message: { text: string; control: boolean } }[];
-  assert.deepEqual(
-    sent.map((call) => call.message.text),
-    ["/plan on", "/bypass on"],
-  );
+  const sent = (await called("send", 2)) as { message: Record<string, unknown> }[];
+  assert.deepEqual(asks(sent), [
+    { is: "control", do: "set", plan: true },
+    { is: "control", do: "set", bypass: true },
+  ]);
 });
 
 test("the field's tools are called with no argument, and the formatting tool, the card's own, keeps its name while its title and state change", async () => {

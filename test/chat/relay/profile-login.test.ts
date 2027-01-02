@@ -3,9 +3,10 @@
  * carries the account the bot last named and marks it `login: "signed-out"` while the agent holds
  * no valid login, across the runs of a bot, on a real relay in a child process.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
@@ -20,7 +21,7 @@ type Account = { name: string; plan: string | null; login?: string };
 async function accounts(r: Awaited<ReturnType<typeof rig>>): Promise<(Account | undefined)[]> {
   const held = await r.held();
   return held.messages
-    .filter((m) => m.kind === KIND_PROFILE)
+    .filter((m) => rowOf(m) === "profile")
     .map((m) => (r.body(m) as { account?: Account }).account);
 }
 

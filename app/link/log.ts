@@ -12,7 +12,6 @@ export type LogWord =
   | "outbox-write-failed"
   | "dial-failed"
   | "relay-other-key"
-  | "relay-certificate-unread"
   /** The link ended its own connection: a deadline, a frame it does not take. */
   | "connection-dropped"
   | "give-back-refused"

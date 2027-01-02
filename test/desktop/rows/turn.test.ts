@@ -21,7 +21,7 @@ test("the bot's reply is one turn, from its head to the length of its work", () 
   const s = new Session();
   s.text("Looking.");
   s.call();
-  s.put(9, BOT, { title: "Allow?", request: {} }, { re: s.prompt, inThread: true });
+  s.put("request", BOT, { at: 0, title: "Allow?", request: {} }, { re: s.turn, inThread: true });
   s.say("notice", "Stopped.");
   s.text("Done.");
   s.turnEnd("9s");
@@ -44,7 +44,7 @@ test("the bot's reply is one turn, from its head to the length of its work", () 
 test("a person's words end the turn, and the bot's next row stands in one again", () => {
   const s = new Session();
   s.text("Looking.");
-  s.put(1, ALICE, { markdown: "and one more thing" }, { inThread: true });
+  s.put("text", ALICE, { markdown: "and one more thing" }, { inThread: true });
   s.call();
   s.text("Done.");
   assert.deepEqual(turns(s.rows), ["|message", "message", "|fold", "|message"]);
@@ -55,7 +55,7 @@ test("a row before the bot's first head, and a scheduled run's line, stand in no
   s.text("Done.");
   s.turnEnd("4s");
   s.run();
-  s.put(9, BOT, { title: "Allow?", request: {} }, { re: s.prompt, inThread: true });
+  s.put("request", BOT, { at: 0, title: "Allow?", request: {} }, { re: s.turn, inThread: true });
   s.call();
   assert.deepEqual(turns(s.rows), ["|message", "message", "message", "|fold"]);
 });

@@ -5,15 +5,14 @@
 import type { Asks } from "./app-asks.ts";
 import type { AppEffect, PageAnswer, PartHost } from "./app-link-types.ts";
 import type { Outbox } from "./app-outbox.ts";
-import { type ChannelState, readState } from "./bot-state.ts";
 import { bytesEqual, toHex } from "./bytes.ts";
 import type { Deleted } from "./deleted.ts";
 import { foldLog, idKey } from "./device-log.ts";
 import { refKey } from "./device-reader.ts";
-import { type FieldSlot, fieldSlot, readField } from "./fields.ts";
+import { type FieldSlot, fieldSlot } from "./fields.ts";
 import { GET_MAX } from "./frames.ts";
 import { Gate, type GateLink, type Held } from "./gate.ts";
-import { KIND_CHANNEL_NAME, KIND_PROFILE, KIND_STATE, KIND_USAGE } from "./kinds.ts";
+import { readItem, rowOf, rowRule } from "./items.ts";
 import { Latest } from "./latest.ts";
 import { type MessageHeader, type Reference, senderKind } from "./messages.ts";
 import {
@@ -31,13 +30,14 @@ import {
 } from "./paging.ts";
 import type { Bytes, Platform } from "./platform.ts";
 import type { Reading, Stub } from "./reading.ts";
+import type { Content, RowName } from "./table.ts";
 
 /** What `History` receives of the link. */
 interface HistoryLink extends Pick<PartHost, "guard" | "heads" | "note" | "readable"> {
   platform: Platform;
   self: Bytes;
   reading: Pick<Reading, "channel" | "channels" | "cursor" | "devices" | "passed" | "state"> & {
-    deleted: Pick<Deleted, "covers">;
+    deleted: Pick<Deleted, "hides">;
   };
   outbox: Pick<Outbox, "boxes">;
   asks: Pick<Asks, "ask" | "askAll" | "askLots" | "asked" | "starting">;
@@ -45,7 +45,7 @@ interface HistoryLink extends Pick<PartHost, "guard" | "heads" | "note" | "reada
   held(position: number): Held | undefined;
   forget(position: number): void;
   /** Whether the profile, or the usage, held of the bot `sender` reads. */
-  reads(sender: Bytes, kind: number): boolean;
+  reads(sender: Bytes, row: RowName): boolean;
   /** Every channel is read again, until its analysis throws once more. */
   readAgain(): void;
   /** What a rest settles. */
@@ -75,12 +75,12 @@ export class History {
   #start = 0; // the head at the first rest: the floor of a channel no page moved
   #paging = new Set<string>(); // `channel` and `channel thread` with a page in flight
   #pages = 0; // the pages asked: their numbers
-  #states = new Map<string, Latest<ChannelState>>(); // channel -> the newest state each bot wrote in it that reads (4.8)
+  #states = new Map<string, Latest<Content<"channel">>>(); // channel -> the newest state each bot wrote in it that reads (4.8)
   #slots = new WeakMap<Stub, FieldSlot | null>(); // the slot of a field message, read from its header once (thread fields design 6)
   // Thread state (design 5): after `loaded` the states are asked, then the threads not `done`, whole.
   #stateStep = 0; // 0 not asked yet under this incarnation, 1 the states asked, 2 the open threads asked, 3 both answered
   #done = new Set<number>(); // the positions of the `state` fields that read `done`
-  #byApps = new WeakMap<Stub, boolean>(); // whether an app device wrote a message, once the log says
+  #mayWrite = new WeakMap<Stub, boolean>(); // whether a message's writer may send its row, once the log says who wrote it
   #loaded = false; // the start set under this incarnation is answered, and the rest duties run at each rest from here (4.3 point 5)
   #phase = 0; // the start set's steps: 0 not chosen yet, 1 asked, 2 the states before an unreadable newest asked, 3 the threads a state names working asked; `#loaded` follows
 
@@ -173,7 +173,7 @@ export class History {
     return this.#guard(channel, undefined, () => {
       const heads = this.#heads(channel);
       const to = upTo ?? (heads.at(-1)?.position ?? 0) + 1;
-      const roots = new Set([...openThreads(heads).keys(), ...keep.map(refKey)]);
+      const roots = new Set([...openThreads(heads, this.#written).keys(), ...keep.map(refKey)]);
       for (const { root } of this.#workingRoots(channel)) roots.add(rootKey(root));
       const seeds = heads.filter(
         (s) =>
@@ -216,8 +216,8 @@ export class History {
       if (step === 1) {
         const positions = r.channels().flatMap((c) =>
           this.#guard(c, [], () => {
-            const kinds = r.channel(c)?.space ? [KIND_PROFILE, KIND_USAGE] : [KIND_STATE];
-            return fallbacks(this.#heads(c), kinds, (sender, kind) => this.#reads(c, sender, kind));
+            const rows: RowName[] = r.channel(c)?.space ? ["profile", "usage"] : ["channel"];
+            return fallbacks(this.#heads(c), rows, (sender, row) => this.#reads(c, sender, row));
           }),
         );
         this.#asks.ask(positions, true);
@@ -278,6 +278,37 @@ export class History {
     this.#gate.erase(hit);
   }
 
+  /**
+   * A deletion the relay refused hides nothing in `channel` once `release` has ended its hold: what was answered with
+   * no message, and what passed while it was hidden, is asked again (messages design 10). What a batch still open asks
+   * is asked once that batch ends.
+   */
+  restore(channel: Bytes, release: () => void): void {
+    const r = this.#reading;
+    const hidden = this.#heads(channel).filter(
+      ({ position, h }) =>
+        r.passed(position) &&
+        r.deleted.hides(channel, { sender: h.sender, name: h.name, re: h.re }, h.thread),
+    );
+    release();
+    const positions = [
+      ...this.#gate.reopen(this.#heads(channel).map((s) => s.position)),
+      ...hidden.map((s) => s.position),
+    ];
+    const ask = () => {
+      const unanswered = positions.filter((p) => !this.#gate.answered(p));
+      if (unanswered.length) this.#asks.ask(unanswered, false);
+    };
+    ask();
+    const open = positions.filter((p) => this.#asks.asked(p));
+    // A `got` read under the hold leaves its position answered "no message" when that batch ends.
+    if (open.length)
+      this.#asks.askAll(open, () => {
+        this.#gate.reopen(open);
+        ask();
+      });
+  }
+
   /** `Gate.forgetChannel`: the analysis of `channel` threw. */
   forgetChannel(channel: Bytes): void {
     this.#gate.forgetChannel(channel);
@@ -286,19 +317,18 @@ export class History {
   /** A message opened, with its content: a thread's `done` and a channel's state are read from it. */
   opened(position: number, h: MessageHeader, content: string): void {
     // A thread's state that reads `done` closes it for what the link holds (thread state design 5).
-    if (fieldSlot(this.#platform, h) === "state") {
-      const read = readField("state", content);
-      if (read.ok && read.value.slot === "state" && read.value.state === "done")
-        this.#done.add(position);
+    if (fieldSlot(h) === "state") {
+      const read = readItem("state", content, "app");
+      if (read.is === "read" && read.value.state === "done") this.#done.add(position);
     }
     // A channel's state is a conversation channel's: the newest of each bot that reads names the threads at work (4.8).
-    if (h.kind === KIND_STATE && !this.#reading.channel(h.channel)?.space) {
+    if (rowOf(h) === "channel" && !this.#reading.channel(h.channel)?.space) {
       const k = idKey(h.channel);
       const states =
         this.#states.get(k) ??
-        new Latest(KIND_STATE, (c: string) => {
-          const read = readState(c);
-          return read.ok ? read.value : undefined;
+        new Latest("channel", (c: string) => {
+          const got = readItem("channel", c, "app");
+          return got.is === "read" ? got.value : undefined;
         });
       this.#states.set(k, states);
       states.take(position, h, content);
@@ -329,14 +359,14 @@ export class History {
       forget: (position) => this.#forget(position),
       asked: (position) => this.#asks.asked(position),
       conversation: (channel) => !this.#reading.channel(channel)?.space,
-      isField: (h) => fieldSlot(this.#platform, h) !== undefined,
+      isField: (h) => fieldSlot(h) !== undefined,
       opens: (position, h) => this.#opens(position, h),
     };
   }
 
   /** Whether the message at `position` asks for its thread: any but a field, and a state of a thread it leaves open. */
   #opens(position: number, h: MessageHeader): boolean {
-    const slot = fieldSlot(this.#platform, h);
+    const slot = fieldSlot(h);
     if (slot === undefined) return true;
     if (slot !== "state" || !h.thread || this.#done.has(position)) return false;
     const key = refKey(h.thread);
@@ -366,7 +396,7 @@ export class History {
   #slotOf(s: Stub): FieldSlot | undefined {
     let slot = this.#slots.get(s);
     if (slot === undefined) {
-      slot = fieldSlot(this.#platform, s.h) ?? null;
+      slot = fieldSlot(s.h) ?? null;
       this.#slots.set(s, slot);
     }
     return slot ?? undefined;
@@ -396,8 +426,8 @@ export class History {
         const local = new Set<number>();
         const heads = this.#heads(channel);
         const space = r.channel(channel)?.space === true;
-        for (const p of startSet(heads, space)) local.add(p);
-        if (!space) this.#whole(channel, openThreads(heads), local);
+        for (const p of startSet(heads, space, this.#written)) local.add(p);
+        if (!space) this.#whole(channel, openThreads(heads, this.#written), local);
         for (const s of heads)
           if (bytesEqual(s.h.sender, this.#self) && owed.has(idKey(s.h.name)))
             local.add(s.position);
@@ -458,9 +488,9 @@ export class History {
     );
   }
 
-  /** Whether a bot's newest item of `kind` that was asked reads (profile, usage, or a channel's state). */
-  #reads(channel: Bytes, sender: Bytes, kind: number): boolean {
-    if (kind !== KIND_STATE) return this.#botReads(sender, kind);
+  /** Whether a bot's newest item of `row` that was asked reads (profile, usage, or a channel's state). */
+  #reads(channel: Bytes, sender: Bytes, row: RowName): boolean {
+    if (row !== "channel") return this.#botReads(sender, row);
     return !!this.#states.get(idKey(channel))?.of(sender);
   }
 
@@ -481,7 +511,7 @@ export class History {
       [...threadsOf(heads).values()].map((t) => [toHex(t.root.h.sender) + toHex(t.root.h.name), t]),
     );
     const found: Thread[] = [];
-    for (const [first] of newest(heads, [KIND_STATE]).values()) {
+    for (const [first] of newest(heads, ["channel"]).values()) {
       const bot = (first as Stub).h.sender;
       if (!active.has(idKey(bot))) continue;
       for (const w of states.of(bot)?.working ?? []) {
@@ -505,7 +535,7 @@ export class History {
       const root = { device: h.sender, name: h.name };
       const gone =
         r.passed(position) &&
-        r.deleted.covers(channel, { sender: h.sender, name: h.name, re: h.re }, h.thread);
+        r.deleted.hides(channel, { sender: h.sender, name: h.name, re: h.re }, h.thread);
       return gone ? [] : [{ root, members }];
     });
   }
@@ -526,14 +556,14 @@ export class History {
     const key = refKey(root);
     const state = members.findLast(
       (s) =>
-        s.h.thread && refKey(s.h.thread) === key && this.#slotOf(s) === "state" && this.#byApp(s),
+        s.h.thread && refKey(s.h.thread) === key && this.#slotOf(s) === "state" && this.#written(s),
     );
     return !state || !this.#done.has(state.position);
   }
 
   /**
    * The loose messages of `channel` (channel view paging design, V1): of no thread (no root with a `to` among the messages linked to them), and
-   * neither a thread's field nor what the start set asks by its kind. No thread's state decides whether they are read.
+   * neither a thread's field nor what the start set asks by its row. No thread's state decides whether they are read.
    */
   #loose(channel: Bytes): Stub[] {
     const heads = this.#heads(channel);
@@ -544,22 +574,24 @@ export class History {
       (s) =>
         !threaded.has(s.position) &&
         inPages(s, (one) => this.#isField(one)) &&
-        s.h.kind !== KIND_CHANNEL_NAME,
+        rowOf(s.h) !== "channel-name",
     );
   }
 
-  #byApp(s: Stub): boolean {
-    let app = this.#byApps.get(s);
-    if (app === undefined) {
+  // What the start set, what stays and a thread's state are read from (messages design 8).
+  #written = (s: Stub): boolean => {
+    let may = this.#mayWrite.get(s);
+    if (may === undefined) {
       const r = this.#reading;
-      const epoch = r.channel(s.h.channel)?.epochs.find((e) => bytesEqual(e.id, s.h.epoch));
+      const channel = r.channel(s.h.channel);
+      const epoch = channel?.epochs.find((e) => bytesEqual(e.id, s.h.epoch));
       const kind = epoch && senderKind(this.#platform, epoch, [r.devices], s.h.sender);
       if (!kind) return false; // the log may name its sender later
-      app = kind === "app";
-      this.#byApps.set(s, app);
+      may = !rowRule(s.h, kind, channel?.space === true);
+      this.#mayWrite.set(s, may);
     }
-    return app;
-  }
+    return may;
+  };
 
   /** Thread state design 5 points 1 and 2: the newest state of each sender of every thread, then the threads not `done`. */
   #askStates(): void {

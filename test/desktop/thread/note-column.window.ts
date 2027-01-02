@@ -155,7 +155,7 @@ test("a send that fails while Files is over the thread comes back under the head
 test("another thread shown in this one's place saves the field to the thread it was typed in", async () => {
   const talk = new Talk();
   const other = talk.prompted("again");
-  talk.put(5, 3, { markdown: "Done." }, { re: other, thread: other });
+  talk.put("closing", 3, { texts: ["Done."] }, { re: talk.turnOf(other), thread: other });
   await openField(talk);
   await page.type("For the first");
   // As a notification's click does: no press and no move of the keyboard saves it first.

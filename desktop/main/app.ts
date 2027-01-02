@@ -34,7 +34,7 @@ import { nodeDisk } from "../link-node/disk.ts";
 import { nodeTime } from "../link-node/time.ts";
 import manifest from "../package.json" with { type: "json" };
 import { spawnSwap, startAppUpdate } from "./app-swap.ts";
-import { computerNameOnce, userNameOnce } from "./computer-name.ts";
+import { computerName, userNameOnce } from "./computer-name.ts";
 import { keepingDetached } from "./detached.ts";
 import { createMainHandlers, type MainTarget, prefsWriter, type System } from "./handlers.ts";
 import { lockContents, lockSession } from "./lockdown.ts";
@@ -188,10 +188,9 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   pictures.sweep();
   app.on("will-quit", () => pictures.sweep());
   app.on("will-quit", () => system.secureInput(false));
-  // The Mac's name, one value for `app:info` and the link's `init`. The window waits for the link's
-  // client, which needs it, so the lookup starts here, beside `ready`.
-  const ownName = computerNameOnce();
-  void ownName();
+  // The Mac's name, for the link's `init`. The window waits for the link's client, which needs it,
+  // so the lookup starts here, beside `ready`.
+  const lookingUp = computerName();
   const fullName = userNameOnce();
   await app.whenReady();
 
@@ -207,7 +206,7 @@ export async function start(options: Options = {}): Promise<Running | undefined>
   await lockSession(session.defaultSession);
   // Each link's `init` takes it, a person's added later included. No `await` follows until the persons are made, which the
   // menu and the notifications ask for.
-  const computerName = await ownName();
+  const ownName = await lookingUp;
   const userData = app.getPath("userData");
   const menuBar = createMenuBar(lock, options.tray, options.macAppearance, options.macPower);
   // The first person's settings file, which holds what is common to every person (persons design, P6).
@@ -355,6 +354,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
           threadEnded: (place) => drafts.rewritten(place),
           setupClosed: (id) => setups.step(id, "closed"),
           startClosed: (id) => starts.closed(id),
+          settingsClosed: (id) =>
+            void half.link.leaveEntry({ id, kind: "settings", binding: null }, null),
           ended: (id) => previews.close(id),
           // The app has one menu, which follows the person in use alone.
           paired: (on) => {
@@ -442,7 +443,6 @@ export async function start(options: Options = {}): Promise<Running | undefined>
         appInfo: async () => ({
           version: app.getVersion(),
           ...(build !== undefined && { build }),
-          computerName: await ownName(),
           userName: await fullName(),
         }),
       },
@@ -494,7 +494,8 @@ export async function start(options: Options = {}): Promise<Running | undefined>
           init: {
             data: folder,
             set: manifest.identifier.endsWith(".dev") ? "dev" : "release",
-            ownName: computerName,
+            ownName,
+            version: app.getVersion(),
           },
           versions,
           told: (phase) => personsMenu.phase(name, phase),

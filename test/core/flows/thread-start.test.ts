@@ -17,7 +17,7 @@ import { AsyncEvent } from "../../support/fake-clock.ts";
 import { OWNER } from "../../support/memory-chat.ts";
 import { hold, PLAIN_MODELS, PlainAgent } from "../../support/plain-agent.ts";
 import { HoldWorld, type HoldWorldOptions } from "./hold-world.ts";
-import { BYPASS_MODE, ModeAgent, PLAN_MODE } from "./mode-agent.ts";
+import { BYPASS_MODE, DEFAULT_MODE, ModeAgent, PLAN_MODE } from "./mode-agent.ts";
 
 const LIMIT = { timeout: 8000 };
 
@@ -628,6 +628,29 @@ test("stop while the model command runs interrupts it and cancels", LIMIT, async
   assert.deepEqual(await world.prompts(), []);
   assert.ok(world.shown(ref).includes(texts.NOT_SENT));
   assert.equal(world.stored(ref)?.bypass, null);
+});
+
+test("an off typed while a start is applied is kept when that start fails", LIMIT, async (t) => {
+  const { world, agent } = await worldOf(t);
+  agent.native = BYPASS_MODE;
+  const gate = new AsyncEvent();
+  agent.gates.setModel = gate;
+  agent.modelFails = failure("RuntimeError", "bad model");
+  const { ref, sending } = starting(world, "hello", { model: "big" });
+  await world.settle();
+  const word = world.says("/bypass-permissions off", ref.thread);
+  await world.settle();
+  gate.set();
+  await sending;
+  await word;
+  await world.settle();
+  agent.modelFails = null;
+  await world.says("again", ref.thread);
+  await world.settle();
+  assert.deepEqual(
+    [agent.recorded.at(-1)?.current, world.stored(ref)?.bypass],
+    [DEFAULT_MODE, false],
+  );
 });
 
 test("a failing start leaves nothing stored and says why", LIMIT, async (t) => {

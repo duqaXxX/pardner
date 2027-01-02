@@ -141,6 +141,13 @@ function thread(h: Harness, threadTs: string = THREAD) {
   return stored;
 }
 
+/** The harness's session, of a thread that ran a turn before: a mode word switches it. */
+function ran(h: Harness) {
+  const session = h.session();
+  h.state.setSession(CHANNEL, h.thread, "session-1");
+  return session;
+}
+
 /** An object a record holds under `key`; empty when the item is no record or holds none. */
 function part(item: Item | undefined, key: string): JsonObject {
   const value = recordOf(item)?.[key];
@@ -315,8 +322,8 @@ test("a direct gone call rescues the worker s taken turn", async (t) => {
 
 test("a restart rebuilds a stored thread with its bypass", async (t) => {
   const h = memoryHarnessFor(t)({}, {});
-  const session = h.session();
-  await session.setBypass(true);
+  const session = ran(h);
+  await session.ask({ bypass: true });
   assert.deepEqual(h.clients[0]?.modes, ["bypassPermissions"]);
   assert.ok(session.bypass);
   const path = join(h.tmpPath, "state.json");
@@ -327,8 +334,9 @@ test("a restart rebuilds a stored thread with its bypass", async (t) => {
   const restarted = new SessionManager(reloaded).get(CHANNEL, THREAD);
   assert.ok(restarted?.bypass);
   await restarted.ensureConnected();
+  await h.idle(); // the mode is set right after the connect
   assert.deepEqual(h.clients[1]?.modes, ["bypassPermissions"]);
-  await restarted.setBypass(false);
+  await restarted.ask({ bypass: false });
   assert.equal(h.clients[1]?.modes.at(-1), "default");
   assert.ok(!new StateStore(path, { modules: STATE_MODULES }).thread(CHANNEL, THREAD)?.bypass);
   await restarted.close();
@@ -338,19 +346,21 @@ test("plan mode is session only: a reconnect does not reapply it, and setting by
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")] }, {});
   const session = h.session();
   await (await session.submit("list the files")).done.wait(); // the thread's start is behind it
-  assert.equal(await session.switchPlan(true), true);
+  assert.deepEqual(await session.ask({ plan: true }), {});
   assert.deepEqual(h.clients[0]?.modes, ["plan"]);
   assert.ok(session.planning);
   assert.ok((await session.status()).includes("Mode: `plan`"));
   // Nothing is stored about it.
   assert.equal(thread(h).bypass, null);
-  // `setBypass` sets a mode of its own, which replaces plan; the owner's `/bypass-permissions` word does not call it while planning.
-  await session.setBypass(true);
-  assert.ok(!session.planning);
+  // Bypass chosen while planning waits for the approval: plan stays.
+  await session.ask({ bypass: true });
+  assert.ok(session.planning);
+  assert.deepEqual(h.clients[0]?.modes, ["plan"]);
+  await session.ask({ plan: false });
   assert.deepEqual(h.clients[0]?.modes, ["plan", "bypassPermissions"]);
   // Bypass on: leaving plan mode returns to bypass.
-  assert.equal(await session.switchPlan(true), true);
-  assert.equal(await session.switchPlan(false), true);
+  assert.deepEqual(await session.ask({ plan: true }), {});
+  assert.deepEqual(await session.ask({ plan: false }), {});
   assert.deepEqual(h.clients[0]?.modes.slice(-2), ["plan", "bypassPermissions"]);
   // A new client (a restart, an idle close) starts as the thread would without plan.
   const path = join(h.tmpPath, "state.json");
@@ -2848,7 +2858,7 @@ test("bypass from the folder s own settings shows and turns off", async (t) => {
   await (await session.submit("list the files")).done.wait();
   await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(lastTurnEnd(h)?.bypass, true);
-  await session.setBypass(false);
+  await session.ask({ bypass: false });
   assert.equal(h.clients[0]?.modes.at(-1), "default");
   assert.ok((await session.status()).includes("Mode: `default`"));
   await (await session.submit("again")).done.wait();
@@ -2862,7 +2872,7 @@ test("/plan off in a folder whose settings start in plan returns to the default 
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
   assert.ok(session.planning);
-  assert.equal(await session.switchPlan(false), true);
+  assert.deepEqual(await session.ask({ plan: false }), {});
   assert.deepEqual(h.clients[0]?.modes, ["default"]);
   assert.ok(!session.planning);
   assert.ok((await session.status()).includes("Mode: `default`"));
@@ -2874,14 +2884,14 @@ test("the turn-end message shows plan in place of bypass while planning, and byp
   });
   const session = h.session();
   await (await session.submit("list the files")).done.wait();
-  await session.setBypass(true);
-  await session.switchPlan(true);
+  await session.ask({ bypass: true });
+  await session.ask({ plan: true });
   await (await session.submit("again")).done.wait();
   await h.idle();
   assert.equal(lastTurnEnd(h)?.planning, true);
   // Plan is shown in place of bypass.
   assert.ok(turnEndParts(h).includes("plan") && !turnEndParts(h).includes("bypass"));
-  await session.switchPlan(false);
+  await session.ask({ plan: false });
   await (await session.submit("third")).done.wait();
   await h.idle();
   assert.equal(lastTurnEnd(h)?.bypass, true);
@@ -2936,12 +2946,12 @@ test("bypass off returns an auto thread to auto", async (t) => {
     turns: [sdkMessages("tools"), sdkMessages("tools")],
     info: AUTO_INFO,
   });
-  const session = h.session();
-  await session.setBypass(true);
+  const session = ran(h);
+  await session.ask({ bypass: true });
   await (await session.submit("list the files")).done.wait();
   await h.idle(); // the turn-end message is drawn once the session has ended
   assert.equal(lastTurnEnd(h)?.bypass, true);
-  await session.setBypass(false);
+  await session.ask({ bypass: false });
   assert.deepEqual(h.clients[0]?.modes, ["bypassPermissions", "auto"]);
   assert.ok((await session.status()).includes("Mode: `auto`"));
   await (await session.submit("again")).done.wait();
@@ -2953,10 +2963,10 @@ test("bypass off lands on default when claude code refuses auto", async (t) => {
   // The refusal as the CLI words it for a model with no auto mode (measured 2026-10-08, SDK
   // 0.2.164): it left the session in bypass, so off has to land somewhere that is not bypass.
   const h = memoryHarnessFor(t)({ turns: [sdkMessages("tools")], info: AUTO_INFO });
-  const session = h.session();
+  const session = ran(h);
   await session.ensureConnected();
   const client = at(h.clients, 0);
-  await session.setBypass(true);
+  await session.ask({ bypass: true });
   const accepted = client.setPermissionMode.bind(client);
   client.setPermissionMode = async (mode) => {
     if (mode === "auto") {
@@ -2964,7 +2974,7 @@ test("bypass off lands on default when claude code refuses auto", async (t) => {
     }
     await accepted(mode);
   };
-  await session.setBypass(false);
+  await session.ask({ bypass: false });
   assert.deepEqual(client.modes, ["bypassPermissions", "default"]);
   assert.equal(thread(h).bypass, false);
   assert.ok((await session.status()).includes("Mode: `default`"));
@@ -2973,18 +2983,19 @@ test("bypass off lands on default when claude code refuses auto", async (t) => {
   assert.equal(lastTurnEnd(h)?.bypass, false);
 });
 
-test("bypass off that no mode accepts is not recorded", async (t) => {
+test("a process that cannot be taken out of bypass is ended, and the off is recorded", async (t) => {
   const h = memoryHarnessFor(t)({ info: AUTO_INFO });
-  const session = h.session();
+  const session = ran(h);
   await session.ensureConnected();
   const client = at(h.clients, 0);
-  await session.setBypass(true);
+  await session.ask({ bypass: true });
   client.setPermissionMode = async () => {
     throw named("ConnectionError");
   };
-  await assert.rejects(session.setBypass(false), { name: "ConnectionError" });
-  assert.equal(thread(h).bypass, true);
-  assert.ok(session.bypass);
+  assert.deepEqual(await session.ask({ bypass: false }), {});
+  assert.equal(thread(h).bypass, false);
+  assert.ok(!session.bypass);
+  await h.until(() => !client.connected);
 });
 
 test("the mode claude code reports is the one shown", async (t) => {
@@ -3004,21 +3015,22 @@ test("the mode claude code reports is the one shown", async (t) => {
 });
 
 test("bypass off does not trade another refused mode for default", async (t) => {
-  // Only auto mode's refusal was measured: any other mode that fails stays an error.
+  // Only auto mode's refusal was measured: any other mode that fails ends the process.
   const info = infoOf({ commands: [], current_permission_mode: "acceptEdits" });
   const h = memoryHarnessFor(t)({ info });
-  const session = h.session();
+  const session = ran(h);
   await session.ensureConnected();
   const client = at(h.clients, 0);
-  await session.setBypass(true);
+  await session.ask({ bypass: true });
   const accepted = client.setPermissionMode.bind(client);
   client.setPermissionMode = async (mode) => {
     if (mode === "acceptEdits") throw new Error("Cannot set permission mode to acceptEdits");
     await accepted(mode);
   };
-  await assert.rejects(session.setBypass(false), /acceptEdits/);
+  await session.ask({ bypass: false });
   assert.deepEqual(client.modes, ["bypassPermissions"]);
-  assert.ok(session.bypass);
+  assert.equal(thread(h).bypass, false);
+  await h.until(() => !client.connected);
 });
 
 test("resume creates a new thread already on the given session", async (t) => {
@@ -3035,7 +3047,7 @@ test("resume creates a new thread already on the given session", async (t) => {
 
 test("resume creates a thread with bypass off regardless of others", async (t) => {
   const h = memoryHarnessFor(t)({}, {});
-  await h.session().setBypass(true); // bypass is per thread: only the original thread's
+  await h.session().ask({ bypass: true }); // bypass is per thread: only the original thread's
   const resumed = await h.manager.resume(
     CHANNEL,
     OTHER_THREAD,
@@ -3846,7 +3858,7 @@ for (const bypass of [true, false]) {
   test(`a stop posts nothing in a thread that has nothing running [${bypass ? "True" : "False"}]`, async (t) => {
     // Bypass outlives a restart, so nothing is said about it: a message would only notify.
     const h = memoryHarnessFor(t, {}, { activityLine: true })({});
-    await h.session().setBypass(bypass);
+    await h.session().ask({ bypass: bypass });
     h.state.setSession(CHANNEL, THREAD, "sess-ran");
     await drainEnds(h, startDrain(h));
     assert.ok(h.room.knowsThread({ channel: h.channel, thread: THREAD }));
@@ -4315,8 +4327,8 @@ test("a close waits for the start the worker gave up, and disconnects it", async
 test("bypass asked while the session closes is not stored", async (t) => {
   const gate = new AsyncEvent();
   const h = memoryHarnessFor(t)({ startGate: gate });
-  const session = h.session();
-  const wordEnd = outcome(session.setBypass(true));
+  const session = ran(h);
+  const wordEnd = outcome(session.ask({ bypass: true }));
   await h.until(() => h.clients.length === 1);
   const closing = session.close();
   await h.sleep(0.05);
@@ -4350,13 +4362,13 @@ test("a closed session starts no client", async (t) => {
 
 test("bypass whose client closes under it says the session closed", async (t) => {
   const h = memoryHarnessFor(t)({});
-  const session = h.session();
+  const session = ran(h);
   const client = await session.ensureConnected();
   (client as FakeAgentSession).setPermissionMode = async () => {
     await session.close();
     throw named("ConnectionError"); // the CLI went away
   };
-  await assert.rejects(session.setBypass(true), SessionClosed);
+  await assert.rejects(session.ask({ bypass: true }), SessionClosed);
   assert.equal(thread(h).bypass, null); // never stored
 });
 

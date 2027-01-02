@@ -41,8 +41,8 @@ address it listens on.
 
 A relay cannot read the content of a message, write one in a person's name or add a device: each
 of these needs a key held by the person's devices or by the person's recovery key. It does see each
-message's header: the channel, the sending device, the time, the kind, the links to the message it
-answers and to its thread, and the files attached. On its own, it can also:
+message's header: the channel, the sending device, the device it is addressed to, the time, the type and
+topic, whether it closes what it names, the message's own name, counter, key epoch, run and incarnation ids, the links to the message it answers and to its thread, and the files attached. On its own, it can also:
 
 - withhold, delay or drop messages and log entries, which shows as lost messages, as a device that
   stops reading from the relay with a fault, or as a channel that stops;
@@ -56,10 +56,10 @@ answers and to its thread, and the files attached. On its own, it can also:
   message's own.
 
 With an APNs key stored, a relay sends the iPhone its notifications. A bot encrypts each one's
-content for that phone and signs it, so the relay cannot read it, and the phone reads
+content under a key the phone made, so the relay cannot read it, and the phone reads
 `Something is waiting` for one that was altered. The relay can hold a notification back, show an old
 one again, and send the phone a notification with words of its own, which can read as a bot's: so
-can anyone who holds that key and the phone's token. It learns which bot notified which token, when
+can anyone who holds that APNs key and the phone's token. It learns which bot notified which token, when
 and of what size.
 
 A tap on a notification opens a thread only when the phone opens its encrypted content with its own

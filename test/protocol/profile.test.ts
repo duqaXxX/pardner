@@ -32,9 +32,9 @@ test("the vectors of profile.json pass, and a changed expectation is named", () 
   ]);
 });
 
-// Names, review V2: the person's name is checked as kind 15 is read, in characters, not as a pairing string's bytes.
+// Names, review V2: the person's name is checked as `person` is read, in characters, not as a pairing string's bytes.
 test("checkPersonName: 64 code points, whatever their bytes; no @, no hidden character, no space at either end", async () => {
-  const { checkPersonName } = await import("../../src/protocol/profile.ts");
+  const { checkPersonName } = await import("../../src/protocol/profile-rules.ts");
   const platform = createNodePlatform();
   assert.ok(
     checkPersonName(platform, "中".repeat(30)),
@@ -48,9 +48,8 @@ test("checkPersonName: 64 code points, whatever their bytes; no @, no hidden cha
 
 // The writer filters what it sends with these, so that a bad value costs the bot a field and not its profile.
 test("readableVersion and readableBuild take what the codec reads and nothing else", async () => {
-  const { readableBuild, readableVersion, readProfile } = await import(
-    "../../src/protocol/profile.ts"
-  );
+  const { readableBuild, readableVersion } = await import("../../src/protocol/profile-rules.ts");
+  const { readProfile } = await import("../../src/protocol/profile.ts");
   for (const good of ["0.17.0", "10.20.30", "1.0.0-rc.1", `1.0.0-${"a".repeat(58)}`])
     assert.ok(readableVersion(good), good);
   for (const bad of ["", "1.0", "v1.0.0", "01.0.0", "1.0.0+5", `1.0.0-${"a".repeat(59)}`, 1, null])
@@ -75,7 +74,7 @@ test("readableVersion and readableBuild take what the codec reads and nothing el
 // The protocol package imports nothing outside itself, so it holds its own copy of the version
 // grammar of src/semver.ts: the two accept the same texts.
 test("readableVersion and isVersion of src/semver.ts accept the same pre-releases", async () => {
-  const { readableVersion } = await import("../../src/protocol/profile.ts");
+  const { readableVersion } = await import("../../src/protocol/profile-rules.ts");
   const { isVersion } = await import("../../src/semver.ts");
   const cases = [
     "1.0.0",
@@ -111,4 +110,40 @@ test("readableVersion and isVersion of src/semver.ts accept the same pre-release
     "1.0.٣",
   ];
   for (const text of cases) assert.equal(readableVersion(text), isVersion(text), text);
+});
+
+test("an icon's text is read as the canonical base64 of its bytes, and as no other text of them", async () => {
+  const { readIcon } = await import("../../src/protocol/profile-rules.ts");
+  // A 16x16 PNG's header, with 0, 1 and 2 bytes after it: each padding.
+  const header = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQ", "base64");
+  for (const [tail, spare] of [
+    [[], ""],
+    // The last character before the padding holds bits past the bytes: one set makes another text of them.
+    [[0xfb], "+x=="],
+    [[0xfb, 0xff], "+/9="],
+  ] as const) {
+    const bytes = Buffer.concat([header, Buffer.from(tail)]);
+    const text = bytes.toString("base64");
+    assert.deepEqual(readIcon(text), new Uint8Array(bytes), text);
+    const others = [
+      ` ${text}`,
+      `${text}\n`,
+      `${text}    `,
+      `${text.slice(0, 8)} \t\r\n${text.slice(8)}`,
+      `${text.slice(0, 8)}\u00a0${text.slice(8)}`,
+      `${text}=`,
+      `${text}====`,
+      ...(spare
+        ? [
+            text.slice(0, -4) + spare,
+            text.replace(/=+$/, ""),
+            text.replaceAll("+", "-").replaceAll("/", "_"),
+          ]
+        : []),
+    ];
+    for (const other of others) {
+      assert.notEqual(other, text);
+      assert.equal(readIcon(other), undefined, JSON.stringify(other));
+    }
+  }
 });

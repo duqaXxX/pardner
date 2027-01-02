@@ -1,10 +1,9 @@
-import { generateKeyPairSync } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { after } from "node:test";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
-import { relayKeyId } from "../../src/protocol/ids.ts";
-import { relayPublicKey } from "../../src/relay/directory.ts";
+import { relayKeys } from "../../src/relay/directory.ts";
 import { fileHeader, type Item } from "../../src/relay/journal.ts";
 import { createLog } from "../../src/relay/log.ts";
 import type { Placed, PlacedList } from "../../src/relay/placed.ts";
@@ -41,21 +40,17 @@ export function fakeSeam(over: Partial<Seam> = {}) {
 export function makeJournalDir(dir: string) {
   mkdirSync(dir, { recursive: true });
   const relay = new Uint8Array(32).fill(5);
-  writeFileSync(join(dir, "journal"), fileHeader("journal", relay));
+  writeFileSync(join(dir, "journal"), fileHeader(relay));
   return relay;
 }
 
 /** Makes `dir` hold a whole relay directory with an empty journal; returns the relay key's id. */
 export function makeRelayDir(dir: string) {
   mkdirSync(join(dir, "blobs"), { recursive: true, mode: 0o700 });
-  const pem = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({
-    type: "pkcs8",
-    format: "pem",
-  });
-  writeFileSync(join(dir, "key.pem"), pem, { mode: 0o600 });
-  const relay = relayKeyId(platform, relayPublicKey(pem));
-  writeFileSync(join(dir, "journal"), fileHeader("journal", relay));
-  writeFileSync(join(dir, "seals"), fileHeader("seals", relay));
+  const key = randomBytes(32);
+  writeFileSync(join(dir, "key"), key, { mode: 0o600 });
+  const relay = relayKeys(key).id;
+  writeFileSync(join(dir, "journal"), fileHeader(relay));
   return relay;
 }
 

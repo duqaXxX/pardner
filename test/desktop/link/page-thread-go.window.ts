@@ -8,15 +8,15 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { refKey } from "../../../app/pages/shared/reading/ids.ts";
-import { botPlatform, RECEIVE, SIGN } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, MESSAGE, RECEIVE, SIGN } from "../../../src/chat/relay/pairing.ts";
 import { bytesEqual, toHex } from "../../../src/protocol/bytes.ts";
+import { checkDeviceEntry, idKey, type LoggedEntry } from "../../../src/protocol/device-log.ts";
 import { decodeEpochEntry, openEpochSeal } from "../../../src/protocol/epochs.ts";
-import { fieldName } from "../../../src/protocol/fields.ts";
+import { secretsOf } from "../../../src/protocol/generations.ts";
 import { signedId } from "../../../src/protocol/ids.ts";
-import { KIND_ANSWER, KIND_EDIT, KIND_PROMPT } from "../../../src/protocol/kinds.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { type Reference, sealMessage } from "../../../src/protocol/messages.ts";
 import { PAGE } from "../../../src/protocol/paging.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
 import { rig } from "../../chat/relay/relay-rig.ts";
 import { platform } from "../../relay/support.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
@@ -24,6 +24,7 @@ import { dial } from "../../support/scripted-device/link.ts";
 import { literal } from "../window/page-driver.ts";
 import { waitFor } from "../window/wait.ts";
 import { openApp } from "./app-driver.ts";
+import { letIn } from "./let-in.ts";
 import { type Heard, phase, reading } from "./page-side.ts";
 
 const skip = enclaveAddon() === undefined && NO_ENCLAVE;
@@ -42,27 +43,14 @@ test("a thread older than what the main window read is reached from its own wind
   const first = openApp(t);
   await first.until("the unpaired screen", phase("unpaired"));
   await first.launched();
-  await first.call("join", {
-    address: `localhost:${r.port}`,
-    relayKey: toHex(r.relayKey),
-    person: toHex(r.alice.id),
-    name: "Mac mini",
-  });
-  const asked = await first.until(
-    "the wait for the other device",
-    (h) => phase("joining")(h) && h.value.waiting === true,
-  );
-  const { pairingString } = (first.heard[asked] as Heard).value as { pairingString: string };
-  const joiner = decodePairingString(platform, pairingString);
-  assert.ok(joiner.ok);
-  await r.entry({ kind: "add", device: joiner.value.device, proof: joiner.value.proof });
-  await first.until("paired", phase("paired"), asked, 60_000);
+  const asked = await first.mark();
+  await letIn(r, first);
   const talk = await r.open(7);
   const channel = toHex(talk.channel);
   await first.until("the start of the history read", reading("loaded"), asked, 60_000);
   await first.close();
 
-  await talk.send({ kind: 14 }, { name: "general" });
+  await talk.send(head("channel-name"), { name: "general" });
   // The bot's own answers, sealed with its keys: without one a session waits, and the link keeps a waiting session.
   const held = botPlatform(r.dir);
   const pass = await r.as((link) => link.read(0));
@@ -75,10 +63,21 @@ test("a thread older than what the main window read is reached from its own wind
     .find(({ read }) => read.ok && bytesEqual(read.value.channel, talk.channel));
   assert.ok(found?.read.ok);
   const epoch = { entry: found.read.value, id: found.id };
-  const epochKey = openEpochSeal(held, RECEIVE, epoch, r.botId);
+  const log: LoggedEntry[] = [];
+  for (const item of (pass as { items: { kind: number; signed: Uint8Array; sig: Uint8Array }[] })
+    .items) {
+    const done = item.kind === 1 && checkDeviceEntry(held, log, item.signed, item.sig);
+    if (done && done.ok) log.push(done.value);
+  }
+  const mine = secretsOf(held, log, [{ id: r.botId, receiving: RECEIVE }]);
+  const epochKey = openEpochSeal(held, (g) => mine.get(idKey(g)), epoch, r.alice.id);
   assert.ok(epochKey.ok);
   let counter = 0;
-  const answer = async (re: Reference) => {
+  /** One item of the bot, under the name given. */
+  const said = async (
+    header: ReturnType<typeof head> & { name: Uint8Array; re: Reference; thread?: Reference },
+    content: object,
+  ) => {
     const signed = sealMessage(
       held,
       epochKey.value,
@@ -90,39 +89,46 @@ test("a thread older than what the main window read is reached from its own wind
         run: randomBytes(16),
         incarnation: randomBytes(16),
         time: 1_700_000_000_000,
-        kind: KIND_ANSWER,
-        re,
-        thread: re,
-        name: randomBytes(16),
+        ...header,
       },
-      { files: [], content: JSON.stringify({ markdown: "Done." }) },
+      { files: [], content: JSON.stringify(content) },
     );
-    const sig = held.sign(SIGN, signed);
+    const sig = held.sign(MESSAGE, signed);
     assert.ok(sig.ok);
     // The relay takes a message from its sender alone: the bot's own connection.
     const link = await dial(held, r.port, r.relayKey);
     try {
       assert.equal((await link.proveActive(r.alice.id, r.botId, SIGN)).type, "served");
-      const said = await link.submit(4, { signed, sig: sig.value });
-      assert.equal((said as { code: number }).code, 0);
+      const answered = await link.submit(4, { signed, sig: sig.value });
+      assert.equal((answered as { code: number }).code, 0);
     } finally {
       link.close();
     }
   };
+  /** The bot's turn of the prompt `root`: its start and its closing text. */
+  const answer = async (root: Reference) => {
+    const start = randomBytes(16);
+    await said({ ...head("started"), name: start, re: root }, {});
+    await said(
+      {
+        ...head("closing"),
+        name: randomBytes(16),
+        re: { device: r.botId, name: start },
+        thread: root,
+      },
+      { texts: ["Done."] },
+    );
+  };
   /** A session asked, answered and, with `done`, set aside: a `Done` one is the one kind of thread a drop of the older history takes. */
   const opening = async (markdown: string, done = true) => {
     const { name } = await talk.send(
-      { kind: KIND_PROMPT, name: randomBytes(16), to: r.botId },
+      { ...head("prompt"), name: randomBytes(16), to: r.botId },
       { text: markdown },
     );
     const root = { device: r.alice.first.id, name: Buffer.from(name, "hex") };
     await answer(root);
     if (done) {
-      const re = { device: r.alice.first.id, name: fieldName(platform, root, "state") };
-      await talk.send(
-        { kind: KIND_EDIT, name: randomBytes(16), thread: root, re },
-        { state: "done" },
-      );
+      await talk.send({ ...head("state"), name: randomBytes(16), thread: root }, { state: "done" });
     }
     return refKey({ device: toHex(root.device), name });
   };
@@ -133,7 +139,7 @@ test("a thread older than what the main window read is reached from its own wind
   // the app may ask by itself (another `loaded` of its window, the older-messages row in sight).
   // Each named here: the rig's own names come round after some 150 messages.
   for (let n = 0; n < 4 * PAGE; n++)
-    await talk.send({ kind: 1, name: randomBytes(16) }, { markdown: `newer ${n}` });
+    await talk.send({ ...head("text"), name: randomBytes(16) }, { markdown: `newer ${n}` });
   // Not `Done`: the column opens it below, after an untick of `Done` has let go of every thread set so.
   const recent = await opening("a recent thread", false);
 

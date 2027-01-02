@@ -26,9 +26,9 @@ function twoBots() {
     new Set([hexOf(BOT, 32), hexOf(OTHER, 32)]),
   );
   const mine = deck.ended("one", ONE, 0, 5);
-  const theirs = deck.send(2, ONE, ALICE, { text: "two" }, 10, { to: OTHER });
-  deck.send(3, ONE, OTHER, {}, 11, { re: theirs });
-  deck.send(5, ONE, OTHER, { markdown: "Done." }, 12, { re: theirs, thread: theirs });
+  const theirs = deck.send("prompt", ONE, ALICE, { text: "two" }, 10, { to: OTHER });
+  const turn = deck.send("started", ONE, OTHER, {}, 11, { re: theirs });
+  deck.send("closing", ONE, OTHER, { texts: ["Done."] }, 12, { re: turn, thread: theirs });
   return { deck, mine, theirs };
 }
 
@@ -60,9 +60,9 @@ test("a thread a state named before its root was held is running once the root c
   const root: Ref = [ALICE, 0x77];
   deck.working([root], ONE, 0);
   // Something of the thread first: the thread is made with no root and no bot yet.
-  deck.send(1, ONE, BOT, { say: "notice", markdown: "n" }, 1, { thread: root });
+  deck.send("text", ONE, BOT, { say: "notice", markdown: "n" }, 1, { thread: root });
   assert.equal(deck.thread(root, ONE).aside, undefined, "no bot is known yet");
-  deck.send(2, ONE, ALICE, { text: "watch" }, 2, { to: BOT, name: 0x77 });
+  deck.send("prompt", ONE, ALICE, { text: "watch" }, 2, { to: BOT, name: 0x77 });
   deck.start(root, ONE, 3);
   deck.answer(root, root, ONE, 4);
   assert.equal(stateOf(deck, root), "running");
@@ -94,8 +94,8 @@ test("a state that does not read changes nothing", () => {
   const deck = new Deck();
   const root = deck.ended("watch", ONE, 0, 5);
   deck.working([root], ONE, 10);
-  deck.send(8, ONE, BOT, { working: [] }, 20);
-  deck.send(8, ONE, BOT, undefined, 21);
+  deck.send("channel", ONE, BOT, { working: [] }, 20);
+  deck.send("channel", ONE, BOT, undefined, 21);
   assert.equal(stateOf(deck, root), "running");
 });
 
@@ -129,7 +129,7 @@ test("a step a state named before the thread's root was held is the thread's onc
   const deck = new Deck();
   const root: Ref = [ALICE, 0x77];
   deck.working([], ONE, 0, BOT, [{ root, ...writing }]);
-  deck.send(2, ONE, ALICE, { text: "watch" }, 2, { to: BOT, name: 0x77 });
+  deck.send("prompt", ONE, ALICE, { text: "watch" }, 2, { to: BOT, name: 0x77 });
   assert.deepEqual(deck.thread(root, ONE).step, writing);
 });
 
@@ -188,11 +188,11 @@ test("a prompt the bot has not taken keeps a thread named as working out of runn
 test("a prompt to another bot in the thread does not end running aside", () => {
   const { deck, mine } = twoBots();
   deck.working([mine], ONE, 20);
-  deck.send(2, ONE, ALICE, { text: "and you?" }, 30, { to: OTHER, thread: mine });
+  deck.send("prompt", ONE, ALICE, { text: "and you?" }, 30, { to: OTHER, thread: mine });
   assert.equal(stateOf(deck, mine), "running");
   // One to the session's bot, before or after it, still waits to be taken.
   deck.prompt("and now deploy", ONE, 40, mine);
-  deck.send(2, ONE, ALICE, { text: "you again?" }, 50, { to: OTHER, thread: mine });
+  deck.send("prompt", ONE, ALICE, { text: "you again?" }, 50, { to: OTHER, thread: mine });
   assert.equal(stateOf(deck, mine), "idle");
 });
 
@@ -208,7 +208,10 @@ test("a word the bot answered in the thread does not end running aside", () => {
   const root = deck.ended("watch", ONE, 0, 5);
   deck.working([root], ONE, 10);
   const word = deck.prompt("/status", ONE, 20, root);
-  deck.send(1, ONE, BOT, { markdown: "Working.", say: "tell" }, 21, { re: word, thread: root });
+  deck.send("text", ONE, BOT, { markdown: "Working.", say: "tell" }, 21, {
+    re: word,
+    thread: root,
+  });
   deck.start(word, ONE, 22);
   deck.answer(word, root, ONE, 23);
   assert.equal(stateOf(deck, root), "running");
@@ -243,8 +246,8 @@ test("a channel read again from its messages gives the same state", () => {
   deck.working([], ONE, 40, OTHER);
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
-  const { ownApps: own, ownBots, goneBots } = deck.reading;
-  const ctx = { own, ownBots, goneBots };
+  const { ownApps: own, ownBots, goneBots, goneApps } = deck.reading;
+  const ctx = { own, ownBots, goneBots, goneApps };
   assert.deepStrictEqual(channel.threads, readChannel(ONE_ID, channel.messages, ctx).threads);
 });
 
@@ -254,10 +257,10 @@ test("a root that comes by a page of older history, below the state that names i
   for (let i = 0; i < 4; i++) deck.floor(TWO, i);
   const root: Ref = [ALICE, 0x77];
   deck.working([root], ONE, 10);
-  deck.send(1, ONE, BOT, { say: "notice", markdown: "n" }, 11, { thread: root });
+  deck.send("text", ONE, BOT, { say: "notice", markdown: "n" }, 11, { thread: root });
   assert.equal(deck.thread(root, ONE).root, undefined);
   const older = messageView({
-    kind: 2,
+    row: "prompt",
     sender: ALICE,
     name: 0x77,
     position: 2,
@@ -265,7 +268,7 @@ test("a root that comes by a page of older history, below the state that names i
     text: { text: "watch" },
   });
   const start = messageView({
-    kind: 3,
+    row: "started",
     sender: BOT,
     name: 0x78,
     position: 3,
@@ -343,7 +346,7 @@ test("a page of older history that comes after the removal does not set the thre
   deck.working([root], ONE, 20);
   listed(deck, true);
   const older = messageView({
-    kind: 1,
+    row: "text",
     sender: ALICE,
     name: 0x79,
     position: 2,
@@ -361,8 +364,8 @@ test("a channel read again from its messages gives the same state for a removed 
   deck.working([root], ONE, 10);
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
-  const { ownApps: own, ownBots, goneBots } = deck.reading;
-  const again = readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots });
+  const { ownApps: own, ownBots, goneBots, goneApps } = deck.reading;
+  const again = readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots, goneApps });
   assert.deepStrictEqual(channel.threads, again.threads);
   assert.equal(again.working.get(hexOf(BOT, 32))?.size, 0);
 });
@@ -390,11 +393,12 @@ test("a prompt a removed bot left running does not keep its thread running", () 
   assert.notEqual(sessionOf(deck.thread(root, ONE), channel)?.chip, "Running");
 });
 
-test("a request a removed bot left open keeps its thread waiting", () => {
+test("a request a removed bot left open no longer waits for the owner: nobody takes the answer", () => {
   const deck = new Deck();
   const root = deck.waiting("deploy", bash("npm run deploy"), ONE, 0, 5);
-  listed(deck, true);
   assert.equal(stateOf(deck, root), "waiting");
+  listed(deck, true);
+  assert.equal(stateOf(deck, root), "idle");
 });
 
 test("a thread of a removed bot first read after the removal is not running, as when the channel is read again", () => {
@@ -405,17 +409,20 @@ test("a thread of a removed bot first read after the removal is not running, as 
   assert.equal(stateOf(deck, root), "idle");
   const channel = deck.reading.channels.get(ONE_ID);
   assert.ok(channel);
-  const { ownApps: own, ownBots, goneBots } = deck.reading;
+  const { ownApps: own, ownBots, goneBots, goneApps } = deck.reading;
   assert.deepStrictEqual(
     channel.threads,
-    readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots }).threads,
+    readChannel(ONE_ID, channel.messages, { own, ownBots, goneBots, goneApps }).threads,
   );
 });
 
 test("the removal of one bot leaves a prompt the other runs", () => {
   const { deck, theirs } = twoBots();
-  const next = deck.send(2, ONE, ALICE, { text: "again" }, 20, { to: OTHER, thread: theirs });
-  deck.send(3, ONE, OTHER, {}, 21, { re: next });
+  const next = deck.send("prompt", ONE, ALICE, { text: "again" }, 20, {
+    to: OTHER,
+    thread: theirs,
+  });
+  deck.send("started", ONE, OTHER, {}, 21, { re: next });
   deck.reading = setOwn(
     deck.reading,
     new Set([hexOf(ALICE, 32)]),

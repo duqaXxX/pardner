@@ -89,13 +89,12 @@ test("a word is asked in the Panels channel and nothing is sent to the channel; 
   assert.deepEqual([card.bot, card.line], [BOT, "/status"]);
   await r.requests(1);
   assert.deepEqual(r.sent[0], {
-    is: "prompt",
+    is: "control",
     channel: PANELS,
     bot: BOT,
-    text: "/status",
     files: [],
-    open: true,
     panel: "word",
+    text: "/status",
     about: { channel: SHOWN },
   });
   // The field is empty, as after a send.
@@ -105,7 +104,7 @@ test("a word is asked in the Panels channel and nothing is sent to the channel; 
   await until(() => card.held().step === "done", "the answer is read");
   assert.equal(card.held().value, "**bound** to `work`");
   await until(() => r.deleted().has(r.names[0] ?? ""), "the request is deleted");
-  assert.equal(r.deleted().size, 2, "the request and the answer");
+  assert.equal(r.deleted().size, 3, "the request, its start and the answer");
   await until(() => texts.at(-1) === "", "the main process hears the empty draft");
 });
 
@@ -114,7 +113,7 @@ test("a thread's composer asks about its thread", async (t) => {
   const thread = "06".repeat(32) + "01".repeat(16);
   const root = { device: "06".repeat(32), name: "01".repeat(16) };
   r.deliver(
-    r.view(root.device, root.name, 2, SHOWN, JSON.stringify({ text: "fix it" }), {
+    r.view(root.device, root.name, "prompt", SHOWN, JSON.stringify({ text: "fix it" }), {
       to: Buffer.from(BOT, "hex"),
     }),
   );

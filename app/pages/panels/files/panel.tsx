@@ -126,14 +126,14 @@ export function FilesPanel({
   const kept = keptAt(useSyncExternalStore(model.subscribe, model.get), place);
   // Until the effect below has followed the place, what is held may be of another one.
   const state = stateAt(snapshot, place);
-  const { value, readAt, served } = state;
+  const { value, readAt, served, cut } = state;
 
   // The panel appears: it asks when nothing was read, and again after a failure that is not the bot's refusal.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the panel appears
   useLayoutEffect(() => model.follow(place, { retrying: true }), []);
-  // The place changes, or the bot's profile says what it serves.
+  // The place changes, the bot's profile says what it serves, or a restart cut the request.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `place` is its parts, which are listed
-  useLayoutEffect(() => model.follow(place), [model, channel, thread, bot, served]);
+  useLayoutEffect(() => model.follow(place), [model, channel, thread, bot, served, cut]);
 
   const name = headerName(value?.list.repository, value?.list.folder ?? bound);
   const branch = value?.list.branch;

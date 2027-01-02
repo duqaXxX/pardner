@@ -1,7 +1,7 @@
 /**
  * What the exchange's tests run on: the main window's reading and link over the fake host, whose
  * router refuses what the real one refuses, with this Mac, one bot, a channel and the Panels
- * channel. A request the exchange sends is echoed and answered as the link would tell it, with
+ * channel. A request the exchange sends is echoed, started and answered as the link would tell it, with
  * the content the app's own writer makes of it. Synthetic content.
  */
 import assert from "node:assert/strict";
@@ -18,6 +18,8 @@ import {
 import { fromHex, refKey } from "../../../app/pages/shared/reading/ids.ts";
 import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { fakeHost } from "../fake-host.ts";
 import { hexOf } from "../reading/fixtures.ts";
 
@@ -32,7 +34,6 @@ export const SERVED = ["files", "github", "commit", "github-item", "issue-templa
 export const WORDS: PanelWords = {
   unreadable: "The list could not be read.",
   notSent: "The request could not be sent.",
-  restarted: (bot) => `${bot} restarted.`,
   notRead: (bot) => `${bot} could not read the request.`,
 };
 
@@ -41,7 +42,7 @@ const platform = {
 };
 
 type Message = ArgOf<"channels:send">["message"];
-export type Sent = Extract<Message, { is: "prompt" }>;
+export type Sent = Extract<Message, { is: "control" }>;
 
 const row = (id: string, kind: "app" | "bot", isThisMac = false): DevicesState["rows"][number] => ({
   id,
@@ -51,7 +52,6 @@ const row = (id: string, kind: "app" | "bot", isThisMac = false): DevicesState["
   position: 1,
   active: true,
   isThisMac,
-  onlyHolderEpochs: 0,
   addedWhileRemoving: false,
   isEarlierKeys: false,
 });
@@ -75,7 +75,8 @@ export function gate(): { wait: Promise<void>; open: () => void } {
 }
 
 export interface Reply {
-  readonly kind?: number;
+  /** What the bot says of the request; an answer where none. */
+  readonly row?: "started" | "not-run" | "control-answer";
   readonly content?: unknown;
   readonly files?: readonly FileView[];
   readonly sender?: string;
@@ -167,17 +168,16 @@ export function exchangeRig(
   const arrangement = (panels: string | null, current = true) =>
     fake.emit("link:reading", {
       is: "arrangement",
-      value: { sections: [], panels, current, behind: false, notApplied: false },
+      value: { sections: [], panels, current, behind: false },
     });
   const undelivered = (channel: string, ...refused: string[]) =>
     fake.emit("link:channels", {
       outboxes: {},
-      faulted: [],
       unreadable: [],
       undelivered: {
         [channel]: refused.map((name) => ({
           name,
-          kind: 2,
+          ...head("control"),
           content: "{}",
           state: "refused" as const,
           files: [],
@@ -196,7 +196,7 @@ export function exchangeRig(
   function view(
     sender: string,
     name: string,
-    kind: number,
+    row: RowName,
     channel: string,
     content: string,
     more: Partial<MessageView> = {},
@@ -210,7 +210,7 @@ export function exchangeRig(
       name: fromHex(name),
       epoch: fromHex(hexOf(9, 32)),
       time: 1_700_000_000_000 + position * 1000,
-      kind,
+      ...head(row),
       blobs: [],
       again: false,
       files: [],
@@ -244,7 +244,7 @@ export function exchangeRig(
       name: fromHex(message.thread.name),
     };
     deliver(
-      view(device, name, 2, channel, content, {
+      view(device, name, "control", channel, content, {
         to: fromHex(message.bot),
         ...(thread && { thread }),
       }),
@@ -258,23 +258,32 @@ export function exchangeRig(
   }
 
   let replies = 0;
-  /** A message of the bot to request `n`; its name is the one returned. */
+  /** The start of each request, by the request's number and who started it: its answer names it. */
+  const starts = new Map<string, { device: string; name: string }>();
+  /**
+   * A message of the bot to request `n`; its name is the one returned. An answer names the start of the request, which is delivered
+   * first where the bot has not started it.
+   */
   function reply(n: number, options: Reply = {}): string {
+    const { row = "control-answer", sender = BOT } = options;
+    const turn = `${n} ${sender}`;
+    if (row === "control-answer" && !starts.has(turn)) reply(n, { ...options, row: "started" });
     replies += 1;
     const name = hexOf(0x80 + replies, 16);
-    const { device, name: asked } = ref(n);
+    const asked = (row === "control-answer" ? starts.get(turn) : ref(n)) as {
+      device: string;
+      name: string;
+    };
+    if (row === "started") starts.set(turn, { device: sender, name });
+    const content =
+      row === "control-answer"
+        ? (options.content ?? { markdown: "", panel: "files" })
+        : (options.content ?? {});
     deliver(
-      view(
-        options.sender ?? BOT,
-        name,
-        options.kind ?? 5,
-        options.channel ?? requestOf(n).channel,
-        JSON.stringify(options.content ?? { markdown: "", panel: "files" }),
-        {
-          re: { device: fromHex(device), name: fromHex(asked) },
-          files: [...(options.files ?? [])],
-        },
-      ),
+      view(sender, name, row, options.channel ?? requestOf(n).channel, JSON.stringify(content), {
+        re: { device: fromHex(asked.device), name: fromHex(asked.name) },
+        files: row === "control-answer" ? [...(options.files ?? [])] : [],
+      }),
     );
     return name;
   }

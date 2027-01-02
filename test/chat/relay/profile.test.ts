@@ -3,17 +3,18 @@
  * bot writes it, what it holds, what a restart, an account and a new epoch change, and a relay that
  * refuses it.
  */
+
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, ModelInfo } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { decodeMessage } from "../../../src/protocol/messages.ts";
 import { installedVersion } from "../../../src/version.ts";
 import { DARWIN } from "../../relay/process-support.ts";
-import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
+import { botOn, caughtUp, rig, settled, stepClock } from "./relay-rig.ts";
 
 const PANELS = [
   "files",
@@ -42,7 +43,7 @@ interface Body {
 async function profiles(r: Awaited<ReturnType<typeof rig>>) {
   const held = await r.held();
   return held.messages
-    .filter((m) => m.kind === KIND_PROFILE)
+    .filter((m) => rowOf(m) === "profile")
     .map((m) => ({
       epoch: Buffer.from(m.epoch).toString("hex"),
       body: r.body(m) as unknown as Body,
@@ -110,7 +111,7 @@ test(
       b.profile?.account(BOB); // another login within the run: written, a minute after the last
       b.profile?.account(ACCOUNT); // and back before the minute ends: nothing to write
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "what it would write is what it wrote");
       await b.stop();
@@ -173,7 +174,7 @@ test(
       });
       b.profile?.models(LIST.map((m) => ({ ...m }))); // another session connecting: the same list
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "an unchanged list is no write");
       b.profile?.models([...LIST, model("opus", { supportsEffort: true })]); // supports effort, lists no level
@@ -238,7 +239,7 @@ test(
       b.profile?.models([model("a")]);
       b.profile?.models([model("a"), model("b"), model("c")]); // back to what is written
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2, "what it would write is what the run wrote");
     } finally {
@@ -263,13 +264,13 @@ test(
       profileClock: time.clock,
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        if (d.ok && d.value.header.kind === KIND_PROFILE) await slow;
+        if (d.ok && rowOf(d.value.header) === "profile") await slow;
         return real(k, s, g);
       },
     });
     try {
       b.connection.start();
-      await b.until(() => b.queued().some((i) => i.kind === KIND_PROFILE));
+      await b.until(() => b.queued().some((i) => rowOf(i) === "profile"));
       b.profile?.models([model("a")]);
       release?.();
       await b.until(async () => (await profiles(r)).length === 1);
@@ -348,7 +349,7 @@ test(
       profile: { name: "mini" },
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        return refuse && d.ok && d.value.header.kind === KIND_PROFILE ? 1 : real(k, s, g);
+        return refuse && d.ok && rowOf(d.value.header) === "profile" ? 1 : real(k, s, g);
       },
     });
     try {
@@ -370,9 +371,8 @@ test(
       await b.until(() => b.lines.includes("relay: the relay refused the bot's profile"));
       assert.equal(b.outbox.profileDropped, true);
       assert.deepEqual(b.queued(), []);
-      assert.equal(b.store.saved.faults.size, 0, "the channel goes on");
-      await b.outbox.queue(r.talk.channel, { kind: 8, content: "{}" });
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 8));
+      await b.outbox.queue(r.talk.channel, { ...head("channel"), content: "{}" });
+      await b.until(async () => (await r.held()).messages.some((m) => rowOf(m) === "channel"));
       await settled(r, b);
       assert.equal(
         b.lines.filter((l) => l === "relay: the relay refused the bot's profile").length,
@@ -396,19 +396,19 @@ test(
       profile: { name: "mini" },
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        return d.ok && d.value.header.kind === KIND_PROFILE ? undefined : real(k, s, g);
+        return d.ok && rowOf(d.value.header) === "profile" ? undefined : real(k, s, g);
       },
     });
     let b = unanswered;
     try {
       unanswered.connection.start();
-      await unanswered.until(() => unanswered.queued().some((i) => i.kind === KIND_PROFILE));
+      await unanswered.until(() => unanswered.queued().some((i) => rowOf(i) === "profile"));
       await unanswered.stop();
       b = botOn(r, { profile: { name: "mini" } });
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 1);
       await b.until(() => b.queued().length === 0);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 1);
     } finally {
@@ -430,7 +430,7 @@ test(
       await a.until(async () => (await profiles(r)).length === 1);
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 2);
-      await r.send({ kind: 1 }, { text: "a push both read to rest" });
+      await r.send({}, { text: "a push both read to rest" });
       await a.until(() => a.lines.includes("relay: another process is writing as this bot"));
       await settled(r, a, b);
       const held = await profiles(r);
@@ -467,12 +467,12 @@ test(
         timeA.advance(INTERVAL);
         timeB.advance(INTERVAL);
         await a.until(async () => (await profiles(r)).length === 2 + 2 * i);
-        await r.send({ kind: 1 }, { text: `a push both read to rest ${i}` });
+        await r.send({}, { text: `a push both read to rest ${i}` });
       }
       for (let i = 0; i < 5; i++) {
         timeA.advance(INTERVAL);
         timeB.advance(INTERVAL);
-        await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+        await r.send({}, { text: `a quiet push ${i}` });
         await settled(r, a, b);
       }
       const held = await profiles(r);
@@ -538,7 +538,7 @@ test(
       time.advance(INTERVAL);
       await b.until(() => b.lines.includes("relay: the store did not write: the disk is full"));
       b.store.change = write;
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await b.until(async () => (await profiles(r)).length === 2);
       await settled(r, b);
       assert.deepEqual(
@@ -566,21 +566,22 @@ test(
       // A state message the relay never answers holds the profile behind it, not built.
       submit: (real) => async (k, s, g) => {
         const d = decodeMessage(s);
-        return d.ok && d.value.header.kind === 8 ? undefined : real(k, s, g);
+        return d.ok && rowOf(d.value.header) === "channel" ? undefined : real(k, s, g);
       },
     });
     let b = stuck;
     try {
-      await stuck.outbox.queue(r.channel, { kind: 8, content: "{}" }); // never reaches the relay: the wrapper holds it
+      await stuck.outbox.queue(r.channel, { ...head("channel"), content: "{}" }); // never reaches the relay: the wrapper holds it
       stuck.connection.start();
-      await stuck.until(() => stuck.queued().some((i) => i.kind === KIND_PROFILE && !i.built));
+      await stuck.until(() => stuck.queued().some((i) => rowOf(i) === "profile" && !i.built));
       await stuck.stop();
       b = botOn(r, { profile: { name: "studio" } });
       b.connection.start();
       await b.until(async () => (await profiles(r)).length === 1);
-      await b.until(() => b.queued().length === 0);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
-      await settled(r, b);
+      // Queued before the bot knew the channel was the space, which takes no state: it is never read back.
+      await b.until(() => b.queued().every((i) => rowOf(i) === "channel"));
+      await r.send({}, { text: "a push the bot reads to rest" });
+      await caughtUp(r, b);
       assert.deepEqual(
         (await profiles(r)).map((p) => p.body),
         [{ name: "studio", panels: PANELS, start: true, card: true }],
@@ -601,8 +602,6 @@ test(
     const context = {
       variables: {
         RELAY_ADDRESS: `127.0.0.1:${r.port}`,
-        RELAY_KEY: Buffer.from(r.relayKey).toString("hex"),
-        RELAY_OWNER: Buffer.from(r.alice.id).toString("hex"),
         PARDNER_BOT_HANDLE: "wired",
       },
       configDir: r.dir,
@@ -671,7 +670,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 1);
       b.profile?.models([REFUSED]);
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 1, "no list known is no difference, never `[]`");
       b.profile?.models(LIST);
@@ -679,7 +678,7 @@ test(
       await b.until(async () => (await profiles(r)).length === 2);
       b.profile?.models([REFUSED]); // the carried list stays within the run too
       time.advance(INTERVAL);
-      await r.send({ kind: 1 }, { text: "a second push the bot reads to rest" });
+      await r.send({}, { text: "a second push the bot reads to rest" });
       await settled(r, b);
       assert.equal((await profiles(r)).length, 2);
       await b.stop();
@@ -750,7 +749,7 @@ test(
         b.lines.some((l) => l.includes("the store did not write the bot's profile")),
       );
       assert.equal((await profiles(r)).length, 0);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await b.until(async () => (await profiles(r)).length === 1);
       assert.equal(time.waiting(), 0, "nothing was written, so no minute is counted");
     } finally {
@@ -777,10 +776,10 @@ test(
     try {
       b.connection.start();
       await b.until(() => failures() === 1);
-      await r.send({ kind: 1 }, { text: "a push the bot reads to rest" });
+      await r.send({}, { text: "a push the bot reads to rest" });
       await b.until(() => attempts === 2); // the retry at the next tick, not a minute later
       for (let i = 0; i < 3; i += 1) {
-        await r.send({ kind: 1 }, { text: "another push" });
+        await r.send({}, { text: "another push" });
         await settled(r, b);
       }
       assert.equal(attempts, 2, "the minute holds every later tick");
@@ -789,7 +788,7 @@ test(
       await b.until(() => attempts === 3);
       assert.equal(failures(), 2, "one line for the attempt of the next minute");
       for (let i = 0; i < 2; i += 1) {
-        await r.send({ kind: 1 }, { text: "another push" });
+        await r.send({}, { text: "another push" });
         await settled(r, b);
       }
       assert.equal(attempts, 3, "and a new minute begins at that attempt");
@@ -845,7 +844,7 @@ for (const order of ["account first", "models first"] as const) {
         await b.until(async () => (await profiles(r)).length === 2);
         for (let i = 0; i < 3; i++) {
           time.advance(INTERVAL);
-          await r.send({ kind: 1 }, { text: `a quiet push ${i}` });
+          await r.send({}, { text: `a quiet push ${i}` });
           await settled(r, b);
         }
         const held = await profiles(r);

@@ -19,7 +19,10 @@ export const FormFrame = createContext<FormFrame | undefined>(undefined);
 /** What a form that asks a bot stands in, beside its frame. */
 export interface FormScreen {
   /** What a form asks of the host; `closeWindow` leaves the form. */
-  readonly host: Pick<HostApi, "send" | "setupStep" | "sendStart" | "openWindow" | "closeWindow">;
+  readonly host: Pick<
+    HostApi,
+    "send" | "setupStep" | "sendStart" | "openWindow" | "closeWindow" | "acknowledgeUndelivered"
+  >;
   /** The page's reading as a form reads it. */
   openWorld(): SetupDoor["world"];
   /** The device the form is on, which its words name; a window's is a Mac, whose form also gives its first field the focus. */

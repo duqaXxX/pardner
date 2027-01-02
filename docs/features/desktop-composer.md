@@ -19,7 +19,7 @@ The functions of this page:
 - [The Electron app's composer attaches files and pictures](#the-electron-apps-composer-attaches-files-and-pictures)
 - [The Electron app's composer shows what stops a message and where its send stands](#the-electron-apps-composer-shows-what-stops-a-message-and-where-its-send-stands)
 - [The Electron app's composer sets a session's model, effort and mode, and stops it](#the-electron-apps-composer-sets-a-sessions-model-effort-and-mode-and-stops-it)
-- [The Electron app's composer shows the answer to `/status`, `/help` and four more words in a card only you see](#the-electron-apps-composer-shows-the-answer-to-status-help-and-four-more-words-in-a-card-only-you-see)
+- [The Electron app's composer shows the answers to `/status`, `/model`, `/bind` and other words in a card only you see](#the-electron-apps-composer-shows-the-answers-to-status-model-bind-and-other-words-in-a-card-only-you-see)
 
 ## The Electron app's composer takes your text and sends it with Return
 
@@ -166,8 +166,6 @@ The functions of this page:
   the ticked items back to the thread's field when that field is empty; otherwise the message stays in its failed row,
   the items written as lines. A set-up that fails, or whose window you close, always gives them back, in front of what
   you typed since. A thread's own window has no such button.
-- A bot of an older release, which does not read a thread's start, shows the controls off with `Update mini to choose
-  these settings.`, and `Send` sends no start: the thread starts with the channel's defaults.
 - A bot that has not reported the channel's defaults shows the controls off with `mini has not reported this channel's
   defaults yet: the message is sent with them.`, and `Send` sends no start. A bot that is offline shows `mini is offline:
   the message is sent when it is back.` and `Send` stays on. If the draft no longer mentions the bot, or holds nothing to
@@ -189,9 +187,14 @@ The functions of this page:
   `Channel Settings…`, the window the sidebar opens, where the bot's `Set up…` or `Change…` shows the folder list, and the
   field is emptied. When that window is open already it is raised. A composer that has its own window cannot open
   another window and says `Open Channel Settings from the sidebar to choose a folder.`, keeping the text. `@mini /bind demo`
-  is sent as any other message, with the set-up first for a bot that has none. A `/bind` with no bot is refused as any
+  sends the folder to the bot and shows its answer in
+  [a card only you see](#the-electron-apps-composer-shows-the-answers-to-status-model-bind-and-other-words-in-a-card-only-you-see), also for a bot not set up in the channel. A `/bind` with no bot is refused as any
   command with no bot, and a `/bind`, with a folder or without, in a session's thread shows `/bind works in the channel, not inside a thread.` and
   sends nothing.
+- A word typed where it does not work, or with a value it does not take, is refused with a line and nothing is sent, for
+  example `/open works inside a session's thread, not in the channel.`, `/open takes the path of a file: /open <path>.`,
+  `/pardner update and /pardner restart work in the channel, not inside a thread.` or
+  `Say update or restart after /pardner, or nothing.`. The composer reads the line as the bot does.
 
 ## The Electron app's composer takes the bot's guess at your next message
 
@@ -303,19 +306,20 @@ The functions of this page:
 ### Details
 
 - In a session's thread the card has a `Session settings` button that opens a popover with the model, the effort, `Mode`
-  (`Default` or `Plan`) and `Bypass permissions` (`Off` or `On`). A pick sends the matching word to the session's bot as a prompt; the
-  pickers show what the bot reported, never the value just sent.
-- `Mode` sends `/plan on` or `/plan off` and `Bypass permissions` sends `/bypass on` or `/bypass off`: each pick moves its own switch.
-  `Off` sends its word also while the bot's last report already says off, so that it undoes an `On` the bot has not
-  answered yet. A press on `Plan` does the same: it sends `/plan on` whatever the last report says. Before the bot has reported the thread's settings, `Default` sends `/bypass off` and then `/plan off`.
-  With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Default`. A line
+  (`Default` or `Plan`) and `Bypass permissions` (`Off` or `On`). A pick sends the setting to the session's bot, not as a message:
+  nothing is written in the thread, and the pickers show what the bot reported, never the value just sent. When the bot
+  refuses a pick, its sentence shows under the pickers until the next pick. A pick that took shows nothing.
+- `Mode` turns plan mode on or off and `Bypass permissions` turns bypass on or off: each pick moves its own switch. `Off` is
+  sent also while the bot's last report already says off, so that it undoes an `On` the bot has not answered yet. A press on
+  `Plan` does the same: it turns plan mode on whatever the last report says. Before the bot has reported the thread's settings,
+  `Default` turns plan mode and bypass off together. With `Plan` and `On`, the thread runs in bypass once you approve its plan, or at once when you pick `Default`. A line
   under the two says what the reported pair does, and while the thread plans a second one says what can still run.
 - The model and the effort are off until the bot has reported the thread's settings, with its first reply.
-- `Stop` on the thread's activity row and on the sessions board sends `/stop` to the session's bot once for a press,
+- `Stop` on the thread's activity row and on the sessions board asks the session's bot to stop, once for a press,
   and is off while the thread cannot take commands. A `/stop` that fails leaves a row with `Not sent.` and `Dismiss`
   in the thread.
 
-## The Electron app's composer shows the answer to `/status`, `/help` and four more words in a card only you see
+## The Electron app's composer shows the answers to `/status`, `/model`, `/bind` and other words in a card only you see
 
 - Test suite: `test/desktop/composer/send.test.ts`, `test/desktop/composer/answer.test.ts`, `test/desktop/composer/answer.window.ts`, `test/desktop/window/phone.window.ts`, `test/desktop/phone-main.test.ts`, `test/desktop/panels/agent.test.ts`, `test/chat/relay/panel-word.test.ts`, `test/chat/relay/outbox-files.test.ts`, `test/core/flows/word-panel.test.ts`, `test/daemon.test.ts`
 - Probe: n/a: the app does not use the SDK
@@ -324,10 +328,16 @@ The functions of this page:
 
 ### Details
 
-- The words are `/status`, `/help` (with a word after it too), `/guide`, `/memory`, `/skills` and `/pardner` alone. Typed where
-  the text would be a prompt to your bot, they are not sent to the conversation: the app asks the bot in its Panels channel,
-  which only you can read, and draws the answer in a card above the composer, in the main window, in a thread's own window and
-  on the iPhone. `/pardner update` and `/pardner restart` go to the channel, and so does a message with files.
+- The words that only ask are `/status`, `/help` (with a word after it too), `/guide`, `/memory`, `/skills`, `/pardner`
+  alone, `/context` alone and `/usage` alone (also typed as `/cost` or `/stats`). Typed where the text would be a prompt to your bot, they are not sent to the
+  conversation: the app asks the bot in its Panels channel, which only you can read, and draws the answer in a card above the
+  composer, in the main window, in a thread's own window and on the iPhone. `/pardner update` and `/pardner restart` go to the
+  channel, and so does a message with files.
+- The words that change a setting are `/bind <folder>`, `/unbind`, `/model`, `/effort`, `/plan` and `/bypass-permissions`
+  (or `/bypass`). The composer sends what they set to the bot and draws its answer in the same card: nothing is written in the
+  channel or the thread. `/model` or `/effort` alone sets nothing and asks the bot to answer. The composer refuses a word
+  with a value it cannot take, and `/bind` or `/unbind` in a thread, with a line that says why, and sends nothing. `/stop`,
+  `/compact` and `/clear` stay in the thread.
 - The card shows the line you typed and the bot's name, and `Waiting for <bot>…` until the bot answers. The answer is the text
   the bot would have posted for that channel or thread. A new word takes the card's place, its close button removes it, and a
   composer that shows another channel or thread forgets it. The card is not kept anywhere.

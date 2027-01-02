@@ -13,6 +13,8 @@ const { parentPort } = process as unknown as {
 
 parentPort.once("message", () => {
   const addon = loadAddon();
-  const signed = addon.available() ? addon.sign(addon.makeSigning(), Buffer.alloc(1)).length : null;
+  const signed = addon.available()
+    ? addon.mldsaSign(addon.makeMldsa(), Buffer.alloc(1)).length
+    : null;
   parentPort.postMessage({ variables: Object.keys(process.env).sort(), signed });
 });

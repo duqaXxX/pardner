@@ -64,6 +64,7 @@ export function createAnswers({ host, reading, link, device }: AnswerSources): A
     devices: link.get().devices,
     channels: link.get().channels,
     entry: entry(request),
+    ...(device && { device }),
   });
   const put = (request: Message, next: AnswerEntry) => {
     if (next === entry(request)) return;

@@ -7,7 +7,7 @@
  * The entry is off while the thread's newest state does not read here. The bot has no part in it.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { WORK_STATES } from "../../../../src/protocol/fields.ts";
+import { WORK_STATES } from "../../../../src/protocol/words.ts";
 import type { ChannelsState, HostApi, MenuItem } from "../../../host-interface.ts";
 import type { ReadMarks } from "../../requests/board/read-marks.ts";
 import type { Hex } from "../reading/ids.ts";

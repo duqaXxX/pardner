@@ -153,8 +153,7 @@ const HAND_WRITTEN_SPANS: Readonly<Record<string, readonly string[]>> = {
   "wizard.ts": [
     // The terminal wizard picks the quote mark that the value does not hold.
     'const quote = [\'"\', "\'", "`"].find((mark) => !value.includes(mark));',
-    "const later = `Start it with \\`pardner${instanceFlag(instance)}\\`.\\n`;",
-    "`Not installed. \\`pardner service install${instanceFlag(instance)}\\` does it later.\\n`,",
+    "output.out(`Start it with \\`pardner${instanceFlag(instance)}\\`.\\n`);",
   ],
 };
 

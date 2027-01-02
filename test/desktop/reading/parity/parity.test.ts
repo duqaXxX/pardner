@@ -1,21 +1,18 @@
 /**
  * The parity oracle (R2 trial plan, 1): `cases/` is what the scenarios make, `expected/` what the removed Swift app's
- * reading model held after folding each case. The recorder left the repository with that app (it is in the git history),
- * so a new case's record is written by hand.
+ * reading model held after folding each case, in the messages design's names and changed only where that design changes what
+ * is held. The recorder left the repository with that app (it is in the git history), so a new case's record is written by hand.
  * Each test folds the same cases with the page's thread and compares, field by field, with the record after every step.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answerName } from "../../../../app/pages/shared/reading/answer-name.ts";
 import { isRecord } from "../../../../app/pages/shared/reading/ids.ts";
 import { readMessage } from "../../../../app/pages/shared/reading/message.ts";
 import type { ReadingState } from "../../../../app/pages/shared/reading/reading.ts";
-import { hexOf } from "../fixtures.ts";
 import { caseOf, play, scenarios } from "./all-scenarios.ts";
 import { modelJson } from "./normalize.ts";
-import { answerNameOf } from "./reading-fold.ts";
 import { fromJson, toJson } from "./world.ts";
 import { CASES, serialize } from "./write-cases.ts";
 
@@ -73,26 +70,19 @@ test("every case has the Swift model's record, of the same name, and no other re
   }
 });
 
-test("the page's model equals the Swift model, field by field, after every step of every case", () => {
+test("the page's model equals the Swift model, field by field, after every step of every case", async (t) => {
   assert.ok(scenarios.length >= 200, "the cases of R2");
-  for (const scenario of scenarios) {
-    const { fold } = play(scenario);
-    for (const { step, model } of recorded(scenario.name).snapshots)
-      assert.deepEqual(
-        plain(modelJson(fold.states[step] as ReadingState)),
-        model,
-        `${scenario.name}, after step ${step}`,
-      );
-  }
-});
-
-test("the answer name the cases use is the one the page computes with Web Crypto", async () => {
-  for (const sender of [2, 4, 5, 7]) {
-    for (const name of [10, 11, 12, 100, 255]) {
-      const ref = { device: hexOf(sender, 32), name: hexOf(name, 16) };
-      assert.equal(answerNameOf(ref), await answerName(ref));
-    }
-  }
+  // One subtest each: a case that differs does not hide the ones after it.
+  for (const scenario of scenarios)
+    await t.test(scenario.name, () => {
+      const { fold } = play(scenario);
+      for (const { step, model } of recorded(scenario.name).snapshots)
+        assert.deepEqual(
+          plain(modelJson(fold.states[step] as ReadingState)),
+          model,
+          `after step ${step}`,
+        );
+    });
 });
 
 /** The cases that hand the model a view it must skip: the only ones whose views may not read. */

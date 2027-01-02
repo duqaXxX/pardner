@@ -1,11 +1,22 @@
-import { bytesEqual, decode, noBytes, type Reader, refuse, sized, Writer } from "./bytes.ts";
+import {
+  bytesEqual,
+  decode,
+  HYBRID_ENC,
+  isSignature,
+  noBytes,
+  type Reader,
+  refuse,
+  sized,
+  Writer,
+} from "./bytes.ts";
 import {
   activeDevices,
-  type DeviceKeys,
+  generationAt,
+  generationOf,
   idKey,
+  isCurrentSecret,
   type LoggedEntry,
-  namedDevices,
-  recipientsOf,
+  logOf,
 } from "./device-log.ts";
 import { signedId } from "./ids.ts";
 import { type LoggedMember, membersOf } from "./member-log.ts";
@@ -18,9 +29,10 @@ export interface Head {
   last: Bytes;
 }
 
-/** The epoch key sealed to one recipient (a device or a recovery key): HPKE's `enc` and the 48 bytes sealed. */
+/** The epoch key sealed to one member (keys design 5): to the public key of the generation the entry `generation` of their device log made; HPKE's `enc` and the 48 bytes sealed. */
 export interface EpochSeal {
-  recipient: Bytes;
+  person: Bytes;
+  generation: Bytes;
   enc: Bytes;
   sealed: Bytes;
 }
@@ -31,8 +43,7 @@ export interface EpochEntry {
   seq: number;
   prev?: Bytes | undefined;
   memberHead: Head;
-  /** The head of each member's device log, one per member. */
-  deviceHeads: (Head & { person: Bytes })[];
+  /** One for each member. */
   seals: EpochSeal[];
   commitment: Bytes;
   signerPerson: Bytes;
@@ -45,20 +56,11 @@ export interface LoggedEpoch {
   id: Bytes;
 }
 
-/** A seal of an earlier epoch's key to a device, signed by the device that made it (design 6.3). */
-export interface HistorySeal extends EpochSeal {
-  channel: Bytes;
-  epoch: Bytes;
-  maker: Bytes;
-}
-
 /** Why an entry may not follow the epochs: `decode` is the structure, the rest are security design 4's rules. */
 export type EpochRule =
   "decode" | "heads" | "device" | "signature" | "position" | "prev" | "channel" | "recipients";
 
 export type EpochVerdict = { ok: true; value: LoggedEpoch } | { ok: false; rule: EpochRule };
-export type HistoryVerdict =
-  { ok: true; value: HistorySeal } | { ok: false; rule: "decode" | "device" | "signature" };
 
 const SEALED = 48; // a 32-byte key and the 16-byte tag
 
@@ -72,12 +74,14 @@ const readHead = (r: Reader): Head => {
   return { length, last: r.b32() };
 };
 function writeSeal(w: Writer, s: EpochSeal): Writer {
-  if (!sized(s.sealed, SEALED)) throw new RangeError("a seal is 48 bytes");
-  return w.b32(s.recipient).pk(s.enc).raw(s.sealed);
+  if (!sized(s.enc, HYBRID_ENC) || !sized(s.sealed, SEALED))
+    throw new RangeError("not a seal of an epoch key");
+  return w.b32(s.person).b32(s.generation).raw(s.enc).raw(s.sealed);
 }
 const readSeal = (r: Reader): EpochSeal => ({
-  recipient: r.b32(),
-  enc: r.pk(),
+  person: r.b32(),
+  generation: r.b32(),
+  enc: r.raw(HYBRID_ENC),
   sealed: r.raw(SEALED),
 });
 
@@ -85,23 +89,17 @@ const readSeal = (r: Reader): EpochSeal => ({
 export function encodeEpochEntry(e: EpochEntry): Bytes {
   if ((e.seq === 0) !== (e.prev === undefined))
     throw new RangeError("seq 0 has no prev; any other epoch has one");
-  if (e.deviceHeads.length === 0 || e.seals.length === 0)
-    throw new RangeError("an epoch has members and recipients");
+  if (e.seals.length === 0) throw new RangeError("an epoch has members");
   const w = new Writer().label("epoch-entry").b32(e.channel).u64(e.seq);
   writeHead(
     w.opt(e.prev, (x, v) => x.b32(v)),
     e.memberHead,
   );
-  w.set(
-    e.deviceHeads,
-    (h) => h.person,
-    (x, h) => writeHead(x.b32(h.person), h),
-  );
-  w.set(e.seals, (s) => s.recipient, writeSeal);
+  w.set(e.seals, (s) => s.person, writeSeal);
   return w.b32(e.commitment).b32(e.signerPerson).b32(e.signerDevice).bytes();
 }
 
-/** Reads an entry; a head of no entries, no member and no recipient are refused. */
+/** Reads an entry; a head of no entries and no member are refused. */
 export function decodeEpochEntry(bytes: Bytes): Result<EpochEntry> {
   return decode(bytes, (r) => {
     r.label("epoch-entry");
@@ -110,19 +108,14 @@ export function decodeEpochEntry(bytes: Bytes): Result<EpochEntry> {
     const prev = r.opt((x) => x.b32());
     if ((seq === 0) !== (prev === undefined)) refuse();
     const memberHead = readHead(r);
-    const deviceHeads = r.set(
-      (x) => ({ person: x.b32(), ...readHead(x) }),
-      (h) => h.person,
-    );
-    const seals = r.set(readSeal, (s) => s.recipient);
-    if (deviceHeads.length === 0 || seals.length === 0) refuse();
+    const seals = r.set(readSeal, (s) => s.person);
+    if (seals.length === 0) refuse();
     const [commitment, signerPerson, signerDevice] = [r.b32(), r.b32(), r.b32()];
     return {
       channel,
       seq,
       prev,
       memberHead,
-      deviceHeads,
       seals,
       commitment,
       signerPerson,
@@ -131,7 +124,7 @@ export function decodeEpochEntry(bytes: Bytes): Result<EpochEntry> {
   });
 }
 
-/** The HPKE `info` of a seal: its label, the channel, the epoch before and the recipient's id. */
+/** The HPKE `info` of a seal: its label, the channel, the epoch before and the recipient, the entry that made the generation. */
 export const epochSealInfo = (channel: Bytes, prev: Bytes | undefined, recipient: Bytes): Bytes =>
   new Writer()
     .label("epoch-seal")
@@ -155,37 +148,46 @@ export function epochCommitment(
   return platform.hkdf(key, info.bytes(), 32);
 }
 
-/** Seals the epoch key to one recipient's receiving key; `recipient` is its id, bound into the `info`. */
+/** Seals the epoch key to one member's generation, whose public key is `receiving`; both ids are in the seal, the generation in its `info`. */
 export function sealEpochKey(
   platform: Platform,
   channel: Bytes,
   prev: Bytes | undefined,
-  recipient: Bytes,
+  to: { person: Bytes; generation: Bytes },
   receiving: Bytes,
   key: Bytes,
 ): Result<EpochSeal> {
   if (!sized(key, 32)) throw new RangeError("an epoch key is 32 bytes");
   const sealed = platform.hpkeSeal(
     receiving,
-    epochSealInfo(channel, prev, recipient),
+    epochSealInfo(channel, prev, to.generation),
     noBytes(),
     key,
   );
-  return sealed.ok ? ok({ recipient, ...sealed.value }) : sealed;
+  return sealed.ok ? ok({ ...to, ...sealed.value }) : sealed;
 }
 
+/** The seal of `person` in an entry: one for each member. */
+export const sealOf = (e: EpochEntry, person: Bytes): EpochSeal | undefined =>
+  e.seals.find((s) => bytesEqual(s.person, person));
+
 /**
- * Opens a seal under the private key `name` and returns the key only if it matches `commitment`
- * (security design 5.7); a mismatch is `open-failed` and says no more.
+ * Opens the seal of `person` in an entry a check gave back, with the reading secret of the generation it names (`secretOf`,
+ * which gives none for one not held), and returns the key only if it matches the entry's commitment (security design 5.7); a
+ * mismatch is `open-failed` and says no more.
  */
-function openSeal(
+export function openEpochSeal(
   platform: Platform,
-  name: string,
-  e: { channel: Bytes; prev?: Bytes | undefined; commitment: Bytes },
-  seal: EpochSeal,
+  secretOf: (generation: Bytes) => Bytes | undefined,
+  epoch: LoggedEpoch,
+  person: Bytes,
 ): Result<Bytes> {
-  const info = epochSealInfo(e.channel, e.prev, seal.recipient);
-  const opened = platform.hpkeOpen(name, seal.enc, info, noBytes(), seal.sealed);
+  const e = epoch.entry;
+  const seal = sealOf(e, person);
+  const secret = seal && secretOf(seal.generation);
+  if (!seal || !secret) return fail("open-failed");
+  const info = epochSealInfo(e.channel, e.prev, seal.generation);
+  const opened = platform.secretOpen(secret, seal.enc, info, noBytes(), seal.sealed);
   if (!opened.ok) return fail("open-failed"); // whatever the platform said: no more is told of which check failed
   const match = bytesEqual(
     epochCommitment(platform, e.channel, e.prev, opened.value),
@@ -194,32 +196,31 @@ function openSeal(
   return match ? opened : fail("open-failed");
 }
 
-/**
- * Opens the seal of `recipient` in an entry a check gave back, with the key held under `name`;
- * the key comes back only when it matches the entry's commitment.
- */
-export function openEpochSeal(
-  platform: Platform,
-  name: string,
-  epoch: LoggedEpoch,
-  recipient: Bytes,
-): Result<Bytes> {
-  const seal = epoch.entry.seals.find((s) => bytesEqual(s.recipient, recipient));
-  return seal ? openSeal(platform, name, epoch.entry, seal) : fail("open-failed");
-}
-
 /** `log` cut to the first `head.length` entries, if the entry `head` names is the one it holds there. */
 export function cut<T extends { id: Bytes }>(log: readonly T[], head: Head): T[] | undefined {
   const there = Array.isArray(log) ? log[head.length - 1] : undefined;
   return there && bytesEqual(there.id, head.last) ? log.slice(0, head.length) : undefined;
 }
 
+/** Whether an entry names each member's current generation, as `devices` stand (keys design 5): what the relay asks of a new epoch, and a reader of one at its place. */
+export function atGenerations(
+  e: EpochEntry,
+  devices: readonly (readonly LoggedEntry[])[],
+): boolean {
+  return e.seals.every((s) => {
+    const current = generationOf(logOf(devices, s.person) ?? []);
+    return current !== undefined && bytesEqual(current.id, s.generation);
+  });
+}
+
 /**
- * Whether `signed` with `signature` may follow `epochs` (security design 4): the structure, the
- * heads, the signer's device, the signature, then the rules. `members` and `devices` (each
- * person's device log) are checked entries, which may be longer than the entry's heads: the heads
- * cut them. An entry's recipients are exactly the active devices and the current recovery key of
- * the members at those heads. Each failure names its rule; nothing throws on another party's bytes.
+ * Whether `signed` with `signature` may follow `epochs` (security design 4): the structure, its
+ * position and `prev`, the head of the member log and each member's generation, the signer's device,
+ * the signature, then the channel. `members` and `devices` (each person's device log) are checked entries; `members` may
+ * be longer than the entry's head, which cuts it, and the device logs are those at the entry's place:
+ * its signer is active in them. An entry holds one seal for each member at that head, to a
+ * generation their log holds (`atGenerations` says whether it is the current one). Each failure names
+ * its rule; nothing throws on another party's bytes.
  */
 export function checkEpochEntry(
   platform: Platform,
@@ -233,106 +234,30 @@ export function checkEpochEntry(
   const refused = (rule: EpochRule): EpochVerdict => ({ ok: false, rule });
   if (!decoded.ok) return refused("decode");
   const e = decoded.value;
-  const atMembers = cut(members, e.memberHead);
-  const persons = atMembers ? membersOf(atMembers) : new Set<string>();
-  const logs = new Map<string, LoggedEntry[]>();
-  for (const h of e.deviceHeads) {
-    const own = Array.isArray(devices)
-      ? devices.find((l) => l[0] && bytesEqual(l[0].id, h.person))
-      : undefined;
-    const seen = own && cut(own, h);
-    if (seen) logs.set(idKey(h.person), seen);
-  }
-  if (
-    persons.size !== logs.size ||
-    e.deviceHeads.length !== logs.size ||
-    ![...logs.keys()].every((k) => persons.has(k))
-  )
-    return refused("heads");
-  const signerLog = logs.get(idKey(e.signerPerson));
-  const signer = signerLog && activeDevices(platform, signerLog).get(idKey(e.signerDevice));
-  if (!signer) return refused("device");
-  if (!sized(signature, 64) || !platform.verify(signer.signing, signed, signature))
-    return refused("signature");
+  // Before the heads and recipients, as the model: an entry that lost its place is told so, not refused (another device was first).
   if (e.seq !== epochs.length) return refused("position");
   const last = epochs.at(-1);
   if (last && !(e.prev && bytesEqual(e.prev, last.id))) return refused("prev");
-  if (!bytesEqual(e.channel, (members[0] as LoggedMember).id)) return refused("channel");
-  const wanted = new Set(
-    [...logs.values()].flatMap((l) => recipientsOf(platform, l).map((r) => idKey(r.id))),
-  );
-  if (e.seals.length !== wanted.size || !e.seals.every((s) => wanted.has(idKey(s.recipient))))
+  const atMembers = cut(members, e.memberHead);
+  if (!atMembers) return refused("heads");
+  const persons = membersOf(atMembers);
+  if (e.seals.length !== persons.size || !e.seals.every((s) => persons.has(idKey(s.person))))
     return refused("recipients");
+  const named = e.seals.every((s) => generationAt(logOf(devices, s.person) ?? [], s.generation));
+  if (!named) return refused("heads");
+  const signerLog = persons.has(idKey(e.signerPerson)) ? logOf(devices, e.signerPerson) : undefined;
+  const signer = signerLog && activeDevices(platform, signerLog).get(idKey(e.signerDevice));
+  if (!signer) return refused("device");
+  if (!isSignature(signature) || !platform.verify(signer.signing, signed, signature))
+    return refused("signature");
+  if (!bytesEqual(e.channel, (members[0] as LoggedMember).id)) return refused("channel");
   return { ok: true, value: { entry: e, id: signedId(platform, signed) } };
 }
 
-/** A history seal as the bytes carry it, label first; a value outside its field throws. */
-export const writeHistorySeal = (w: Writer, s: HistorySeal): Writer =>
-  writeSeal(w.label("history-seal").b32(s.channel).b32(s.epoch), s).b32(s.maker);
-
-/** Reads a history seal from `r`. */
-export function readHistorySeal(r: Reader): HistorySeal {
-  r.label("history-seal");
-  const [channel, epoch] = [r.b32(), r.b32()];
-  return { channel, epoch, ...readSeal(r), maker: r.b32() };
-}
-
-/** The signed bytes of a history seal, label first, signature excluded; a value outside its field throws. */
-export const encodeHistorySeal = (s: HistorySeal): Bytes =>
-  writeHistorySeal(new Writer(), s).bytes();
-
-/** Reads a history seal. */
-export const decodeHistorySeal = (bytes: Bytes): Result<HistorySeal> =>
-  decode(bytes, readHistorySeal);
-
 /**
- * Whether a history seal may be taken (security design 5.3, step 6): its maker is a device the
- * person's checked log `devices` ever named, removed since or not (a recovery key never is one),
- * and signed it. A caller checking many seals against one log passes `named`, the log's
- * `namedDevices`, to fold it once.
- */
-export function checkHistorySeal(
-  platform: Platform,
-  devices: readonly LoggedEntry[],
-  signed: Bytes,
-  signature: Bytes,
-  named?: ReadonlyMap<string, DeviceKeys>,
-): HistoryVerdict {
-  const decoded = decodeHistorySeal(signed);
-  if (!decoded.ok) return { ok: false, rule: "decode" };
-  const known = named ?? (Array.isArray(devices) ? namedDevices(platform, devices) : undefined);
-  const maker = known?.get(idKey(decoded.value.maker));
-  if (!maker) return { ok: false, rule: "device" };
-  if (!sized(signature, 64) || !platform.verify(maker.signing, signed, signature))
-    return { ok: false, rule: "signature" };
-  return decoded;
-}
-
-/**
- * Opens a history seal of `epoch`, an entry a check gave back, with the key held under `name`:
- * only after its signature verifies and only for that epoch, and the key comes back only when it
- * matches the epoch's commitment. Any refusal is `open-failed` and says no more.
- */
-export function openHistorySeal(
-  platform: Platform,
-  name: string,
-  devices: readonly LoggedEntry[],
-  signed: Bytes,
-  signature: Bytes,
-  epoch: LoggedEpoch,
-): Result<Bytes> {
-  const checked = checkHistorySeal(platform, devices, signed, signature);
-  const own =
-    checked.ok &&
-    bytesEqual(checked.value.channel, epoch.entry.channel) &&
-    bytesEqual(checked.value.epoch, epoch.id);
-  return own ? openSeal(platform, name, epoch.entry, checked.value) : fail("open-failed");
-}
-
-/**
- * The next epoch of a channel at the logs a device holds (security design 5.7): its heads, a fresh
- * key from the platform sealed to every active device and the current recovery key of each log in
- * `logs`, and the commitment. The key is returned to `buildEpoch` alone, which drops it: no caller
+ * The next epoch of a channel at the logs a device holds (security design 5.7): the member head, a
+ * fresh key from the platform sealed to the current generation of each log in `logs`, and the
+ * commitment. The key is returned to `buildEpoch` alone, which drops it: no caller
  * of the package holds an epoch key it did not read back.
  */
 function draftEpoch(
@@ -346,8 +271,11 @@ function draftEpoch(
   const prev = epochs.at(-1)?.id;
   const key = platform.random(32);
   const seals: EpochSeal[] = [];
-  for (const r of logs.flatMap((l) => recipientsOf(platform, l))) {
-    const sealed = sealEpochKey(platform, channel, prev, r.id, r.receiving, key);
+  for (const log of logs) {
+    const current = generationOf(log);
+    if (!current) return fail("bad-input");
+    const to = { person: (log[0] as LoggedEntry).id, generation: current.id };
+    const sealed = sealEpochKey(platform, channel, prev, to, current.key, key);
     if (!sealed.ok) return sealed;
     seals.push(sealed.value);
   }
@@ -356,11 +284,6 @@ function draftEpoch(
     seq: epochs.length,
     prev,
     memberHead: { length: members.length, last: (members.at(-1) as LoggedMember).id },
-    deviceHeads: logs.map((l) => ({
-      person: (l[0] as LoggedEntry).id,
-      length: l.length,
-      last: (l.at(-1) as LoggedEntry).id,
-    })),
     seals,
     commitment: epochCommitment(platform, channel, prev, key),
     signerPerson: signer.person,
@@ -371,8 +294,9 @@ function draftEpoch(
 
 /**
  * Builds and signs the next epoch entry of the channel `members` log, with `devices` the logs of
- * its members (checked entries). It fails, as a value, when a member's log is missing or a seal
- * cannot be made; the relay refuses an entry built at heads that moved (result 2), and the caller
+ * its members (checked entries). It fails, as a value, when a member's log is missing, when `secret` is not the current
+ * reading secret of the signer's person (a device that could not open its own seal would start another epoch without end,
+ * keys design 5) or a seal cannot be made; the relay refuses an entry built at heads that moved (result 2), and the caller
  * reads again and builds anew.
  */
 export function buildEpoch(
@@ -380,13 +304,15 @@ export function buildEpoch(
   members: readonly LoggedMember[],
   epochs: readonly LoggedEpoch[],
   devices: readonly (readonly LoggedEntry[])[],
-  signer: { person: Bytes; device: Bytes; sign: string },
+  signer: { person: Bytes; device: Bytes; sign: string; secret: Bytes | undefined },
 ): Result<{ signed: Bytes; sig: Bytes; entry: EpochEntry }> {
   const persons = membersOf(members);
   const logs = devices.filter((l) => l[0] && persons.has(idKey(l[0].id)));
   const owners = new Set(logs.map((l) => idKey((l[0] as LoggedEntry).id)));
   if (persons.size === 0 || logs.length !== persons.size || owners.size !== persons.size)
     return fail("bad-input"); // every member's log once
+  if (!isCurrentSecret(platform, logOf(logs, signer.person) ?? [], signer.secret))
+    return fail("bad-input");
   const drafted = draftEpoch(platform, members, epochs, logs, signer);
   if (!drafted.ok) return drafted;
   const signed = encodeEpochEntry(drafted.value.entry);
@@ -394,51 +320,20 @@ export function buildEpoch(
   return sig.ok ? ok({ signed, sig: sig.value, entry: drafted.value.entry }) : sig;
 }
 
-/** Security design 5.7: an epoch is 30 days old at most. */
-export const EPOCH_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
-
-/**
- * What a device keeps for each channel of its current epoch's age: the epoch, and the time of its
- * first read of that entry, which carries no time. It is stored, since the device reads the
- * sequence again from the start at every run.
- */
-export interface EpochClock {
-  epoch: Bytes;
-  since: number;
-}
-
-/** The clock after a read that reached the relay's end (`atRest`): the same while the current epoch is the one it counts, started at `now` for another. */
-export function tickEpoch(
-  clock: EpochClock | undefined,
-  epochs: readonly LoggedEpoch[],
-  now: number,
-  atRest: boolean,
-): EpochClock | undefined {
-  const current = epochs.at(-1)?.id;
-  if (!atRest) return clock; // mid-read the last epoch is not yet the current one
-  if (!current) return undefined;
-  return clock && bytesEqual(clock.epoch, current) ? clock : { epoch: current, since: now };
-}
-
-export type StartReason = "no-epoch" | "closed" | "no-key" | "rollover" | "aged";
+export type StartReason = "no-epoch" | "closed" | "no-key" | "rollover";
 
 /**
  * Why a device that has read a channel to its end starts the next epoch (security design 5.4 and
  * 5.7), or `undefined` when it has nothing to do: the channel has none, it is closed, the device
- * holds no key of the current one (its own seal failed the commitment, and no history seal
- * opened), a sender's counter is at its limit (`rollover`), or the epoch is 30 days old by `clock`.
+ * holds no key of the current one (its own seal failed the commitment), or a sender's counter is at
+ * its limit (`rollover`). No age ends an epoch.
  */
 export function whyStart(
   view: { open: boolean; epochs: readonly LoggedEpoch[]; key: Bytes | undefined },
-  clock: EpochClock | undefined,
-  now: number,
   rollover: boolean,
 ): StartReason | undefined {
-  const current = view.epochs.at(-1);
-  if (!current) return "no-epoch";
+  if (!view.epochs.length) return "no-epoch";
   if (!view.open) return "closed";
   if (!view.key) return "no-key";
-  if (rollover) return "rollover";
-  const counted = clock && bytesEqual(clock.epoch, current.id);
-  return counted && now - clock.since >= EPOCH_LIFE_MS ? "aged" : undefined;
+  return rollover ? "rollover" : undefined;
 }

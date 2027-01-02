@@ -5,10 +5,19 @@
 
 import { shown } from "../../../../src/notification/marks.ts";
 import { type ReplyHost, readReplyHost } from "../../../../src/protocol/reply-host.ts";
+import {
+  flag,
+  int,
+  list as listOf,
+  maybe,
+  type Of,
+  type Shape,
+  text,
+} from "../../../../src/protocol/shape.ts";
+import { REPOSITORY_LIMIT } from "../../../../src/protocol/words.ts";
 import type { GitItem, GitRepository } from "../../../../src/protocol/work-git.ts";
 import { isRecord } from "../../../../src/values.ts";
 import { MAX_MENU, type MenuItem } from "../../../host-interface.ts";
-import { flag, int, list as listOf, maybe, type Of, type Shape, text } from "../../../shape.ts";
 import { isKept } from "../../shared/markdown/links.ts";
 import { cutLabel } from "../../shared/menu-label.ts";
 import { dateTime, type Region } from "../../shared/reading/naming.ts";
@@ -61,7 +70,7 @@ const issue = holding({
   url: words,
   // Sent only for a body the bot cut.
   bodyCut: maybe(flag),
-  // A bot of before the cards sends neither date; one with no planning status sends none.
+  // The dates may be left out; a bot with no planning status sends no `status`.
   createdAt: optional,
   closedAt: optional,
   status: optional,
@@ -99,7 +108,7 @@ export type GithubList = Omit<
   Of<typeof answer>,
   "repository" | "defaultBranch" | "selected" | "repositories" | "host"
 > & {
-  /** The repository's code host; null for one no module knows, absent from a bot of before it. */
+  /** The repository's code host; null for one no module knows. Absent for a github.com repository of a thread's `git` (`gitListRepository`). */
   readonly host?: ReplyHost | null;
   /** `owner/name` of the `origin` remote. */
   readonly repository?: string;
@@ -150,7 +159,7 @@ export function parsed(bytes: Uint8Array): unknown {
 
 /** A subfolder's name a request and the settings can carry back. */
 const isName = (name: string | null | undefined): name is string =>
-  typeof name === "string" && name.length >= 1 && name.length <= 255;
+  typeof name === "string" && name.length >= 1 && name.length <= REPOSITORY_LIMIT;
 
 /** The lists from the blob's bytes; none for bytes that are no list. A name the bot could not tell is left out. */
 export function readGithub(bytes: Uint8Array): GithubList | undefined {
@@ -189,7 +198,7 @@ export const shownWords = ({ name, change, sign }: Omit<ReplyHost, "issues">) =>
 });
 const shownHost = (host: ReplyHost): ReplyHost => ({ ...shownWords(host), issues: host.issues });
 
-/** The host of the lists in its words: GitHub for a bot of before `host`, null for a repository no module knows. */
+/** The host of the lists in its words: GitHub where none is given (`gitListRepository`), null for a repository no module knows. */
 export const hostOf = ({ host }: Pick<GithubList, "host">): ListHost | null =>
   host === undefined ? GITHUB : host;
 

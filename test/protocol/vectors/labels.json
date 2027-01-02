@@ -82,16 +82,28 @@
       "output": "18626c696e642d72656c61792f312072656c61792d68656164"
     },
     {
-      "name": "history-seal",
-      "op": "label",
-      "text": "blind-relay/1 history-seal",
-      "output": "1a626c696e642d72656c61792f3120686973746f72792d7365616c"
-    },
-    {
       "name": "epoch-seal",
       "op": "label",
       "text": "blind-relay/1 epoch-seal",
       "output": "18626c696e642d72656c61792f312065706f63682d7365616c"
+    },
+    {
+      "name": "reading-seal",
+      "op": "label",
+      "text": "blind-relay/1 reading-seal",
+      "output": "1a626c696e642d72656c61792f312072656164696e672d7365616c"
+    },
+    {
+      "name": "reading-probe",
+      "op": "label",
+      "text": "blind-relay/1 reading-probe",
+      "output": "1b626c696e642d72656c61792f312072656164696e672d70726f6265"
+    },
+    {
+      "name": "reading-block",
+      "op": "label",
+      "text": "blind-relay/1 reading-block",
+      "output": "1b626c696e642d72656c61792f312072656164696e672d626c6f636b"
     },
     {
       "name": "store-seal",
@@ -112,46 +124,10 @@
       "output": "14626c696e642d72656c61792f312073656e646572"
     },
     {
-      "name": "recovery-signing",
-      "op": "label",
-      "text": "blind-relay/1 recovery-signing",
-      "output": "1e626c696e642d72656c61792f31207265636f766572792d7369676e696e67"
-    },
-    {
-      "name": "recovery-receiving",
-      "op": "label",
-      "text": "blind-relay/1 recovery-receiving",
-      "output": "20626c696e642d72656c61792f31207265636f766572792d726563656976696e67"
-    },
-    {
       "name": "file",
       "op": "label",
       "text": "blind-relay/1 file",
       "output": "12626c696e642d72656c61792f312066696c65"
-    },
-    {
-      "name": "cut-name",
-      "op": "label",
-      "text": "blind-relay/1 cut-name",
-      "output": "16626c696e642d72656c61792f31206375742d6e616d65"
-    },
-    {
-      "name": "unread-name",
-      "op": "label",
-      "text": "blind-relay/1 unread-name",
-      "output": "19626c696e642d72656c61792f3120756e726561642d6e616d65"
-    },
-    {
-      "name": "answer-name",
-      "op": "label",
-      "text": "blind-relay/1 answer-name",
-      "output": "19626c696e642d72656c61792f3120616e737765722d6e616d65"
-    },
-    {
-      "name": "field-name",
-      "op": "label",
-      "text": "blind-relay/1 field-name",
-      "output": "18626c696e642d72656c61792f31206669656c642d6e616d65"
     },
     {
       "name": "deletion",
@@ -166,10 +142,28 @@
       "output": "19626c696e642d72656c61792f31206b6570742d686561646572"
     },
     {
+      "name": "relay-proof",
+      "op": "label",
+      "text": "blind-relay/1 relay-proof",
+      "output": "19626c696e642d72656c61792f312072656c61792d70726f6f66"
+    },
+    {
+      "name": "relay-mark",
+      "op": "label",
+      "text": "blind-relay/1 relay-mark",
+      "output": "18626c696e642d72656c61792f312072656c61792d6d61726b"
+    },
+    {
       "name": "tls-exporter",
       "op": "exporter-label",
       "text": "EXPORTER-blind-relay/1 binding",
       "output": "4558504f525445522d626c696e642d72656c61792f312062696e64696e67"
+    },
+    {
+      "name": "tls-exporter-relay",
+      "op": "exporter-label",
+      "text": "EXPORTER-blind-relay/1 relay-binding",
+      "output": "4558504f525445522d626c696e642d72656c61792f312072656c61792d62696e64696e67"
     },
     {
       "name": "push",
@@ -182,6 +176,66 @@
       "op": "label",
       "text": "blind-relay/1 push-seal",
       "output": "17626c696e642d72656c61792f3120707573682d7365616c"
+    },
+    {
+      "name": "note-keys",
+      "op": "label",
+      "text": "blind-relay/1 note-keys",
+      "output": "17626c696e642d72656c61792f31206e6f74652d6b657973"
+    },
+    {
+      "name": "mlkem-seed",
+      "op": "label",
+      "text": "blind-relay/1 mlkem-seed",
+      "output": "18626c696e642d72656c61792f31206d6c6b656d2d73656564"
+    },
+    {
+      "name": "p256-seed",
+      "op": "label",
+      "text": "blind-relay/1 p256-seed",
+      "output": "17626c696e642d72656c61792f3120703235362d73656564"
+    },
+    {
+      "name": "mldsa-seed",
+      "op": "label",
+      "text": "blind-relay/1 mldsa-seed",
+      "output": "18626c696e642d72656c61792f31206d6c6473612d73656564"
+    },
+    {
+      "name": "entry-text",
+      "op": "label",
+      "text": "blind-relay/1 entry-text",
+      "output": "18626c696e642d72656c61792f3120656e7472792d74657874"
+    },
+    {
+      "name": "entry-token",
+      "op": "label",
+      "text": "blind-relay/1 entry-token",
+      "output": "19626c696e642d72656c61792f3120656e7472792d746f6b656e"
+    },
+    {
+      "name": "entry-seal",
+      "op": "label",
+      "text": "blind-relay/1 entry-seal",
+      "output": "18626c696e642d72656c61792f3120656e7472792d7365616c"
+    },
+    {
+      "name": "entry-record",
+      "op": "label",
+      "text": "blind-relay/1 entry-record",
+      "output": "1a626c696e642d72656c61792f3120656e7472792d7265636f7264"
+    },
+    {
+      "name": "entry-box",
+      "op": "label",
+      "text": "blind-relay/1 entry-box",
+      "output": "17626c696e642d72656c61792f3120656e7472792d626f78"
+    },
+    {
+      "name": "entry-code",
+      "op": "label",
+      "text": "blind-relay/1 entry-code",
+      "output": "18626c696e642d72656c61792f3120656e7472792d636f6465"
     }
   ]
 }

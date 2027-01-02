@@ -23,6 +23,18 @@ for (const name of ["encoding", "labels", "ids", "device-entry"]) {
   });
 }
 
+test("an exporter label vector holds its own label alone, not the other one's", () => {
+  const file = JSON.parse(
+    readFileSync(join(import.meta.dirname, "vectors", "labels.json"), "utf8"),
+  );
+  const [own, relay] = file.cases.filter((c: { op: string }) => c.op === "exporter-label");
+  const swapped = [
+    { ...own, text: relay.text, output: relay.output },
+    { ...relay, text: own.text, output: own.output },
+  ];
+  assert.deepEqual(runVectors(platform, { ...file, cases: swapped }), [own.name, relay.name]);
+});
+
 test("a refusal case whose schema names an unknown type fails, not passes", () => {
   const file = JSON.parse(
     readFileSync(join(import.meta.dirname, "vectors", "encoding.json"), "utf8"),
@@ -87,17 +99,31 @@ test("the labels come from one table, and a caller gets a copy", () => {
 
 test("ids are hashes of their label and the keys", () => {
   const pk = Uint8Array.from([4, ...new Array<number>(64).fill(7)]);
+  const keys = { signing: new Uint8Array(1952).fill(7), receiving: new Uint8Array(1249).fill(8) };
+  const message = pk; // a bot's message key
   const label = (name: "device-id" | "recovery-id" | "relay-id") => labelBytes(name);
   const join = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((p) => [...p]));
-  assert.deepEqual(deviceId(platform, pk, pk), platform.sha256(join(label("device-id"), pk, pk)));
+  const { signing, receiving } = keys;
   assert.deepEqual(
-    recoveryKeyId(platform, pk, pk),
-    platform.sha256(join(label("recovery-id"), pk, pk)),
+    deviceId(platform, keys),
+    platform.sha256(join(label("device-id"), signing, receiving, Uint8Array.of(0))),
   );
-  assert.deepEqual(relayKeyId(platform, pk), platform.sha256(join(label("relay-id"), pk)));
-  assert.notDeepEqual(deviceId(platform, pk, pk), recoveryKeyId(platform, pk, pk));
+  assert.deepEqual(
+    deviceId(platform, { ...keys, message }),
+    platform.sha256(join(label("device-id"), signing, receiving, Uint8Array.of(1), message)),
+  );
+  assert.deepEqual(
+    recoveryKeyId(platform, keys),
+    platform.sha256(join(label("recovery-id"), signing, receiving)),
+  );
+  assert.deepEqual(
+    relayKeyId(platform, signing),
+    platform.sha256(join(label("relay-id"), signing)),
+  );
+  assert.throws(() => relayKeyId(platform, pk), "a P-256 key is no relay key");
+  assert.notDeepEqual(deviceId(platform, keys), recoveryKeyId(platform, keys));
   assert.deepEqual(signedId(platform, pk), platform.sha256(pk));
-  assert.throws(() => deviceId(platform, pk.slice(1), pk));
+  assert.throws(() => deviceId(platform, { ...keys, signing: signing.slice(1) }));
 });
 
 test("what a decoder returns does not alias its input (a Node Buffer is a view)", () => {

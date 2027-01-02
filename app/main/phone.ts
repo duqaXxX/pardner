@@ -175,12 +175,9 @@ function phoneHalf(
       appInfo: () => ({
         version,
         ...(build !== undefined && { build }),
-        computerName: deviceName,
         userName: "",
         ...(scans && { scans: true as const }),
       }),
-      shareText: (_: unknown, { text }: { text: string }) =>
-        new Promise<undefined>((resolve) => host.system.share(text, () => resolve(undefined))),
       scanCode: () => new Promise<Scanned>((resolve) => host.system.scanCode(resolve)),
       prefs: () => prefs.get(),
       setPrefs: async (_: unknown, change: Parameters<typeof storePrefs>[0]) =>
@@ -251,6 +248,7 @@ function phoneHalf(
           data: folder,
           set,
           ...(deviceName !== "" && { ownName: deviceName.slice(0, 256) }),
+          ...(version !== "" && { version }),
           ...(pushFolder !== undefined && { pushFolder }),
         },
         startingKeeps: true,

@@ -122,9 +122,10 @@ it, code spans included. A word typed with arguments it refuses (`/bypass-permis
 for one) answers with its own line of the list and the rule it broke, instead of the
 whole list; a word that this instance does not offer still gets the whole list.
 
-The app answers `/help`, with or without a word after it, and `/guide`, `/status`, `/memory`,
-`/skills` and `/pardner` with nothing after them, in
-[a card only you see](../features/desktop-composer.md#the-electron-apps-composer-shows-the-answer-to-status-help-and-four-more-words-in-a-card-only-you-see),
+The app answers `/help`, with or without a word after it, `/guide`, `/status`, `/memory`,
+`/skills`, `/pardner`, `/context` and `/usage` with nothing after them, and the words that change a setting
+(`/bind <folder>`, `/unbind`, `/model`, `/effort`, `/plan`, `/bypass-permissions`), in
+[a card only you see](../features/desktop-composer.md#the-electron-apps-composer-shows-the-answers-to-status-model-bind-and-other-words-in-a-card-only-you-see),
 and writes nothing in the channel or the thread.
 
 | Word | At the top level | Inside a session's thread |
@@ -135,7 +136,7 @@ and writes nothing in the channel or the thread.
 | `/unbind` | Removes the channel's folder; threads keep theirs, a new thread waits for `/bind` | Refused |
 | `/bypass-permissions on` / `off` | Turns bypass on or off for new threads of the channel; plan stays as it is | Switches that session's bypass |
 | `/plan` / `/plan off` | Turns plan on or off for new threads of the channel; bypass stays as it is, and with both on a new thread plans first and runs in bypass once you approve the plan | Switches that session to plan mode and back |
-| `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Claude Code's own commands, sent as typed |
+| `/model <name>`, `/effort <level>` | Set the model and the effort level new threads of the channel start with; `default` leaves the choice to the agent. The answer names the three values, and the word with no value answers the current ones; a model or level the newest model list does not hold is refused; a new model that does not take the stored level resets it to `default` | Set that session's model or effort once it is idle; the word alone answers what is in force |
 | `/status` | The channel's directory and its threads that hold a session | That session's details |
 | `/stop` | Stops every running session of the channel | Stops that session |
 | `/memory` | Refused | The memory files that session loaded, with their sizes |
@@ -207,11 +208,13 @@ described below to `/help`, with or without a word, and to `/guide`, `/status`, 
   pardner of an earlier release that reads the file takes the channel as bound to it.
 - `/bypass-permissions on` / `off`: switches that session to `bypassPermissions` and back, kept in
   `state.json` per thread: an idle close and a restart of pardner keep it, `/resume` starts a
-  session with it off. During plan mode it leaves plan on and says what follows the plan's
+  session with it off. The `off` word always holds: when Claude Code will not leave bypass, pardner ends its
+  process, and the running turn and background tasks end with it. A `/stop` sent before an `on` is
+  applied drops the `on`. During plan mode the word leaves plan on and says what follows the plan's
   approval: with `on`, the approval goes on in `bypassPermissions`, and the switch is stored off
   until then; `/bypass-permissions on` is refused while a plan waits for your approval. At the top level it
   turns bypass on or off for what new threads of the channel start with, and leaves plan as it is.
-  `/bypass` is accepted in its place (it is the word the app's buttons send).
+  `/bypass` is accepted in its place.
 - `/plan` / `/plan off`: `/plan` switches that session to Claude Code's plan mode, where it
   proposes a plan and asks you to approve it. While it plans, shell commands can still run
   without asking when auto mode is available (an `rm` included), and an edit you approve is

@@ -3,10 +3,11 @@
  * keeps it across the account reports a restart, a session connect and the model watch make, and
  * writes it only on the account whose name the read gave, on a real relay in a child process.
  */
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ModelInfo } from "../../../src/agent/seam.ts";
-import { KIND_PROFILE } from "../../../src/protocol/kinds.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { botOn, rig, settled, stepClock } from "./relay-rig.ts";
 
@@ -30,7 +31,7 @@ type Profile = { account?: Account; models?: unknown[] };
 /** The profiles the relay holds, in its order. */
 async function profiles(r: Awaited<ReturnType<typeof rig>>): Promise<Profile[]> {
   const held = await r.held();
-  return held.messages.filter((m) => m.kind === KIND_PROFILE).map((m) => r.body(m) as Profile);
+  return held.messages.filter((m) => rowOf(m) === "profile").map((m) => r.body(m) as Profile);
 }
 
 type Bot = ReturnType<typeof botOn>;

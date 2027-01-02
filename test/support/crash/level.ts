@@ -1,8 +1,8 @@
 /**
- * One level of images of an image's own start (crash images design 5.5), by hand. A start repairs (a torn tail, the seals,
+ * One level of images of an image's own start (crash images design 5.5), by hand. A start repairs (a torn tail,
  * `tmp-` files) and a power cut can strike during it: the start of each image already judged is recorded, the images of
  * that record are built on the image as their base, and each is judged with the outer image's oracle. An image cut after
- * `listening` must serve the sequence the outer start served, since the relay signs heads over it from then on.
+ * `listening` must serve the sequence the outer start served, since the relay marks heads over it from then on.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

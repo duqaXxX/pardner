@@ -13,7 +13,7 @@ The sections of this page:
 ## Requirements
 
 An Apple silicon Mac (the release's zip is built for arm64; an Intel Mac builds the app from source, see
-[Building the app](../../CONTRIBUTING.md#building-the-app)) on macOS 13 or later.
+[Building the app](../../CONTRIBUTING.md#building-the-app)) on macOS 26 or later.
 
 ## Install
 
@@ -22,8 +22,8 @@ An Apple silicon Mac (the release's zip is built for arm64; an Intel Mac builds 
    install by hand never uses it.
 2. Double-click the zip in Finder: it unpacks to the app, Pardner.
 3. Move the app to the Applications folder, then open it as the next section says.
-4. The app pairs with your relay and your bot: [A relay on this Mac](relay.md#a-relay-on-this-mac) gives the relay's
-   values, and [Setup](../setup.md) the bot's.
+4. The app pairs with your relay and your bot: [A relay on this Mac](relay.md#a-relay-on-this-mac) prints the
+   relay's text, and [Setup](../setup.md#part-1-the-bots-text) lets the bot in.
 
 ## The first open
 

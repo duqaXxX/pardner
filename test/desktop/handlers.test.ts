@@ -248,8 +248,8 @@ const refusal = (channel: string, cause: string) => (error: unknown) => {
   return true;
 };
 
-/** The iPhone's requests: the Mac has no share sheet or scanner of the kind, and no window of it may ask. */
-const PHONES = ["share:open", "qr:scan"] as const;
+/** The iPhone's request: the Mac has no scanner of the kind, and no window of it may ask. */
+const PHONES = ["qr:scan"] as const;
 
 test("the table has a method for each request the main process answers, but the app's own and the iPhone's", () => {
   const wanted = Object.entries(REQUESTS)
@@ -258,8 +258,8 @@ test("the table has a method for each request the main process answers, but the 
     .map(([, request]) => request.as)
     .sort();
   assert.deepEqual(Object.keys(harness().handlers).sort(), wanted);
-  // And reading a join code, which the link answers: the Mac's pairing screens offer none of the three.
-  for (const channel of [...PHONES, "pairing:read-code"])
+  // The Mac's pairing screens offer no camera.
+  for (const channel of PHONES)
     assert.deepEqual(
       Object.entries(WINDOWS)
         .filter(([, window]) => (window.may as readonly string[]).includes(channel))

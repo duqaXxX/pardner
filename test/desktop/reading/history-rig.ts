@@ -16,6 +16,8 @@ import {
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
 import type { AppEffect, MessageView } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
+import type { RowName } from "../../../src/protocol/table.ts";
 import { type FakeLink, fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
 
@@ -38,7 +40,9 @@ export const channelKey = (channel: Hex): Key => ({ channel });
 const bytesRef = (r: Ref) => ({ device: fromHex(r.device), name: fromHex(r.name) });
 
 interface Row {
-  kind?: number;
+  /** The row of the field table the header names, a text by default. */
+  row?: RowName;
+  closes?: boolean;
   sender?: number;
   to?: number;
   re?: Ref;
@@ -48,7 +52,8 @@ interface Row {
 
 /** A message at `position` of `channel`, named by its place, as the link delivers it. */
 export function row(channel: Hex, position: number, options: Row = {}): MessageView {
-  const kind = options.kind ?? 1;
+  const name = options.row ?? "text";
+  const words = `row ${position}`;
   return {
     do: "message",
     position,
@@ -57,14 +62,16 @@ export function row(channel: Hex, position: number, options: Row = {}): MessageV
     name: filled(position, 16),
     epoch: filled(9, 32),
     time: 1_700_000_000_000 + position * 1000,
-    kind,
+    ...head(name, options.closes),
     blobs: [],
     again: false,
     files: [],
     ...(options.to !== undefined && { to: filled(options.to, 32) }),
     ...(options.re && { re: bytesRef(options.re) }),
     ...(options.thread && { thread: bytesRef(options.thread) }),
-    text: JSON.stringify(options.content ?? { text: `row ${position}` }),
+    text: JSON.stringify(
+      options.content ?? (name === "prompt" ? { text: words } : { markdown: words }),
+    ),
   };
 }
 
@@ -232,14 +239,18 @@ export function rig(options: { loaded?: boolean } = {}): Rig {
 
 /** A prompt to the bot above the head and, when `running`, the bot's start of it (and with `asks` a request open): a thread the model shows running, waiting, or idle. */
 export async function promptThread(r: Rig, running: boolean, asks = false): Promise<Ref> {
-  const prompt = delivered(row(CHANNEL, 120, { kind: 2, to: BOT, content: { text: "prompt" } }));
+  const prompt = delivered(
+    row(CHANNEL, 120, { row: "prompt", to: BOT, content: { text: "prompt" } }),
+  );
   await taken(r.link, r.store, prompt);
   const root = ref(120);
   if (running)
-    r.link.reading(delivered(row(CHANNEL, 121, { kind: 3, sender: BOT, re: root, content: {} })));
+    r.link.reading(
+      delivered(row(CHANNEL, 121, { row: "started", sender: BOT, re: root, content: {} })),
+    );
   if (asks) {
-    const content = { thread: refKey(root), title: "Allow?", request: { type: "permission" } };
-    const ask = row(CHANNEL, 122, { kind: 9, sender: BOT, re: root, thread: root, content });
+    const content = { at: 0, title: "Allow?", request: { type: "permission" } };
+    const ask = row(CHANNEL, 122, { row: "request", sender: BOT, re: root, thread: root, content });
     r.link.reading(delivered(ask));
   }
   return root;

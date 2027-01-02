@@ -129,7 +129,7 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
   // The compiled main process holds `app/`, `desktop/` and `src/` side by side, as its imports ask.
   const packed = join(files, "desktop");
   mkdirSync(join(packed, "out"), { recursive: true });
-  // The whole compiled folder: the main process imports the contract (`app/host-interface.js`, `app/shape.js`) from beside it.
+  // The whole compiled folder: the main process imports the contract (`app/host-interface.js`, `src/protocol/shape.js`) from beside it.
   cpSync(join(stage, "main-js"), files, { recursive: true });
   // Apart from it: the link is compiled by its own project, `app/` and `src/` side by side too.
   cpSync(join(stage, "link-js"), join(packed, "link"), { recursive: true });
@@ -167,6 +167,8 @@ function assemble(set: SetName, out: string, prebuilt: string, stage: string): s
     ...["-c", set_("CFBundleVersion", version)],
     ...["-c", set_("CFBundleExecutable", name)],
     ...["-c", set_("CFBundleIconFile", "icon.icns")],
+    // The key store's addon needs ML-KEM, ML-DSA and SHA-3 of CryptoKit (`native/build.sh`).
+    ...["-c", set_("LSMinimumSystemVersion", "26.0")],
     // macOS then marks every file the app creates as downloaded, a saved file among them (P8 design,
     // "Save"; its own stores still load, probe 2026-12-10).
     ...["-c", "Add :LSFileQuarantineEnabled bool true"],

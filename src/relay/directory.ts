@@ -3,7 +3,7 @@
  * own descriptor), it is in one of three conditions at every start, it carries a mark once the
  * relay failed closed, and rule 11 checks it is still the one the relay read.
  */
-import { createPrivateKey, createPublicKey } from "node:crypto";
+import { createPrivateKey, timingSafeEqual } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -17,10 +17,12 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { NodePlatform } from "../platform-node/platform.ts";
+import { createNodePlatform, type NodePlatform, nodeHpke } from "../platform-node/platform.ts";
+import { nodePrimitives } from "../platform-node/primitives.ts";
+import { KEY_FILE } from "../platform-node/relay-folder.ts";
 import { bytesEqual, Writer } from "../protocol/bytes.ts";
 import { relayKeyId } from "../protocol/ids.ts";
-import type { Platform } from "../protocol/platform.ts";
+import { encodeHead, encodeRelayProof, type RelayHead } from "../protocol/proofs.ts";
 import { PUSH_ENVIRONMENTS, type PushEnvironment } from "../protocol/push.ts";
 import { fileHeader, type Journal } from "./journal.ts";
 import type { Log } from "./log.ts";
@@ -32,10 +34,9 @@ const MARK = "failed-closed";
 /** The file of the folder that holds the APNs key of `environment` (push design 7). */
 export const pushKeyFile = (environment: PushEnvironment) => `apns-${environment}.json`;
 const KNOWN = new Set([
-  "key.pem",
+  KEY_FILE,
   "enrol",
   "journal",
-  "seals",
   "blobs",
   MARK,
   `tmp-${MARK}`,
@@ -43,14 +44,14 @@ const KNOWN = new Set([
   ...PUSH_ENVIRONMENTS.flatMap((e) => [pushKeyFile(e), `${pushKeyFile(e)}.tmp`]),
 ]);
 // A rewrite that stopped before its rename leaves its copy under one of these names (start.ts removes it).
-const REWRITE = /^(journal|seals)\.tmp$/;
+const REWRITE = /^journal\.tmp$/;
 const told = new Set<string>();
 
 /** Another process holds the directory. */
 export class HeldElsewhere extends Error {}
 
 export type Condition =
-  { state: "none" } | { state: "whole"; relay: Uint8Array } | { state: "not whole"; why: string };
+  { state: "none" } | { state: "whole"; keys: RelayKeys } | { state: "not whole"; why: string };
 
 /**
  * Locks `dir` for this process, on a descriptor that also serves its `fsync` and rule 11. Node
@@ -73,12 +74,33 @@ export function lockDirectory(dir: string): number {
   }
 }
 
-/** The 65-byte uncompressed public key of a PKCS#8 PEM private key. */
-export function relayPublicKey(pem: string | Buffer): Uint8Array {
-  const jwk = createPublicKey(createPrivateKey(pem)).export({ format: "jwk" });
-  const coordinate = (value: string | undefined) => Buffer.from(value ?? "", "base64url");
-  return Buffer.concat([Buffer.of(4), coordinate(jwk.x), coordinate(jwk.y)]);
+/** The relay's two keys from its folder's 32 bytes (keys design 3): ML-DSA for each opening, and the secret of its heads' marks. */
+export function relayKeys(secret: Uint8Array) {
+  // A platform of its own, so that a start again in one process can import the key again.
+  const platform = createNodePlatform();
+  const made = platform.importKey("relay-key", "sign", nodeHpke.deriveSigningSeed(secret));
+  if (!made.ok) throw new Error("the relay key cannot be used");
+  const publicKey = made.value;
+  const id = relayKeyId(platform, publicKey);
+  const markKey = nodeHpke.partOf(secret, "relay-mark", 32);
+  const mark = (head: RelayHead) => nodePrimitives.hmacSha256(markKey, encodeHead(head));
+  return {
+    publicKey,
+    /** The relay key's id: what a device is given, and what the journal names. */
+    id,
+    mark,
+    /** Whether `given` is this relay's mark over `head`, a head of this relay. */
+    marked: (head: RelayHead, given: Uint8Array): boolean =>
+      bytesEqual(head.relay, id) && given.length === 32 && timingSafeEqual(mark(head), given),
+    /** What `hello` carries besides its nonce: the public key, and its signature over this connection (keys design 6). */
+    proof(relayNonce: Uint8Array, relayBinding: Uint8Array) {
+      const signed = platform.sign("relay-key", encodeRelayProof(relayNonce, relayBinding));
+      if (!signed.ok) throw new Error("the relay key cannot sign");
+      return { relayKey: publicKey, sig: signed.value };
+    },
+  };
 }
+export type RelayKeys = ReturnType<typeof relayKeys>;
 
 function startsWith(path: string, expected: Uint8Array): boolean {
   const fd = openSync(path, "r");
@@ -91,7 +113,7 @@ function startsWith(path: string, expected: Uint8Array): boolean {
 }
 
 /** Which of the three conditions `dir` is in (design 3.1); never repairs or writes. */
-export function inspect(platform: Platform, dir: string, log: Log): Condition {
+export function inspect(dir: string, log: Log): Condition {
   let names: string[];
   try {
     names = readdirSync(dir).filter((name) => !name.startsWith("."));
@@ -107,25 +129,23 @@ export function inspect(platform: Platform, dir: string, log: Log): Condition {
       log.warning("unknown file in the directory, ignored");
     }
   }
-  let relay: Uint8Array;
+  let keys: RelayKeys;
   try {
-    relay = relayKeyId(platform, relayPublicKey(readFileSync(join(dir, "key.pem"))));
+    keys = relayKeys(readFileSync(join(dir, KEY_FILE)));
   } catch {
-    return { state: "not whole", why: "key.pem is missing or not a key" };
+    return { state: "not whole", why: "key is missing or not a key" };
   }
-  for (const file of ["journal", "seals"] as const) {
-    let holds = false;
-    try {
-      holds = startsWith(join(dir, file), fileHeader(file, relay));
-    } catch {}
-    if (!holds) return { state: "not whole", why: `${file} is missing or names another key` };
-  }
+  let holds = false;
+  try {
+    holds = startsWith(join(dir, "journal"), fileHeader(keys.id));
+  } catch {}
+  if (!holds) return { state: "not whole", why: "journal is missing or names another key" };
   try {
     if (!statSync(join(dir, "blobs")).isDirectory()) throw new Error();
   } catch {
     return { state: "not whole", why: "blobs is missing" };
   }
-  return { state: "whole", relay };
+  return { state: "whole", keys };
 }
 
 /** Whether the mark of design 3.5 is there: the relay serves nothing, for good. */
@@ -189,13 +209,10 @@ export function changed(dir: string, lockFd: number, journal: Journal): string |
   return bytesEqual(tail, journal.tail) ? null : "tail";
 }
 
-/**
- * A signer over the private P-256 key `pem`, the relay key or an APNs one, which the platform holds
- * under `name` from now on: the platform's own `sign`, so that the relay writes no signature code (design 3.3).
- */
-export function relaySigner(platform: NodePlatform, pem: string | Buffer, name = "relay-key") {
+/** A signer over the private P-256 key `pem`, an APNs one, held by the platform as `name`: the relay writes no signature code (design 3.3). */
+export function apnsSigner(platform: NodePlatform, pem: string | Buffer, name: string) {
   const d = createPrivateKey(pem).export({ format: "jwk" }).d;
-  const imported = platform.importKey(name, "sign", Buffer.from(d ?? "", "base64url"));
+  const imported = platform.importKey(name, "p256-sign", Buffer.from(d ?? "", "base64url"));
   if (!imported.ok) throw new Error(`the key ${name} cannot be used to sign`);
   return (message: Uint8Array): Uint8Array => {
     const signed = platform.sign(name, message);

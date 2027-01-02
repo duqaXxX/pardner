@@ -16,11 +16,13 @@ import {
 } from "../../src/protocol/index.ts";
 import { decodeMessage } from "../../src/protocol/messages.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
+import { fail } from "../../src/protocol/result.ts";
 import { platform } from "../relay/support.ts";
 import { fill, type Keyed } from "../relay/world.ts";
-import { receivingOf, type Scene } from "./reading-world.ts";
+import { receivingOf, recoveryOf, type Scene } from "./reading-world.ts";
 
 export const BINDING = fill(9);
+export const RELAY_BINDING = fill(10);
 
 /** `app` (the scene's bot unless told) as the app's device: the platform holds its keys under the app's two names. */
 export function deviceOf(s: Scene, app: Keyed = s.bot, on: Platform = platform): Platform {
@@ -47,6 +49,25 @@ const sentTypes = (fx: AppEffect[]) => sentOf(fx).map((f) => f.type);
 export const getsOf = (fx: AppEffect[]): Get[] =>
   sentOf(fx).filter((f): f is Get => f.type === "get");
 
+/** A platform that opens nothing with alice's recovery key until `open` is called, and nothing again after `shut`. */
+export function gate(s: Scene) {
+  const { receiving } = recoveryOf(s);
+  let shut = true;
+  const on: Platform = Object.assign(Object.create(platform), {
+    hpkeOpen: (...a: Parameters<Platform["hpkeOpen"]>) =>
+      shut && a[0] === receiving ? fail("open-failed") : platform.hpkeOpen(...a),
+  });
+  return {
+    on,
+    open: () => {
+      shut = false;
+    },
+    shut: () => {
+      shut = true;
+    },
+  };
+}
+
 /**
  * An app link on the scene's wire, which reads as the app does: the first pass of an incarnation as stubs, each `get` answered by the rig as the
  * relay does, and, once `loaded`, every channel that holds a message paged to its oldest, so that the screens hold what a whole first pass gave
@@ -60,10 +81,10 @@ export function rig(
   on: Platform = platform,
 ) {
   const link = appLink(deviceOf(s, app, on), {
-    relay: s.wire.key.keys.signing,
+    relay: s.wire.key.id,
     person: s.alice.id,
-    signing: app.keys.signing,
-    receiving: app.keys.receiving,
+    // The whole device: the rig's reader is the scene's bot unless told, and a bot's id covers its message key too.
+    ...app.device,
     ...over,
   });
   const writes: AppPersist[] = [];
@@ -187,8 +208,8 @@ export function rig(
       owed.length = 0;
       const opened = [
         ...fx,
-        ...settle(link.opened(conn, BINDING, now), now),
-        ...give([{ type: "hello", relayNonce: fill(4) }], now, false),
+        ...settle(link.opened(conn, BINDING, RELAY_BINDING, now), now),
+        ...give([s.wire.hello(fill(4), RELAY_BINDING)], now, false),
       ];
       const served = give([s.wire.served()], now);
       // The relay answers the read the link sent: a `read-light` with stubs, a `read` with items.
@@ -218,8 +239,8 @@ export function rig(
       seen = s.wire.incarnation;
       const opened = [
         ...fx,
-        ...settle(link.opened(conn, BINDING, now), now),
-        ...give([{ type: "hello", relayNonce: fill(4) }], now, false),
+        ...settle(link.opened(conn, BINDING, RELAY_BINDING, now), now),
+        ...give([s.wire.hello(fill(4), RELAY_BINDING)], now, false),
         ...settle(link.received(conn, new Uint8Array(frames.flatMap((f) => [...f])), now), now),
       ];
       return [...opened, ...pageAll(now)];
@@ -227,6 +248,12 @@ export function rig(
     drop: (now: number) => {
       owed.length = 0; // a `get` dies with its connection
       return settle(link.closed(conn, now), now);
+    },
+    /** The link takes alice's recovery key: the epochs sealed to it open, and what waited for them is told. */
+    holdRecovery: (now: number) => {
+      const held = link.holdRecovery(recoveryOf(s), now);
+      assert.ok(held.ok);
+      return settle(held.effects, now);
     },
     /** The driver wrote out the last `paced` send of the connection. */
     sent: (now: number) => settle(link.sent(conn, now), now),

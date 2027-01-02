@@ -7,10 +7,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { texts } from "../../../src/core/port.ts";
 import type { LoggedEntry } from "../../../src/protocol/device-log.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { epochOf, fill } from "../../protocol/sequence.ts";
-import { E1, inc, rig } from "./inbound-rig.ts";
+import { E1, inc, REF, rig } from "./inbound-rig.ts";
 
 interface Vector {
   name: string;
@@ -25,28 +25,30 @@ const vectors = JSON.parse(
   ),
 ) as { cases: Vector[] };
 
-const REFUSED = "The bot did not run this prompt.";
 const PLAN = { model: "opus", effort: "high", mode: "plan" };
 type R = ReturnType<typeof rig>;
 
-const said = (r: R) =>
-  r.queued.filter((q) => q.draft.kind === 5).map((q) => JSON.parse(q.draft.content).markdown);
+/** Why each prompt the bot does not run is said so. */
+const unread = (r: R) =>
+  r.queued.filter((q) => rowOf(q.draft) === "not-run").map((q) => JSON.parse(q.draft.content).why);
 
-/** The prompt of `content`, fed, started and echoed back as the connection would. */
+/** The prompt of `content`, fed, started and echoed back as the connection would; returns why it was said not run. */
 async function sent(r: R, content: object) {
   r.prompt(content);
   await r.feed();
+  const why = unread(r); // said at the end of the reading, before the outbox is sent
   await r.echo();
+  return why;
 }
 
 test("each vector of prompt-start-content.json: a top-level prompt hands the start on as the case says, or is answered and not handed on", async () => {
   assert.ok(vectors.cases.length >= 30);
   for (const c of vectors.cases) {
     const r = rig();
-    await sent(r, c.content);
+    const why = await sent(r, c.content);
     if (c.refused) {
       assert.equal(r.messages.length, 0, c.name);
-      assert.deepEqual(said(r), [REFUSED], c.name);
+      assert.equal(why.length, 1, c.name);
       continue;
     }
     assert.equal(r.messages.length, 1, c.name);
@@ -57,65 +59,58 @@ test("each vector of prompt-start-content.json: a top-level prompt hands the sta
       c.start !== null,
       `${c.name}: the member is there only with a start`,
     );
-    assert.deepEqual(said(r), [], c.name);
+    assert.deepEqual(why, [], c.name);
   }
 });
 
-test("a prompt in a thread ignores its start, readable or not", async () => {
+test("a prompt in a thread ignores a start it can read, and one it cannot read is said not run", async () => {
   const r = rig();
   await sent(r, { text: "first" });
   const thread = r.messages[0]?.ref.thread;
   assert.ok(thread);
   await sent(r, { text: "plan?", thread, start: PLAN });
-  await sent(r, { text: "again", thread, start: { mode: "auto" } });
+  const why = await sent(r, { text: "again", thread, start: { mode: "auto" } });
   assert.deepEqual(
     r.messages.map((m) => [m.text, m.topLevel, "start" in m]),
     [
       ["first", true, false],
       ["plan?", false, false],
-      ["again", false, false],
     ],
   );
-  assert.deepEqual(said(r), [], "an unreadable start in a thread refuses nothing");
+  assert.deepEqual(why, ["unreadable"], "one reading of a prompt, wherever it stands");
 });
 
-test("a reply (kind 10) ignores its start: the answer reaches the core and nothing is refused", async () => {
+test("a decision ignores a start in its content: the answer reaches the core and its request ends, nothing else", async () => {
   const r = rig();
-  const asked = r.bot.say({
-    kind: 9,
-    re: { device: r.app.id, name: fill(60, 16) },
-    name: fill(1, 16),
-    content: "{}",
-  });
+  const re = { device: r.bot.id, name: fill(60, 16) };
+  const thread = { device: fill(70, 32), name: fill(71, 16) };
+  const asked = r.bot.say({ ...head("request"), re, thread, name: fill(1, 16), content: "{}" });
   r.bot.flush(r.seq, E1, inc);
   r.inbound.expect(asked.name, {
     requestId: "id1",
-    ref: { channel: "c", thread: "t" },
+    ref: REF,
     type: "shell",
   });
   r.app.say({
-    kind: 10,
+    ...head("decision"),
     to: r.bot.id,
-    thread: { device: fill(70, 32), name: fill(71, 16) },
+    thread,
     re: { device: r.bot.id, name: asked.name },
     content: JSON.stringify({ answer: { type: "shell", run: true }, start: { mode: "auto" } }),
   });
   r.app.flush(r.seq, E1, inc);
   await r.feed();
+  assert.deepEqual(
+    r.queued.map((q) => rowOf(q.draft)),
+    ["outcome"],
+    "no start, no answer and no refusal",
+  );
   await r.echo();
   assert.deepEqual(
     r.answers.map(([id, a]) => [id, a.type]),
     [["id1", "shell"]],
   );
   assert.equal(r.messages.length, 0);
-  assert.deepEqual(said(r), [""], "the reply's own answer, with no refusal");
-});
-
-test("a start beside a file open is not read", async () => {
-  const r = rig();
-  await sent(r, { text: "/open x", open: true, start: { mode: "auto" } });
-  assert.equal(r.messages.length, 0);
-  assert.deepEqual(said(r), [texts.OPEN_TOP_LEVEL], "the open's own answer, no start refusal");
 });
 
 test("invariant 1: a prompt with a start from a device the owner's log does not show active reaches no session", async () => {
@@ -123,13 +118,13 @@ test("invariant 1: a prompt with a start from a device the owner's log does not 
   const [genesis, added] = r.bot.place.log as [LoggedEntry, LoggedEntry];
   const removal = {
     id: fill(77),
-    entry: { kind: "remove", device: r.app.id },
+    entry: { ...genesis.entry, kind: "remove", device: r.app.id },
   } as unknown as LoggedEntry;
   r.prompt({ text: "plan", start: PLAN });
   await r.feed({ ...r.bot.place, log: [genesis, added, removal], length: 3 });
   r.prompt({ text: "plan", start: PLAN });
   await r.feed({ ...r.bot.place, epoch: epochOf(2) });
-  const queued = r.queued.map((q) => q.draft.kind);
+  const queued = r.queued.map((q) => rowOf(q.draft));
   await r.echo();
-  assert.deepEqual([queued, r.messages, said(r)], [[], [], []]);
+  assert.deepEqual([queued, r.messages, unread(r)], [[], [], []]);
 });

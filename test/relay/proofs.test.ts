@@ -4,25 +4,23 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, openSync, readFileSync } from "node:fs";
+import { existsSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connect as tls } from "node:tls";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { idKey } from "../../src/protocol/device-log.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { EXPORTER_LABEL } from "../../src/protocol/labels.ts";
-import { encodeHead, encodeProof, type RelayHead } from "../../src/protocol/proofs.ts";
+import { encodeProof, type RelayHead } from "../../src/protocol/proofs.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { makeCertificate } from "../../src/relay/certificate.ts";
-import { failedClosed, relaySigner } from "../../src/relay/directory.ts";
+import { failedClosed } from "../../src/relay/directory.ts";
 import { PartialBytes } from "../../src/relay/frames-in.ts";
 import { FIGURES, Limits } from "../../src/relay/limits.ts";
 import { Proofs } from "../../src/relay/proofs.ts";
-import { Seals } from "../../src/relay/seals.ts";
 import { createServer } from "../../src/relay/server.ts";
 import { makeProof } from "../protocol/proof.ts";
-import { entries, openAppending, platform, track } from "./support.ts";
+import { entries, platform, track } from "./support.ts";
 import { enrolled, fill, type Keyed, keyed, person, rig } from "./world.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -32,26 +30,19 @@ const within = (promise: Promise<unknown>, ms: number) =>
 
 /** The relay of `r` listening over TLS, with its proofs. */
 async function relayOf(r: Rig, figures: Partial<typeof FIGURES> = {}, serving = true) {
-  const pem = readFileSync(join(r.dir, "key.pem"));
   const limits = new Limits(Date.now, { ...FIGURES, ...figures });
   const lock = track(openSync(r.dir, "r"));
   const incarnation = fill(7, 16);
-  const seals = await Seals.open(
-    platform,
-    r.s.rounds,
-    r.seq,
-    openAppending(join(r.dir, "seals")),
-    r.relay,
-  );
   const blobs = new Blobs(platform, r.s.rounds, r.s.seam, join(r.dir, "blobs"));
   blobs.start(r.seq);
   const proofs = new Proofs({
     platform,
-    relayPublic: r.publicKey,
+    keys: r.keys,
     limits,
     log: r.s.log,
     version: "0.17.0",
     minApp: null,
+    minBot: null,
     push: { send: async () => 0 },
     serving: serving
       ? {
@@ -62,23 +53,21 @@ async function relayOf(r: Rig, figures: Partial<typeof FIGURES> = {}, serving = 
           dir: r.dir,
           lock,
           incarnation,
-          seals,
           blobs,
         }
       : null,
   });
   const server = createServer({
     session: (peer) => proofs.session(peer),
-    key: pem,
-    cert: makeCertificate(pem, platform.random(16)),
+    ...makeCertificate(platform.random(16)),
+    proof: r.keys.proof,
     limits,
     budget: new PartialBytes(),
     log: r.s.log,
     random: platform.random,
   });
   const port = await server.listen("127.0.0.1", 0);
-  const signHead = relaySigner(createNodePlatform(), pem);
-  return { port, server, limits, proofs, incarnation, signHead };
+  return { port, server, limits, proofs, incarnation };
 }
 
 /** A device's TLS connection: what the relay sent, decoded as a device would, and its binding. */
@@ -203,13 +192,13 @@ test("proofs refused with reason 5 close their own connection only: a device at 
   const r = await enrolled();
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
-  const { head } = headOf(r, relay, 1);
+  const { head } = headOf(r, 1);
   for (let i = 0; i < 12; i++) {
     const c = await dial(relay.port);
     c.send(
       i % 2 === 0
         ? proveActive(r, c, r.alice.first, r.alice.id, {}, keyed())
-        : proveUpload(r, c, keyed(), head, fill(9, 64)),
+        : proveUpload(r, c, keyed(), head, fill(9)),
     );
     await refusedWith(c, 5);
   }
@@ -447,8 +436,8 @@ test("a recovery key the person replaced is told it is not current only when the
   await told(5, (c) => old(c, { recovery: newSheet.recoveryId }, fresh, stranger));
 });
 
-/** A proof of upload of `head` from `by` on `c`, the relay's signature over the head given. */
-function proveUpload(r: Rig, c: Dial, by: Keyed, head: RelayHead, relaySig: Uint8Array): Frame {
+/** A proof of upload of `head` from `by` on `c`, the relay's mark over the head given. */
+function proveUpload(r: Rig, c: Dial, by: Keyed, head: RelayHead, mark: Uint8Array): Frame {
   const proof = {
     kind: "upload" as const,
     relay: r.relay,
@@ -460,22 +449,17 @@ function proveUpload(r: Rig, c: Dial, by: Keyed, head: RelayHead, relaySig: Uint
   };
   const sig = platform.sign(by.sign, encodeProof(proof));
   assert.ok(sig.ok);
-  return { type: "prove-upload", proof, deviceSig: sig.value, relaySig };
+  return { type: "prove-upload", proof, deviceSig: sig.value, mark };
 }
 
-/** The relay's head over its first `n` items, signed as it does. */
-function headOf(
-  r: Rig,
-  relay: { signHead: (m: Uint8Array) => Uint8Array },
-  n: number,
-  chain?: Uint8Array,
-) {
+/** The relay's head over its first `n` items, marked as it does. */
+function headOf(r: Rig, n: number, chain?: Uint8Array) {
   const head: RelayHead = {
     relay: r.relay,
     n,
     chain: chain ?? (n === 0 ? fill(0) : (r.journal.placed.at(n - 1)?.chain as Uint8Array)),
   };
-  return { head, sig: relay.signHead(encodeHead(head)) };
+  return { head, mark: r.keys.mark(head) };
 }
 
 test("a give-back of a head the relay holds is accepted with nothing written; the connection waits in the pool until answered and closes after (3.12, 4.4)", async (t) => {
@@ -484,12 +468,12 @@ test("a give-back of a head the relay holds is accepted with nothing written; th
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
   const length = r.journal.placed.length;
-  const { head, sig } = headOf(r, relay, 2);
+  const { head, mark } = headOf(r, 2);
   const c = await dial(relay.port);
-  c.send(proveUpload(r, c, keyed(), head, sig));
+  c.send(proveUpload(r, c, keyed(), head, mark));
   assert.equal(await c.quiet(200), true, "a proof of upload is not answered");
   assert.equal(relay.limits.unserved, 1, "counted with the unproven ones until answered");
-  c.sendProven({ type: "upload-done", request: 7, head, sig });
+  c.sendProven({ type: "upload-done", request: 7, head, mark });
   assert.deepEqual(await c.next(), { type: "result", request: 7, code: 0 });
   assert.equal(await within(c.closed, 2000), true);
   assert.equal(r.journal.placed.length, length, "nothing taken");
@@ -497,13 +481,13 @@ test("a give-back of a head the relay holds is accepted with nothing written; th
   assert.equal(relay.limits.unserved, 0);
 });
 
-test("a proof of upload whose head is under another key, or whose signature is the device's only, is refused 5 (6.1)", async (t) => {
+test("a proof of upload whose head the relay did not mark is refused 5, however the device signed (6.1, keys design 6)", async (t) => {
   const r = await enrolled();
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
-  const { head } = headOf(r, relay, 1);
+  const { head } = headOf(r, 1);
   const bad = await dial(relay.port);
-  bad.send(proveUpload(r, bad, keyed(), head, fill(9, 64)));
+  bad.send(proveUpload(r, bad, keyed(), head, fill(9)));
   await refusedWith(bad, 5);
 });
 
@@ -511,27 +495,27 @@ test("an upload connection holds one frame of 4,096 bytes and closes on any othe
   const r = await enrolled();
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
-  const { head, sig } = headOf(r, relay, 1);
+  const { head, mark } = headOf(r, 1);
   const long = await dial(relay.port);
-  long.send(proveUpload(r, long, keyed(), head, sig));
+  long.send(proveUpload(r, long, keyed(), head, mark));
   long.sendRaw(Buffer.from([0, 0, 0x10, 1, 0x0c]));
   assert.equal(await within(long.closed, 2000), true);
   const other = await dial(relay.port);
-  other.send(proveUpload(r, other, keyed(), head, sig));
+  other.send(proveUpload(r, other, keyed(), head, mark));
   other.sendProven({ type: "read", from: 0 });
   assert.equal(await within(other.closed, 2000), true);
   assert.equal(failedClosed(r.dir), false);
 });
 
-test("a served device that finds the relay behind gives back on its served connection; a head under another key is refused 1 and stops nothing (3.12)", async (t) => {
+test("a served device that finds the relay behind gives back on its served connection; a head with a mark the relay never made is refused 1 and stops nothing (3.12)", async (t) => {
   const r = await enrolled();
   const relay = await relayOf(r);
   t.after(() => relay.server.close());
   const c = await dial(relay.port);
   c.send(proveActive(r, c, r.alice.first, r.alice.id));
   assert.equal((await c.next()).type, "served");
-  const { head } = headOf(r, relay, 1);
-  c.sendProven({ type: "upload-done", request: 1, head, sig: fill(9, 64) });
+  const { head } = headOf(r, 1);
+  c.sendProven({ type: "upload-done", request: 1, head, mark: fill(9) });
   assert.deepEqual(await c.next(), { type: "result", request: 1, code: 1 });
   assert.equal(await within(c.closed, 2000), true);
   assert.equal(failedClosed(r.dir), false);
@@ -557,10 +541,10 @@ for (const [name, make] of [
     served.send(proveActive(r, served, r.alice.first, r.alice.id));
     assert.equal((await served.next()).type, "served");
     const over = make(r) as { n: number; chain?: Uint8Array };
-    const { head, sig } = headOf(r, relay, over.n, over.chain);
+    const { head, mark } = headOf(r, over.n, over.chain);
     const up = await dial(relay.port);
-    up.send(proveUpload(r, up, keyed(), head, sig));
-    up.sendProven({ type: "upload-done", request: 9, head, sig });
+    up.send(proveUpload(r, up, keyed(), head, mark));
+    up.sendProven({ type: "upload-done", request: 9, head, mark });
     assert.deepEqual(await up.next(), { type: "result", request: 9, code: 11 });
     assert.equal(failedClosed(r.dir), true, "the mark is on disk before the answer");
     assert.deepEqual(await served.next(), { type: "refused", reason: 6 });
@@ -583,13 +567,13 @@ async function deciding(t: { after: (f: () => unknown) => void }) {
     r.pending.release?.();
     return relay.server.close();
   });
-  const { head, sig } = headOf(r, relay, 2, fill(4));
+  const { head, mark } = headOf(r, 2, fill(4));
   const up = await dial(relay.port);
-  up.send(proveUpload(r, up, keyed(), head, sig));
+  up.send(proveUpload(r, up, keyed(), head, mark));
   await wait(50);
   const decide = () => {
     r.pending.hold = true; // every fsync from now on waits: the mark's round does not complete
-    up.sendProven({ type: "upload-done", request: 9, head, sig });
+    up.sendProven({ type: "upload-done", request: 9, head, mark });
   };
   const release = () => {
     r.pending.hold = false;
@@ -674,6 +658,7 @@ test("a failed-closed decision pauses every connection that exists and every one
       nonce: fill(1, 32),
       binding: fill(2, 32),
       allow: () => {},
+      keepAlive: () => {},
       send: (f: Frame) => {
         calls.push(`send ${f.type}`);
         return true;
@@ -689,13 +674,13 @@ test("a failed-closed decision pauses every connection that exists and every one
   };
   const before = peer();
   const up = peer();
-  const { head, sig } = headOf(r, relay, 2, fill(4));
+  const { head, mark } = headOf(r, 2, fill(4));
   assert.equal(
-    up.session.frame(proveUpload(r, up.fake as unknown as Dial, keyed(), head, sig)),
+    up.session.frame(proveUpload(r, up.fake as unknown as Dial, keyed(), head, mark)),
     true,
   );
   r.pending.hold = true;
-  assert.equal(up.session.frame({ type: "upload-done", request: 9, head, sig }), false);
+  assert.equal(up.session.frame({ type: "upload-done", request: 9, head, mark }), false);
   const after = peer();
   assert.deepEqual(before.calls, ["pause"]);
   assert.deepEqual(up.calls, ["pause"]);
@@ -726,6 +711,11 @@ test("a relay that started failed closed answers every proof refused 6, unchecke
   d.send({ type: "enrol", secret: fill(1), signed: alice.genesis.signed, sig: alice.genesis.sig });
   d.send(proveActive(r, d, alice.first, alice.id));
   await refusedWith(d, 6);
+  // A device that says its version first is told the same, not closed before its proof.
+  const e = await dial(relay.port);
+  e.send({ type: "my-version", version: "0.23.0" });
+  e.send(proveActive(r, e, alice.first, alice.id));
+  await refusedWith(e, 6);
   assert.equal(r.seq.devices.size, 0, "nothing is placed");
 });
 
@@ -844,7 +834,7 @@ test("a second enrol on one connection, and a proof of another kind after an enr
   twice.send(enrol);
   twice.send(enrol);
   assert.equal(await within(twice.closed, 2000), true);
-  const { head, sig } = headOf(r, relay, 0);
+  const { head, mark } = headOf(r, 0);
   const upload = await dial(relay.port);
   upload.send({
     type: "enrol",
@@ -852,7 +842,7 @@ test("a second enrol on one connection, and a proof of another kind after an enr
     signed: alice.genesis.signed,
     sig: alice.genesis.sig,
   });
-  upload.send(proveUpload(r, upload, keyed(), head, sig));
+  upload.send(proveUpload(r, upload, keyed(), head, mark));
   assert.equal(await within(upload.closed, 2000), true);
 });
 

@@ -94,7 +94,7 @@ const within = (selector: string) =>
 function talkWithFiles() {
   const talk = new Talk();
   const person = talk.put(
-    1,
+    "text",
     ALICE,
     { markdown: "look" },
     {
@@ -103,9 +103,9 @@ function talkWithFiles() {
     },
   );
   const bot = talk.put(
-    1,
+    "text",
     BOT,
-    { say: "file", title: "report" },
+    { markdown: "", title: "report" },
     { inThread: true, files: [fileView(0x23, "report.txt", "text/plain")] },
   );
   return { talk, person, bot };
@@ -306,12 +306,13 @@ async function refused(markdown: string) {
   const from = talk.views.length;
   talk.position = 0xab;
   const asked = talk.put(
-    2,
+    "control",
     ALICE,
-    { text: "/open /big", open: true },
+    { do: "open", path: "/big" },
     { to: BOT, thread: talk.prompt },
   );
-  talk.put(5, BOT, { markdown }, { re: asked, thread: talk.prompt });
+  const start = talk.put("started", BOT, {}, { re: asked, thread: talk.prompt });
+  talk.put("control-answer", BOT, { markdown }, { re: start, thread: talk.prompt });
   await tell(page, delivered(talk, from));
 }
 

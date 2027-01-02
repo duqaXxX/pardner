@@ -195,7 +195,7 @@ test("the open thread's message neither joins nor is joined", async () => {
   const said = talk.said("before");
   const prompt = talk.prompted("go");
   const after = talk.said("after");
-  talk.put(1, ALICE, { markdown: "a reply" }, { thread: after });
+  talk.put("text", ALICE, { markdown: "a reply" }, { thread: after });
   await column(talk);
   assert.equal(await count(page, `${block(prompt)}[data-joins]`), 1);
   await show({ open: keyOf(prompt) });
@@ -222,7 +222,7 @@ const SUMMARY = ".pd-summary";
 test("the summary says the replies and the last reply, with no box, and opens the thread", async () => {
   const talk = new Talk();
   talk.answer();
-  talk.say("title", "ls -la command");
+  talk.title("ls -la command");
   await column(talk);
   const row = `${block(talk.prompt)} ${SUMMARY}`;
   assert.equal(await text(`${row} .pd-summary-replies`), "1 reply");
@@ -247,7 +247,7 @@ test("the summary says the replies and the last reply, with no box, and opens th
 test("the open summary draws no label and is as wide as any other", async () => {
   const talk = new Talk();
   talk.answer();
-  talk.say("title", "ls -la command");
+  talk.title("ls -la command");
   await column(talk);
   const width = (await rect(page, SUMMARY)).width;
   const words = await text(SUMMARY);
@@ -263,9 +263,9 @@ test("a long title wraps inside the column, and a prompt with none keeps its wor
   await column(bare);
   assert.equal(await count(page, ".pd-titled"), 0);
   assert.match((await text(".pd-msg-body")) as string, /^@\S+.*go$/);
-  assert.equal(await text(".pd-summary-replies"), "0 replies");
+  assert.equal(await count(page, ".pd-summary-replies"), 0, "no count while nothing has answered");
   const long = new Talk();
-  long.say("title", "Update the setup guide for the new store folder. ".repeat(8));
+  long.title("Update the setup guide for the new store folder. ".repeat(8));
   await column(long);
   const box = await rect(page, ".pd-titled");
   assert.ok(box.right <= (await rect(page, ".pd-list")).right - 20, "never past its column");
@@ -275,7 +275,7 @@ test("a long title wraps inside the column, and a prompt with none keeps its wor
 
 test("a title is drawn as text", async () => {
   const talk = new Talk();
-  talk.say("title", '<img src=x onerror="__pwn(1)">');
+  talk.title('<img src=x onerror="__pwn(1)">');
   await column(talk);
   assert.equal(await count(page, ".pd-titled img"), 0);
   assert.match((await text(".pd-titled-title")) as string, /<img/);
@@ -287,7 +287,7 @@ test("a title is drawn as text", async () => {
 test("a prompt whose session has a title is drawn as the title, and its popover holds what was written", async () => {
   const talk = emptied();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "please *clean up* the export" },
     { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
@@ -297,7 +297,7 @@ test("a prompt whose session has a title is drawn as the title, and its popover 
   assert.match((await text(`${at} .pd-msg-body`)) as string, /clean up the export/);
   assert.equal(await count(page, `${at} .pd-titled`), 0, "no title yet: the words stand");
   const views = talk.views.length;
-  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Export cleanup" }, { thread: prompt });
   await more(talk, views, has(`${at} .pd-titled`));
   assert.equal(await text(`${at} .pd-titled-title`), "Export cleanup");
   assert.equal(await text(`${at} .pd-titled-files`), "1 file");
@@ -328,7 +328,7 @@ test("a prompt whose session has a title is drawn as the title, and its popover 
 test("the title is heavier and larger than the preview under it and the text around it", async () => {
   const talk = emptied();
   const prompt = talk.prompted("please clean up the export");
-  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Export cleanup" }, { thread: prompt });
   await column(talk);
   const at = block(prompt);
   const size = async (selector: string) =>
@@ -349,9 +349,9 @@ const previewLines = (ref: Ref) =>
 test("a prompt typed with hard breaks reads as one paragraph, and a list keeps one item a line", async () => {
   const talk = emptied();
   const typed = talk.prompted("Make it\neasier to\nfind a\nsession.");
-  talk.put(1, BOT, { say: "title", markdown: "Find a session" }, { thread: typed });
+  talk.put("title", BOT, { title: "Find a session" }, { thread: typed });
   const listed = talk.prompted("- design\n- tests\n- code\n- docs");
-  talk.put(1, BOT, { say: "title", markdown: "Do the list" }, { thread: listed });
+  talk.put("title", BOT, { title: "Do the list" }, { thread: listed });
   await column(talk);
   assert.equal(
     await text(`${block(typed)} .pd-titled-preview`),
@@ -374,7 +374,7 @@ test("under a title stand at most two lines of the prompt, its blocks as plain t
       "word ".repeat(400),
     ].join("\n"),
   );
-  talk.put(1, BOT, { say: "title", markdown: "Do the plan" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Do the plan" }, { thread: prompt });
   await column(talk);
   const preview = `${block(prompt)} .pd-titled-preview`;
   assert.equal(
@@ -390,7 +390,7 @@ test("under a title stand at most two lines of the prompt, its blocks as plain t
 test("a prompt too long to read as Markdown is marked in its preview as in the message", async () => {
   const talk = emptied();
   const prompt = talk.prompted(`abc\u202Edef ${"word ".repeat(4_000)}`);
-  talk.put(1, BOT, { say: "title", markdown: "Long one" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Long one" }, { thread: prompt });
   await column(talk);
   const shown = (await text(`${block(prompt)} .pd-titled-preview`)) as string;
   assert.ok(shown.startsWith("abc[U+202E]def"), shown.slice(0, 40));
@@ -399,12 +399,12 @@ test("a prompt too long to read as Markdown is marked in its preview as in the m
 test("a copy of a titled message keeps its parts apart and leaves the count of files out", async () => {
   const talk = emptied();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "please clean up" },
     { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
   );
-  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Export cleanup" }, { thread: prompt });
   await column(talk);
   await page.eval(
     `void getSelection().selectAllChildren(document.querySelector(${literal(`${block(prompt)} .pd-titled`)}))`,
@@ -414,7 +414,7 @@ test("a copy of a titled message keeps its parts apart and leaves the count of f
 
 test("a long title starts on the mention's line", async () => {
   const long = new Talk();
-  long.say("title", "Update the setup guide for the new store folder. ".repeat(3));
+  long.title("Update the setup guide for the new store folder. ".repeat(3));
   await column(long);
   const top = (selector: string) =>
     page.eval<number>(`document.querySelector(${literal(selector)}).getClientRects()[0].top`);
@@ -455,7 +455,7 @@ const SENTENCE =
 
 test("the title's button stands on the title's last line, for every length of a title", async () => {
   const long = new Talk();
-  long.say("title", SENTENCE);
+  long.title(SENTENCE);
   await column(long);
   assert.deepEqual(await strandedButton(SENTENCE), { stranded: [], split: [] });
 });
@@ -463,7 +463,7 @@ test("the title's button stands on the title's last line, for every length of a 
 test("the button stands on the last line of a title that is followed by a count of files", async () => {
   const talk = emptied();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "please clean up" },
     {
@@ -474,7 +474,7 @@ test("the button stands on the last line of a title that is followed by a count 
       ],
     },
   );
-  talk.put(1, BOT, { say: "title", markdown: SENTENCE }, { thread: prompt });
+  talk.put("title", BOT, { title: SENTENCE }, { thread: prompt });
   await column(talk);
   assert.equal(await text(`${block(prompt)} .pd-titled-files`), "2 files");
   assert.deepEqual(await strandedButton(SENTENCE), { stranded: [], split: [] });
@@ -483,7 +483,7 @@ test("the button stands on the last line of a title that is followed by a count 
 test("the button stands on the last line of a title in a right-to-left script", async () => {
   const hebrew = "עדכן את מדריך ההתקנה לתיקיית החנות החדשה ובדוק כל קישור בו ".repeat(4);
   const long = new Talk();
-  long.say("title", hebrew);
+  long.title(hebrew);
   await column(long);
   assert.deepEqual(await strandedButton(hebrew), { stranded: [], split: [] });
 });
@@ -491,7 +491,7 @@ test("the button stands on the last line of a title in a right-to-left script", 
 test("a prompt that only says its title has no second line saying it again", async () => {
   const talk = emptied();
   const prompt = talk.prompted("Issue  567");
-  talk.put(1, BOT, { say: "title", markdown: "issue 567" }, { thread: prompt });
+  talk.put("title", BOT, { title: "issue 567" }, { thread: prompt });
   await column(talk);
   assert.equal(await count(page, `${block(prompt)} .pd-titled`), 1);
   assert.equal(await count(page, `${block(prompt)} .pd-titled-preview`), 0);
@@ -500,7 +500,7 @@ test("a prompt that only says its title has no second line saying it again", asy
 test("a link in the original asks before it opens, and the question outlives the popover", async () => {
   const talk = emptied();
   const prompt = talk.prompted("read https://example.com/notes first");
-  talk.put(1, BOT, { say: "title", markdown: "Read the notes" }, { thread: prompt });
+  talk.put("title", BOT, { title: "Read the notes" }, { thread: prompt });
   await column(talk);
   await page.click(`${block(prompt)} .pd-titled button`);
   await page.until(has('.pd-original:popover-open [role="link"]'));
@@ -514,12 +514,12 @@ test("a link in the original asks before it opens, and the question outlives the
 test("a prompt of files alone offers no Copy, which would empty the clipboard", async () => {
   const talk = emptied();
   const prompt = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "" },
     { to: BOT, files: [fileView(8, "a.pdf", "application/pdf", 1500)] },
   );
-  talk.put(1, BOT, { say: "title", markdown: "A document" }, { thread: prompt });
+  talk.put("title", BOT, { title: "A document" }, { thread: prompt });
   await column(talk);
   await page.click(`${block(prompt)} .pd-titled button`);
   await page.until(has(".pd-original:popover-open .pd-file-card"));
@@ -529,7 +529,7 @@ test("a prompt of files alone offers no Copy, which would empty the clipboard", 
 test("a long original scrolls inside its popover", async () => {
   const talk = emptied();
   const prompt = talk.prompted("A line of a long request.\n\n".repeat(60));
-  talk.put(1, BOT, { say: "title", markdown: "A long request" }, { thread: prompt });
+  talk.put("title", BOT, { title: "A long request" }, { thread: prompt });
   await column(talk);
   await page.click(`${block(prompt)} .pd-titled button`);
   await page.until(has(".pd-original:popover-open .pd-msg-body"));
@@ -545,16 +545,16 @@ test("a long original scrolls inside its popover", async () => {
 test("the pill says Running, then Waiting for you with its dot", async () => {
   const talk = new Talk();
   talk.typed("more");
-  talk.put(3, BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
+  talk.put("started", BOT, {}, { re: [ALICE, talk.position - 1], inThread: true });
   await column(talk);
   assert.equal(await text(`${SUMMARY} .pd-pill`), "Running");
   assert.equal(await count(page, ".pd-dot[data-waiting]"), 0);
   const from = talk.views.length;
   talk.put(
-    9,
+    "request",
     BOT,
-    { title: "Allow?", request: { type: "permission" } },
-    { re: talk.prompt, inThread: true },
+    { at: 0, title: "Allow?", request: { type: "permission" } },
+    { re: talk.turnOf(talk.prompt), inThread: true },
   );
   await more(
     talk,
@@ -569,12 +569,12 @@ const pill = (ref: Ref) => `${block(ref)} .pd-summary-row .pd-pill`;
 test("Running, Waiting for you and the replies have three colours, each readable, in both themes", async () => {
   const talk = emptied();
   const running = talk.prompted("one");
-  talk.put(3, BOT, {}, { re: running });
-  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: running });
+  talk.put("started", BOT, {}, { re: running });
+  talk.put("piece", BOT, { at: 0, markdown: "A part" }, { re: [BOT, 200], thread: running });
   const waiting = talk.prompted("two");
-  talk.put(3, BOT, {}, { re: waiting });
+  talk.put("started", BOT, {}, { re: waiting });
   const allow = { title: "Allow?", request: { type: "permission" } };
-  talk.put(9, BOT, allow, { re: waiting, thread: waiting });
+  talk.put("request", BOT, { at: 0, ...allow }, { re: talk.turnOf(waiting), thread: waiting });
   await column(talk, { opensTasks: true });
   for (const theme of THEMES) {
     await page.eval(`void (document.documentElement.dataset.theme = "${theme}")`);
@@ -696,7 +696,7 @@ test("the Running button is named with its session, which its pill does not show
   const label = `document.querySelector("${PILL}").getAttribute("aria-label")`;
   assert.equal(await page.eval(label), "Running, go");
   const from = talk.views.length;
-  talk.put(1, BOT, { say: "title", markdown: "Export cleanup" }, { thread: talk.prompt });
+  talk.put("title", BOT, { title: "Export cleanup" }, { thread: talk.prompt });
   await more(talk, from, `${label} === "Running, Export cleanup"`);
   assert.equal(await text(PILL), "Running");
 });
@@ -706,9 +706,9 @@ test("under the newest session, at the window's end, the list opens above the pi
   talk.answer();
   for (let n = 0; n < 40; n++) talk.said(`message ${n}`);
   const newest = talk.prompted("run the checks");
-  talk.put(3, BOT, {}, { re: newest });
+  talk.put("started", BOT, {}, { re: newest });
   const running = task("Run: npm run check", { task: true, status: "in_progress" });
-  talk.put(1, BOT, { say: "task", task: running }, { re: newest, thread: newest });
+  talk.put("line", BOT, { at: 0, ...running }, { re: talk.turnOf(newest), thread: newest });
   await column(talk, { opensTasks: true });
   // The channel opens on its newest message.
   await page.until(
@@ -780,7 +780,12 @@ test("no list and no button of its own on the iPhone, for Waiting for you or for
   await show({ opensTasks: true });
   await page.until(has(PILL));
   const from = talk.views.length;
-  talk.put(9, BOT, { title: "Allow?", request: { type: "permission" } }, { inThread: true });
+  talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow?", request: { type: "permission" } },
+    { inThread: true },
+  );
   await more(
     talk,
     from,
@@ -808,8 +813,8 @@ test("a task's words of markup are text in the list", async () => {
 test("a thread between people has a summary with no mark and no state", async () => {
   const talk = emptied();
   const root = talk.said("lunch?");
-  talk.put(1, ALICE, { markdown: "yes" }, { thread: root });
-  talk.put(1, ALICE, { markdown: "at one" }, { thread: root });
+  talk.put("text", ALICE, { markdown: "yes" }, { thread: root });
+  talk.put("text", ALICE, { markdown: "at one" }, { thread: root });
   await column(talk);
   assert.equal(await text(".pd-summary-replies"), "2 replies");
   assert.equal(await count(page, `${SUMMARY} .pd-avatar, ${SUMMARY} .pd-pill`), 0);
@@ -820,10 +825,10 @@ test("a thread between people has a summary with no mark and no state", async ()
 test("a prompt with no sign of its bot yet says Started or Interrupted above the summary", async () => {
   const talk = emptied();
   const started = talk.prompted("one");
-  talk.put(3, BOT, {}, { re: started });
+  talk.put("started", BOT, {}, { re: started });
   const cut = talk.prompted("two");
-  talk.put(3, BOT, {}, { re: cut });
-  talk.put(6, BOT, {}, { re: cut });
+  talk.put("started", BOT, {}, { re: cut });
+  talk.put("ended", BOT, { ended: "restart" }, { re: talk.turnOf(cut), thread: cut });
   await column(talk);
   for (const [ref, note] of [
     [started, "Started"],
@@ -859,12 +864,12 @@ test("the offline line stands under a prompt its offline bot has not taken, the 
 
 test("under a typed word stand the thread's rows, 8 apart, each named, with the turn's length", async () => {
   const talk = emptied();
-  const bind = talk.put(2, ALICE, { text: "/bind /work/app" }, { to: BOT });
+  const bind = talk.put("control", ALICE, { do: "set", folder: "/work/app" }, { to: BOT });
   talk.put(
-    1,
+    "control-answer",
     BOT,
-    { markdown: "ok", bind: { folder: "/work/app", state: "usable" } },
-    { re: bind },
+    { markdown: "ok", bind: { folder: "/work/app", state: "usable", applied: true } },
+    { re: talk.turnOf(bind) },
   );
   const word = talk.word("!ls");
   talk.under(word, "Bash: ls", { fold: ["Ran {n} shell command", "Ran {n} shell commands"] });
@@ -874,8 +879,8 @@ test("under a typed word stand the thread's rows, 8 apart, each named, with the 
     status: "in_progress",
     preview: { title: "Read: /work/app/src/a.ts", summary: "", body: "one\ntwo" },
   });
-  talk.put(1, BOT, { markdown: "Done." }, { thread: word });
-  talk.put(1, BOT, { say: "turn-end", markdown: "9s" }, { thread: word });
+  talk.put("text", BOT, { markdown: "Done." }, { thread: word });
+  talk.put("work-done", BOT, { duration: "9s" }, { thread: word });
   await column(talk);
   const under = `${block(word)} .pd-answered`;
   assert.equal(await count(page, `${block(word)} ${SUMMARY}`), 0, "a word opens no session");
@@ -946,7 +951,7 @@ test("under a typed word, closing a step opened while it ran leaves its fold ope
   await page.until(has(".pd-detail"));
   const from = talk.views.length;
   const ended = task("Bash: sleep 60", { fold, detail: { ...detail, output: "done" } });
-  talk.put(11, BOT, { task: ended }, { re: running, thread: word });
+  talk.put("line-change", BOT, ended, { re: running, thread: word });
   await more(talk, from, has(".pd-step .pd-detail-output"));
   await page.click(".pd-answered button.pd-call-head");
   await page.until(`!${has(".pd-detail")}`);
@@ -963,28 +968,36 @@ test("under a typed word a running call spins in its row, where no column says t
   const spinner = '.pd-answered .pd-call-head .pd-spinner[aria-label="Running"]';
   assert.equal(await count(page, spinner), 1, "with no time to show too");
   const from = talk.views.length;
-  talk.put(11, BOT, { task: task("Bash: sleep 60", { fold }) }, { re: running, thread: word });
+  talk.put("line-change", BOT, task("Bash: sleep 60", { fold }), { re: running, thread: word });
   await more(talk, from, `!${has(".pd-answered .pd-call-head .pd-spinner")}`);
 });
 
 test("a call's reply length stands on a line of its own, then what became of the prompt", async () => {
   const talk = emptied();
   const told = talk.word("/model");
-  talk.put(1, BOT, { markdown: "Opus." }, { thread: told });
-  talk.put(1, BOT, { say: "turn-end", markdown: "2s" }, { thread: told });
+  talk.put("text", BOT, { markdown: "Opus." }, { thread: told });
+  talk.put("work-done", BOT, { duration: "2s" }, { thread: told });
   const word = talk.word("!sleep 9");
   talk.under(word, "Bash: sleep 9");
-  talk.put(1, BOT, { say: "turn-end", markdown: "9s" }, { thread: word });
+  talk.put("work-done", BOT, { duration: "9s" }, { thread: word });
   const refused = talk.prompted("/nope");
-  talk.put(7, BOT, {}, { re: refused });
+  talk.put("not-run", BOT, {}, { re: refused });
   const cut = talk.prompted("/half");
-  talk.put(5, BOT, { markdown: "", session: false }, { re: cut, thread: cut });
-  talk.put(6, BOT, {}, { re: cut });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: [""], session: false, ended: "restart" },
+    { re: talk.turnOf(cut), thread: cut },
+  );
   const removedRefused = talk.prompted("/gone");
-  talk.put(7, BOT, { why: "removed" }, { re: removedRefused });
+  talk.put("not-run", BOT, { why: "removed" }, { re: removedRefused });
   const removedCut = talk.prompted("/halted");
-  talk.put(5, BOT, { markdown: "", session: false }, { re: removedCut, thread: removedCut });
-  talk.put(6, BOT, { why: "removed" }, { re: removedCut });
+  talk.put(
+    "closing",
+    BOT,
+    { texts: [""], session: false, ended: "removed" },
+    { re: talk.turnOf(removedCut), thread: removedCut },
+  );
   await column(talk);
   assert.match(
     (await text(`${block(told)} .pd-answered .pd-msg-time`)) as string,
@@ -1006,19 +1019,19 @@ test("under a typed word: a run's line, an answer's segment, a run of unreadable
   const talk = emptied();
   const word = talk.word("/loop");
   talk.put(
-    1,
+    "line",
     BOT,
-    { say: "run", at: Date.now(), markdown: "Running scheduled task" },
+    { at: 0, title: "Running scheduled task", status: "complete", scheduledAt: Date.now() },
     { thread: word },
   );
-  talk.put(4, BOT, { markdown: "A part." }, { re: [BOT, 200], thread: word });
-  talk.put(1, ALICE, undefined, { re: word });
-  talk.put(1, ALICE, undefined, { re: word });
+  talk.put("piece", BOT, { at: 0, markdown: "A part." }, { re: [BOT, 200], thread: word });
+  talk.put("text", ALICE, undefined, { re: talk.turnOf(word) });
+  talk.put("text", ALICE, undefined, { re: talk.turnOf(word) });
   const shot = talk.under(word, "Read: shot.png", { path: "/work/shot.png" });
   talk.put(
-    1,
+    "line",
     BOT,
-    { say: "image", line: hexOf(shot[1], 16) },
+    { at: 0, title: "", status: "complete", of: hexOf(shot[1], 16) },
     {
       thread: word,
       files: [fileView(7, "image-1.png")],
@@ -1039,9 +1052,9 @@ test("under a typed word: a run's line, an answer's segment, a run of unreadable
 
 test("a person's image shows under the words, another file is a card, and a bot's file is its body", async () => {
   const talk = emptied();
-  const photo = talk.put(1, ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
+  const photo = talk.put("text", ALICE, { markdown: "look" }, { files: [fileView(7, "a.png")] });
   const paper = talk.put(
-    2,
+    "prompt",
     ALICE,
     { text: "read it" },
     {
@@ -1049,7 +1062,7 @@ test("a person's image shows under the words, another file is a card, and a bot'
       files: [fileView(8, "a.pdf", "application/pdf", 1500)],
     },
   );
-  const made = talk.put(1, BOT, { say: "file", title: "report.txt" }, {});
+  const made = talk.put("text", BOT, { markdown: "", title: "report.txt" }, {});
   await column(talk);
   await page.until(has(`${block(photo)} .pd-files img`));
   assert.equal(await text(`${block(paper)} .pd-file-card`), "a.pdf2 KB");
@@ -1059,20 +1072,7 @@ test("a person's image shows under the words, another file is a card, and a bot'
 
 // MARK: the fault line
 
-test("a faulted channel says so above the list", async () => {
-  const talk = new Talk();
-  await column(talk);
-  assert.equal(await count(page, ".pd-fault"), 0);
-  await show({ faulted: true });
-  await page.until(has(".pd-fault"));
-  assert.equal(
-    await text(".pd-fault"),
-    "Pardner stopped sending in this channel: the relay answered what it should not.",
-  );
-  assert.ok((await rect(page, ".pd-fault")).bottom <= (await rect(page, ".pd-list")).top);
-});
-
-test("an unreadable channel says so above the list, and a faulted one beside it", async () => {
+test("an unreadable channel says so above the list", async () => {
   const talk = new Talk();
   await column(talk);
   await show({ unreadable: true });
@@ -1082,8 +1082,6 @@ test("an unreadable channel says so above the list, and a faulted one beside it"
     "Pardner could not read this channel: a message in it is not one Pardner can handle. New messages, answers and approvals of its bots are not shown. The other channels are not affected.",
   );
   assert.ok((await rect(page, ".pd-fault")).bottom <= (await rect(page, ".pd-list")).top);
-  await show({ unreadable: true, faulted: true });
-  await page.until(`document.querySelectorAll(".pd-fault").length === 2`);
   await show({});
   await page.until(`document.querySelector(".pd-fault") === null`);
 });
@@ -1138,12 +1136,12 @@ test("a streamed part renders one block", async () => {
   const talk = emptied();
   for (let n = 0; n < 5; n++) talk.said(`message ${n}`, n % 2 ? ALICE : 7);
   const prompt = talk.prompted("go");
-  talk.put(3, BOT, {}, { re: prompt });
+  talk.put("started", BOT, {}, { re: prompt });
   talk.prompted("another");
   await column(talk);
   await renders();
   const from = talk.views.length;
-  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: prompt });
+  talk.put("piece", BOT, { at: 0, markdown: "A part" }, { re: [BOT, 200], thread: prompt });
   await more(
     talk,
     from,
@@ -1160,7 +1158,7 @@ test("a part streamed under a typed word renders that block alone", async () => 
   await column(talk);
   await renders();
   const from = talk.views.length;
-  talk.put(4, BOT, { markdown: "A part" }, { re: [BOT, 200], thread: word });
+  talk.put("piece", BOT, { at: 0, markdown: "A part" }, { re: [BOT, 200], thread: word });
   await more(talk, from, has(`${block(word)} [data-answer]`));
   assert.deepEqual(await renders(), [keyOf(word)]);
 });

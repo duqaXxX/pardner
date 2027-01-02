@@ -8,7 +8,7 @@ import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BotReader } from "../../src/protocol/bot-reader.ts";
-import { relayKeyId } from "../../src/protocol/ids.ts";
+import { rowOf } from "../../src/protocol/items.ts";
 import { Run } from "../../src/protocol/outbox.ts";
 import { Reading } from "../../src/protocol/reading.ts";
 import { failedClosed } from "../../src/relay/directory.ts";
@@ -28,7 +28,6 @@ import {
   stop,
 } from "./reading-support.ts";
 import { platform } from "./support.ts";
-import { keyed } from "./world.ts";
 
 test(
   "against the relay: the logs, the open rule, a prompt at its place, a push, a restart, the head given back, and a relay put back by hand",
@@ -99,18 +98,18 @@ test(
         incarnationOf(bot.served),
         new Run(platform),
       );
-      const step = reader.read(message.message, message.place, () => "gone");
+      reader.read(message.message, message.place, () => "gone");
       assert.deepEqual(
-        step.notices.map((n) => n.kind),
-        [3],
+        reader.caughtUp().notices.map((n) => rowOf(n)),
+        ["started"],
       );
 
       // The head it holds is the relay's own: given back, the relay accepts it and changes nothing.
       const held = r.kept.head;
       assert.ok(held);
-      assert.deepEqual(held.head.relay, relayKeyId(platform, key));
+      assert.deepEqual(held.head.relay, key);
       assert.equal(held.head.n, s.wire.items.length);
-      const gave = await bot.link.uploadDone(held.head, held.sig);
+      const gave = await bot.link.uploadDone(held.head, held.mark);
       assert.deepEqual(gave, { type: "result", request: 1, code: 0 });
       // The relay ends a connection it took a head on: the bot dials again and reads from its cursor.
       r.dropped();
@@ -119,8 +118,8 @@ test(
       assert.deepEqual(kinds(resumed), ["incarnation", "read", "rest"]);
       assert.deepEqual(resumed[1], { do: "read", from: s.wire.items.length });
 
-      // The open rule is the relay's: a device added closes the epoch, and a message in it is refused.
-      s.entry(s.alice.add(s.log, keyed()));
+      // The open rule is the relay's: a new generation closes the epoch, and a message in it is refused.
+      s.entry(s.alice.entry(s.log, { kind: "renew" }));
       assert.equal(
         await code(alice.link, s.wire.items.at(-1) as Scene["wire"]["items"][number]),
         0,
@@ -155,7 +154,7 @@ test(
       const give = outs.at(-1);
       assert.ok(give?.do === "give-back");
       assert.equal(r.sendable, false);
-      const result = await behind.link.uploadDone(give.head, give.sig);
+      const result = await behind.link.uploadDone(give.head, give.mark);
       assert.deepEqual(result, { type: "result", request: 1, code: 11 });
       assert.equal(failedClosed(dir), true);
       assert.deepEqual(r.gaveBack(11), [{ do: "put-back" }]);

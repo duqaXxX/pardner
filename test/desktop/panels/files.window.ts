@@ -110,7 +110,7 @@ const platform = {
   sha256: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
 };
 
-type Sent = Extract<ArgOf<"channels:send">["message"], { is: "prompt" }>;
+type Sent = Extract<ArgOf<"channels:send">["message"], { is: "control" }>;
 const sends = async () =>
   ((await calls(page, "send")) as ArgOf<"channels:send">[]).map(({ message }) => message as Sent);
 const requests = (n: number) =>
@@ -120,7 +120,7 @@ const requests = (n: number) =>
 function talkWithBot(bound = true) {
   const talk = new Talk();
   if (bound)
-    talk.put(8, BOT, {
+    talk.put("channel", BOT, {
       folder: "/work/demo",
       state: "usable",
       defaults: { model: "default", effort: "default", mode: "normal" },
@@ -176,9 +176,9 @@ async function answers(
     ...messageView(options),
     channel: filled(0x50, 32),
   });
-  position += 2;
+  position += 3;
   const echo = view({
-    kind: 2,
+    row: "control",
     text: content,
     sender: 2,
     name,
@@ -186,17 +186,26 @@ async function answers(
     position,
     time: Date.now(),
   });
+  // The bot's start of the control, which its answer names.
+  const start = view({
+    row: "started",
+    text: {},
+    sender: BOT,
+    name: name ^ 0x40,
+    re: [2, name],
+    position: position + 1,
+  });
   const reply = view({
-    kind: 5,
+    row: "control-answer",
     text: answer,
     sender: BOT,
     name: name ^ 0xff,
-    re: [2, name],
-    position: position + 1,
+    re: [BOT, name ^ 0x40],
+    position: position + 2,
     time: Date.now(),
     ...(file && { files: [fileView(name, "files.json", "application/octet-stream")] }),
   });
-  await tell(page, { is: "delivered", views: [echo, reply] as unknown as Json[] });
+  await tell(page, { is: "delivered", views: [echo, start, reply] as unknown as Json[] });
 }
 
 /** Opens the panel and has the bot answer with the list. */
@@ -231,8 +240,8 @@ test("the panel asks the bot once and draws the header, the filter and the tree 
 
   const [request] = await sends();
   assert.deepEqual(
-    [request?.text, request?.panel, request?.about, request?.channel],
-    ["/files", "files", { channel: CHANNEL_ID }, PANELS_ID],
+    [request?.is, request?.panel, request?.about, request?.channel],
+    ["control", "files", { channel: CHANNEL_ID }, PANELS_ID],
   );
   await answers();
   await page.until(has(FILTER));
@@ -306,7 +315,7 @@ test("with no bot set up the panel says so, asks nothing and has no composer; a 
   assert.equal(await count(page, COMPOSER), 0);
   assert.equal((await sends()).length, 0);
   const from = talk.views.length;
-  talk.put(8, BOT, {
+  talk.put("channel", BOT, {
     folder: "/work/demo",
     state: "usable",
     defaults: { model: "default", effort: "default", mode: "normal" },
@@ -542,8 +551,8 @@ test("a click on a name opens the viewer, which asks for the file by its absolut
   await requests(2);
   const asked = (await sends())[1];
   assert.deepEqual(
-    [asked?.text, asked?.panel, asked?.about],
-    ["/open /work/demo/src/a.ts", "open", { channel: CHANNEL_ID }],
+    [asked?.do, asked?.path, asked?.about],
+    ["open", "/work/demo/src/a.ts", { channel: CHANNEL_ID }],
   );
   await page.press("Escape");
   await page.until(gone(".pd-viewer-card"));

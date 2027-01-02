@@ -35,6 +35,7 @@ import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import type { Controller } from "../../../app/pages/composer/view/controller.ts";
 import { placeholderOf, rowsOf } from "../../../app/pages/composer/view/hint.ts";
 import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { hexOf } from "../reading/fixtures.ts";
 import {
   ALICE,
@@ -56,6 +57,8 @@ import { withProfile } from "./world.ts";
 const MAIN: Sender = { id: 1, kind: "main", binding: null };
 const CHANNEL = { channel: CHANNEL_ID };
 const PANEL = { channel: CHANNEL_ID, panel: true };
+// A thread's panel, whose sends go from the composer itself: the channel's ask the message window.
+const THREAD_PANEL = { channel: CHANNEL_ID, thread: MINE, panel: true };
 const THREAD = { channel: CHANNEL_ID, thread: MINE };
 const mini = id(MINI);
 const studio = id(STUDIO);
@@ -78,7 +81,7 @@ type Written = Extract<Outgoing, { is: "text" | "prompt" }>;
  * The real store and the real controllers of one window, over a link whose answers the test gives. `late`: an event reaches the page
  * a turn after the call that made it, after the calls the page has already made, as over the IPC.
  */
-function rig({ late = false, newThread = true } = {}) {
+function rig({ late = false, newThread = true, windowSends = true } = {}) {
   const calls: { message: Written; answer(value: Sent | Error): void }[] = [];
   const listeners = new Set<(heard: { place: PlaceRef; state: DraftState }) => void>();
   const closed: PlaceRef[] = [];
@@ -123,6 +126,9 @@ function rig({ late = false, newThread = true } = {}) {
     },
     askStart: async (arg: Parameters<HostApi["askStart"]>[0]) => {
       started.push(arg);
+      // The message window's Send, pressed at once: what the main process does of it (`composer-start.ts`). A channel's labelled
+      // message and a new thread go no other way.
+      if (windowSends && drafts.hold(arg.place, arg.bot)) drafts.sendHeld(MAIN, arg.place);
       return { is: "opened" as const };
     },
     dismiss: async (arg: Parameters<HostApi["dismiss"]>[0]) => drafts.dismiss(MAIN, clone(arg)),
@@ -144,8 +150,7 @@ function rig({ late = false, newThread = true } = {}) {
   } = {
     reading: conversation(),
     devices: devices(),
-    // The channel is faulted: it takes no message window, so a labelled message goes as a send, which is what these tests are about.
-    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
+    channels: { outboxes: {}, undelivered: {}, unreadable: [] },
   };
   const linked = new Set<() => void>();
   const composers = createComposers({
@@ -190,7 +195,6 @@ function rig({ late = false, newThread = true } = {}) {
       world.channels = {
         outboxes: { [CHANNEL_ID]: items },
         undelivered: { [CHANNEL_ID]: refused },
-        faulted: [CHANNEL_ID],
       } as unknown as ChannelsState;
       for (const listener of [...linked]) listener();
     },
@@ -491,8 +495,8 @@ test("a new thread's send that failed keeps what was ticked since beside its own
 });
 
 test("a new thread the message window sent and the link did not take gives the draft back as it was", async () => {
-  const r = rig();
-  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] };
+  const r = rig({ windowSends: false });
+  r.world.channels = { outboxes: {}, undelivered: {}, unreadable: [] };
   const c = await r.of(THREAD);
   r.type(c, "Review");
   await r.tick(c, path("/w/a.ts"));
@@ -547,8 +551,8 @@ test("a new thread is offered to a thread's composer alone, in a window that can
 });
 
 test("a new thread from a thread's composer opens the message window, as a channel's labelled message does", async () => {
-  const r = rig();
-  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [], unreadable: [] };
+  const r = rig({ windowSends: false });
+  r.world.channels = { outboxes: {}, undelivered: {}, unreadable: [] };
   const c = await r.of(THREAD);
   r.type(c, "Review");
   await r.tick(c, path("/w/a.ts"));
@@ -859,7 +863,7 @@ test("a failed send does not write over what was typed meanwhile", async () => {
 
 test("a send the store refuses gives the text back to the panel, which was addressed again meanwhile", async () => {
   const r = rig();
-  const c = await r.of(PANEL);
+  const c = await r.of(THREAD_PANEL);
   c.address(mini);
   r.type(c, "Review", mini);
   await r.tick(c, path("/w/a.ts"));
@@ -878,7 +882,7 @@ test("a send the store refuses gives the text back to the panel, which was addre
 test("a channel's refused send does not write over the same bot named again: only a panel's own label is no later choice", async () => {
   const r = rig();
   const c = await r.of(CHANNEL);
-  r.type(c, "Review", mini);
+  r.type(c, "/review", mini);
   // The owner names the bot again while the send is in flight, and main has it before the answer.
   let named = false;
   const unwatch = c.subscribe(() => {
@@ -1105,7 +1109,7 @@ test("the store answers stale for items written on a draft that holds none", () 
 
 test("another window's tick between the page's read and its send leaves the text and the new chips, and sends nothing", async () => {
   const r = rig();
-  const c = await r.of(PANEL);
+  const c = await r.of(THREAD_PANEL);
   c.address(mini);
   await turn();
   await r.tick(c, path("/w/a.ts"));
@@ -1117,7 +1121,7 @@ test("another window's tick between the page's read and its send leaves the text
     const heard = await draft(arg);
     if (!other) {
       other = true;
-      r.drafts.tick(MAIN, { place: PANEL, source: HERE, item: path("/w/b.ts"), on: true });
+      r.drafts.tick(MAIN, { place: THREAD_PANEL, source: HERE, item: path("/w/b.ts"), on: true });
     }
     return heard;
   };
@@ -1150,7 +1154,7 @@ test("a panel's send whose draft cannot be read sends nothing, says so and keeps
 const NAME_A = hexOf(0xa1, 16);
 const NAME_B = hexOf(0xb2, 16);
 const listed = (name: string, text: string, over: Partial<OutboxItem> = {}) =>
-  item(0, "waiting", JSON.stringify({ text }), { name, kind: 2, to: mini, ...over });
+  item(0, "waiting", JSON.stringify({ text }), { name, ...head("prompt"), to: mini, ...over });
 
 /** A panel send of `text` that is still to answer. */
 async function panelSend(r: ReturnType<typeof rig>, place: PlaceRef = PANEL, text = "Review") {

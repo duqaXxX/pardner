@@ -36,8 +36,6 @@ protocol PhoneSystem: Sendable {
     @MainActor func write(_ text: String) -> Bool
     /// Opens a URL `Links.checked` answered; whether it opened.
     @MainActor func open(_ url: URL) async -> Bool
-    /// Shows the share sheet with `text`; returns once it is closed.
-    @MainActor func share(_ text: String) async
     /// Shows the camera's QR code scanner; returns once it is closed, the camera stopped.
     @MainActor func scanCode() async -> Scan
     @MainActor func notificationPermission() async -> NotificationPermission
@@ -50,11 +48,10 @@ protocol PhoneSystem: Sendable {
     @MainActor func removeDeliveredNotifications(_ identifiers: [String])
 }
 
-/// Every ask fails, and a share sheet is closed at once: what a shell has until its app gives it a system.
+/// Every ask fails: what a shell has until its app gives it a system.
 struct NoSystem: PhoneSystem {
     @MainActor func write(_ text: String) -> Bool { false }
     @MainActor func open(_ url: URL) async -> Bool { false }
-    @MainActor func share(_ text: String) async {}
     @MainActor func scanCode() async -> Scan { .unavailable }
     @MainActor func notificationPermission() async -> NotificationPermission { .notAsked }
     @MainActor func requestNotifications() async {}

@@ -18,14 +18,12 @@ export type Said =
   | {
       kind: "read";
       items: { position: number; id: Bytes }[];
-      head: { n: number; chain: Bytes; sig: Bytes };
+      head: { n: number; chain: Bytes; mark: Bytes };
       me?: Device;
     }
   | { kind: "served"; enrol: boolean; person: Bytes; relay: Bytes; me?: Device }
-  /** A seal given: `recipient` is none when it went to a recovery key, whose reads the checker cannot make. */
-  | { kind: "seal"; epoch: Bytes; maker: Bytes; recipient?: Device; person: Bytes; relay: Bytes }
   | { kind: "blob"; id: Bytes }
-  | { kind: "closed"; head?: { head: RelayHead; sig: Bytes }; me?: Device; relay: Bytes };
+  | { kind: "closed"; head?: { head: RelayHead; mark: Bytes }; me?: Device; relay: Bytes };
 /** An answer, bound to the record's length `L` when it arrived and to the generation of the directory. */
 export type Answer = { L: number; gen: number } & Said;
 
@@ -135,19 +133,7 @@ export class Recording {
   }
 
   /** Binds what the device was told to the record's length now (design 5.2). */
-  observe({
-    step,
-    outcome,
-    id,
-    me,
-    person,
-    target,
-    recipient,
-    epoch,
-    maker,
-    blob,
-    head,
-  }: Observed): void {
+  observe({ step, outcome, id, me, person, target, blob, head }: Observed): void {
     const at = { L: this.length(), gen: this.generations.length };
     if (step.op === "prove" && me) {
       // A lineage begins at the start and at each directory made anew (`lose`, `recreate`): a put-back goes on with the same one.
@@ -157,16 +143,6 @@ export class Recording {
     const o = outcome as { type: string; code?: number };
     if (o.type === "result" && o.code === 11)
       this.answers.push({ ...at, kind: "closed", head, me, relay: target.relay });
-    else if (step.op === "give-seal" && o.type === "result" && o.code === 0 && epoch && maker)
-      this.answers.push({
-        ...at,
-        kind: "seal",
-        epoch,
-        maker,
-        recipient,
-        person,
-        relay: target.relay,
-      });
     else if (step.op === "put-blob" && o.type === "result" && o.code === 0 && blob)
       this.answers.push({ ...at, kind: "blob", id: blob });
     else if (step.op === "submit" && o.type === "result" && o.code === 0 && id)

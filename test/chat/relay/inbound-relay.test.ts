@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { fill } from "../../relay/world.ts";
 import { botOn, hex, incarnation, rig, settled } from "./relay-rig.ts";
@@ -23,8 +24,8 @@ test(
       );
       const held = await r.held();
       assert.deepEqual(
-        held.messages.map((m) => m.kind),
-        [2, 3], // the prompt, and one start: no second
+        held.messages.map((m) => rowOf(m)),
+        ["prompt", "started"], // the prompt, and one start: no second
       );
       assert.equal(storedDecisions(b.store).size, 1);
     } finally {
@@ -34,39 +35,40 @@ test(
   },
 );
 
-test(
-  "the owner's answer to a request reaches the core, and the bot answers the reply",
-  DARWIN,
-  async () => {
-    const r = await rig();
-    const b = botOn(r);
-    try {
-      b.connection.start();
-      await b.rested();
-      const name = fill(8, 16);
-      b.inbound.expect(name, {
-        requestId: "hold-1",
-        ref: { channel: hex(r.channel), thread: "t" },
-        type: "hold",
-      });
-      await b.outbox.queue(r.channel, {
-        kind: 9,
-        re: { device: r.alice.first.id, name: fill(7, 16) },
-        name,
-        content: "{}",
-      });
-      await b.until(async () => (await r.held()).messages.length === 1);
-      await r.send(
-        { kind: 10, to: r.botId, re: { device: r.botId, name } },
-        { answer: { type: "hold", send: true } },
-      );
-      await b.until(() => b.answers.length === 1);
-      await b.until(async () => (await r.held()).messages.some((m) => m.kind === 5));
-      assert.deepEqual(b.answers[0]?.[0], "hold-1");
-      assert.deepEqual(b.messages, []);
-    } finally {
-      await b.stop();
-      await r.stop();
-    }
-  },
-);
+test("the owner's answer to a request reaches the core", DARWIN, async () => {
+  const r = await rig();
+  const b = botOn(r);
+  try {
+    b.connection.start();
+    await b.rested();
+    const name = fill(8, 16);
+    b.inbound.expect(name, {
+      requestId: "hold-1",
+      ref: { channel: hex(r.channel), thread: hex(r.alice.first.id) + hex(fill(6, 16)) },
+      type: "hold",
+    });
+    await b.outbox.queue(r.channel, {
+      ...head("request"),
+      re: { device: r.botId, name: fill(7, 16) }, // the request's turn
+      name,
+      content: "{}",
+    });
+    await b.until(async () => (await r.held()).messages.length === 1);
+    await r.send(
+      { ...head("decision"), to: r.botId, re: { device: r.botId, name } },
+      { answer: { type: "hold", send: true } },
+    );
+    await b.until(() => b.answers.length === 1);
+    await settled(r, b);
+    await b.until(async () => (await r.held()).messages.length === 3);
+    assert.deepEqual(
+      (await r.held()).messages.map((m) => rowOf(m)),
+      ["request", "decision", "outcome"], // a decision has no turn of its own: its request ends
+    );
+    assert.deepEqual(b.answers[0]?.[0], "hold-1");
+    assert.deepEqual(b.messages, []);
+  } finally {
+    await b.stop();
+    await r.stop();
+  }
+});

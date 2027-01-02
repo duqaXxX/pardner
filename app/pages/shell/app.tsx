@@ -39,6 +39,7 @@ import { channelAsk } from "../shared/deletion/offer.ts";
 import { keptChannels, pairingOver } from "../shared/kept-channels.ts";
 import type { Hex } from "../shared/reading/ids.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
+import { NotDeleted, useNotDeleted } from "../shared/rows/not-deleted.ts";
 import { stateView } from "../shared/state/state.ts";
 import { UsageBoxes } from "../shared/usage/boxes.tsx";
 import { EmptyWindow } from "../sidebar/empty.tsx";
@@ -78,6 +79,7 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
   const listed = useSyncExternalStore(results.subscribe, results.snapshot);
   const threadSearch = useSyncExternalStore(search.thread.subscribe, search.thread.snapshot);
   const link = useSyncExternalStore(shell.link.subscribe, shell.link.get);
+  const refusedDeletions = useNotDeleted(link.channels?.undelivered);
   const persons = useSyncExternalStore(shell.persons.subscribe, shell.persons.get);
   const {
     open: openSections,
@@ -327,10 +329,9 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
     !listed.isListed && shown !== undefined && centre.bot !== undefined
       ? { channel: shown, bot: centre.bot }
       : undefined;
-  const faulted = shown !== undefined && (link.channels?.faulted.includes(shown) ?? false);
   const unreadable = shown !== undefined && (link.channels?.unreadable.includes(shown) ?? false);
   return (
-    <>
+    <NotDeleted.Provider value={refusedDeletions}>
       <div className="pd-window" inert={!uncovered || covered}>
         {asksPairAgain(link.light, link.reachable) && (
           <OtherKeyBar onPairAgain={() => void host.pairAgain().catch(() => {})} />
@@ -366,7 +367,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
                 reading={reading}
                 host={host}
                 ready={ready}
-                faulted={faulted}
                 onDelete={deleteChannel}
                 offered={offered}
                 shown={column}
@@ -549,7 +549,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
               unread={unreadInList}
               detached={detached}
               presence={presence}
-              faulted={faulted}
               unreadable={unreadable}
               files={files}
               opens={opens}
@@ -583,6 +582,6 @@ export function App({ shell, slots }: { shell: Shell; slots?: SideSlots }) {
       />
       <StartCover done={uncovered} />
       <DeletionAlerts deletions={deletions} />
-    </>
+    </NotDeleted.Provider>
   );
 }

@@ -36,6 +36,7 @@ import { RenamedOnly } from "../../../src/platform-js/key-files.ts";
 import { Boxes } from "../../../src/protocol/app-outbox.ts";
 import { concat } from "../../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist } from "../../../src/protocol/index.ts";
+import { head } from "../../../src/protocol/items.ts";
 import { testHost } from "../../support/link-host.ts";
 import { idList, itemList, itemRecords } from "../../support/records.ts";
 
@@ -101,7 +102,7 @@ const kept = (
 ): AppPersist["kept"] => ({
   from,
   ids: concat(ids),
-  head: n === undefined ? undefined : { n, chain: bytes(9, 32), sig: bytes(8, 64) },
+  head: n === undefined ? undefined : { n, chain: bytes(9, 32), mark: bytes(8, 32) },
   putBack: false,
   // As a write of a link that has none: no list is sent, and the stored one stays.
   fed: undefined as unknown as AppPersist["kept"]["fed"],
@@ -166,7 +167,7 @@ test("what is written is given back", () => {
   assert.deepEqual(reload(place), {
     ids: [id(1), id(2), id(3), id(4)],
     items: [],
-    head: { n: 4, chain: bytes(9, 32), sig: bytes(8, 64) },
+    head: { n: 4, chain: bytes(9, 32), mark: bytes(8, 32) },
     putBack: false,
     fault: false,
     fed: [],
@@ -438,8 +439,8 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
     { kept: { ...kept(0, []), ids: "x" } },
     { kept: { ...kept(0, []), ids: [id(1)] } },
     { kept: { ...kept(0, []), putBack: 1 } },
-    { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), sig: bytes(8, 64) } } },
-    { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), sig: bytes(8, 64) } } },
+    { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), mark: bytes(8, 32) } } },
+    { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), mark: bytes(8, 32) } } },
     { kept: kept(0, [bytes(1, 31)]) },
     { kept: kept(0, []), incarnation: bytes(1, 15) },
   ];
@@ -529,33 +530,38 @@ test("a closed store takes no claim, and no load or write", () => {
 
 // The app outbox (new channel design 4).
 
-/** A creation, and a channel with a built item that answers a message and a plain text (kinds 10 and 1). */
+/** A creation, and a channel with a built item that answers a message (a decision) and a plain text. */
 function outbox(): AppOutbox {
   const full = {
     name: bytes(1, 16),
-    kind: 10,
+    ...head("decision"),
     to: id(9),
-    re: { device: id(8), name: bytes(7, 16) },
+    re: { device: id(9), name: bytes(7, 16) },
     thread: { device: id(8), name: bytes(13, 16) },
     content: '{"text":"/bind /work"}',
     files: [],
     incarnation: bytes(6, 16),
     built: { signed: bytes(4, 90), signature: bytes(5, 64) },
   };
-  const plain = { name: bytes(2, 16), kind: 1, content: "hello", files: [] };
+  const plain = { name: bytes(2, 16), ...head("text"), content: "hello", files: [] };
   return {
     pending: { signed: bytes(3, 70), sig: bytes(3, 64) },
     space: { signed: bytes(8, 70), sig: bytes(8, 64) },
     channels: [{ channel: id(5), items: [full, plain] }],
-    faults: [id(6)],
     // Names the person set that are not read back: a channel's with its channel, and the setup name.
     names: [
-      { kind: 14, channel: id(5), name: bytes(11, 16), content: '{"name":"docs"}', setup: false },
-      { kind: 15, name: bytes(12, 16), content: '{"name":"Ada"}', setup: true },
+      {
+        row: "channel-name",
+        channel: id(5),
+        name: bytes(11, 16),
+        content: '{"name":"docs"}',
+        setup: false,
+      },
+      { row: "person", name: bytes(12, 16), content: '{"name":"Ada"}', setup: true },
     ],
   };
 }
-const empty = (): AppOutbox => ({ pending: null, channels: [], faults: [] });
+const empty = (): AppOutbox => ({ pending: null, channels: [] });
 
 test("no outbox file is no outbox", () => {
   assert.equal(open(folder()).loadOutbox(), undefined);
@@ -569,11 +575,12 @@ test("an outbox is given back", () => {
 
 test("what is given back is what the protocol's own reader takes", () => {
   const place = folder();
-  const snapshot = new Boxes(outbox()).snapshot();
+  const self = id(4); // the app whose store it is
+  const snapshot = new Boxes(outbox(), self).snapshot();
   assert.equal(snapshot.channels[0]?.items.length, 2, "the reader kept both items");
   open(place).writeOutbox(snapshot);
   const loaded = reloadOutbox(place);
-  assert.deepEqual(new Boxes(loaded).snapshot(), snapshot);
+  assert.deepEqual(new Boxes(loaded, self).snapshot(), snapshot);
 });
 
 test("an unreadable names field drops the names alone", () => {
@@ -620,17 +627,17 @@ test("the file holds base64 and omits what is absent", () => {
     version: number;
     pending: { signed: string };
     channels: { items: Record<string, unknown>[] }[];
-    faults: string[];
   };
-  assert.equal(file.version, 1);
+  assert.equal(file.version, 2);
   assert.equal(file.pending.signed, Buffer.from(bytes(3, 70)).toString("base64"));
   assert.deepEqual(Object.keys(file.channels[0]?.items[1] ?? {}).sort(), [
+    "closes",
     "content",
     "files",
-    "kind",
     "name",
+    "topic",
+    "type",
   ]);
-  assert.deepEqual(file.faults, [Buffer.from(id(6)).toString("base64")]);
 });
 
 test("an outbox is written whole under a temporary name with none left", () => {
@@ -653,7 +660,8 @@ test("an outbox that does not read is empty, noted and written over", () => {
   const garbage = [
     "not json",
     "[]",
-    wrong({ version: 2 }),
+    wrong({ version: 1 }), // an app before the message header changed: nothing of it is read
+    wrong({ version: 3 }),
     wrong({ pending: { signed: "@@", sig: "AA==" } }),
     wrong({ pending: { signed: "AAA", sig: "AA==" } }),
     wrong({ pending: { signed: "@@@@", sig: "AA==" } }),
@@ -661,9 +669,6 @@ test("an outbox that does not read is empty, noted and written over", () => {
     wrong({ pending: 1 }),
     wrong({ space: [] }),
     wrong({ channels: 3 }),
-    wrong({ faults: "x" }),
-    wrong({ faults: [1] }),
-    wrong({ faults: ["@@"] }),
   ];
   for (const text of garbage) {
     writeFileSync(path(place, "outbox.json"), text);
@@ -692,7 +697,7 @@ test("a text with characters outside ASCII is given back", () => {
   const what = empty();
   const content = "perché \u{1f642}  end";
   what.channels = [
-    { channel: id(5), items: [{ name: bytes(2, 16), kind: 1, content, files: [] }] },
+    { channel: id(5), items: [{ name: bytes(2, 16), ...head("text"), content, files: [] }] },
   ];
   open(place).writeOutbox(what);
   assert.equal(reloadOutbox(place)?.channels[0]?.items[0]?.content, content);
@@ -702,12 +707,12 @@ test("an outbox write of another shape is a mismatch", () => {
   const store = open(folder());
   const wrong: unknown[] = [
     null,
-    { pending: null, channels: "x", faults: [] },
+    { pending: null, channels: "x" },
     { pending: null },
-    { pending: {}, channels: [], faults: [] },
-    { pending: null, space: {}, channels: [], faults: [] },
-    { pending: null, channels: [{ n: Number.NaN }], faults: [] },
-    { pending: null, channels: [{ n: 1n }], faults: [] },
+    { pending: {}, channels: [] },
+    { pending: null, space: {}, channels: [] },
+    { pending: null, channels: [{ n: Number.NaN }] },
+    { pending: null, channels: [{ n: 1n }] },
   ];
   for (const what of wrong) mismatch(() => store.writeOutbox(what as AppOutbox));
 });

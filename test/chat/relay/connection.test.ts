@@ -4,25 +4,24 @@
  * that records each back-off and never waits; a fake relay stands in for what a real one never says.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
 import { test } from "node:test";
-import { TLSSocket, createServer as tlsServer } from "node:tls";
+import { TLSSocket } from "node:tls";
 import { queryObjects, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { Connection } from "../../../src/chat/relay/connection.ts";
-import { botPlatform, loadPairing, pair } from "../../../src/chat/relay/pairing.ts";
+import { botPlatform, loadPairing } from "../../../src/chat/relay/pairing.ts";
 import { identityOf, Store, storePath } from "../../../src/chat/relay/store.ts";
+import { checkDeviceEntry } from "../../../src/protocol/device-log.ts";
 import { decodeFrame, encodeFrame, type Frame, FrameCutter } from "../../../src/protocol/frames.ts";
 import { deviceId } from "../../../src/protocol/ids.ts";
-import { decodePairingString } from "../../../src/protocol/pairing-string.ts";
+import { labelBytes } from "../../../src/protocol/labels.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import type { Out } from "../../../src/protocol/reading.ts";
 import { DARWIN } from "../../relay/process-support.ts";
 import { platform } from "../../relay/support.ts";
-import { addBody, keyed, person } from "../../relay/world.ts";
+import { addBody, genesisLog, keyed, person } from "../../relay/world.ts";
 import { skipOnElectronNode } from "../../support/electron-node.ts";
 import { idList } from "../../support/records.ts";
 import { fakeRelay } from "../../support/scripted-device/fake-relay.ts";
@@ -30,6 +29,7 @@ import { dial } from "../../support/scripted-device/link.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { hop } from "./hop.ts";
+import { pair } from "./pair.ts";
 
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 const ACT = { op: "act", line: 0 };
@@ -42,23 +42,23 @@ async function rig(options: { add?: boolean; copyBeforeAdd?: boolean } = {}) {
   let target = await relay.open();
   const alice = person(keyed("app", `${tag}-app`), keyed("app", `${tag}-sheet`));
   const dir = tempDirSync("pardner-test-chat-");
-  const string = await pair(dir, alice.id, target.relay, "alice");
-  const bot = decodePairingString(platform, string);
-  assert.ok(bot.ok);
-  const log: { id: Bytes }[] = [{ id: alice.id }];
+  const bot = await pair(dir, alice.id, target.relay);
+  const log = genesisLog(alice);
   const ids = () => log.map((e) => hex(e.id));
   const submit = async (body: Record<string, unknown>) => {
     const link = await dial(platform, target.port, target.relay);
     link.enrol(target.secret as Bytes, alice.genesis);
     const served = await link.proveActive(alice.id, alice.first.id, alice.first.sign);
     assert.equal(served.type, "served");
-    const e = alice.entry(log as never, body);
+    const e = alice.entry(log, body);
     const answer = await link.submit(1, e);
     link.close();
     assert.deepEqual(answer, { type: "result", request: 1, code: 0 });
-    log.push({ id: platform.sha256(e.signed) });
+    const done = checkDeviceEntry(platform, log, e.signed, e.sig);
+    assert.ok(done.ok);
+    log.push(done.value);
   };
-  const addBot = () => submit({ kind: "add", device: bot.value.device, proof: bot.value.proof });
+  const addBot = () => submit({ kind: "add", device: bot.device, proof: bot.proof });
   const hopped = await hop(() => target.port);
   if (options.copyBeforeAdd) {
     await submit(addBody(alice, keyed("app", `${tag}-copy`))).catch(() => {}); // the relay must hold alice first
@@ -130,6 +130,7 @@ function botOn(
   dir: string,
   address: () => { host: string; port: number },
   hook: (n: number) => Promise<void> | void = () => {},
+  version?: string,
 ) {
   const pairing = loadPairing(dir);
   const held = botPlatform(dir);
@@ -164,6 +165,7 @@ function botOn(
       poke();
     },
     clock: time.clock,
+    ...(version === undefined ? {} : { version }),
   });
   const count = (what: Out["do"]) => outs.filter((o) => o.do === what).length;
   const until = (done: () => boolean) =>
@@ -375,13 +377,14 @@ test("a fault stops the bot: it dials no more", async () => {
   const fake = await fakeRelay(platform, (reply, count) => {
     if (count !== 1) return;
     connections += 1;
-    reply({ type: "served", incarnation: new Uint8Array(16) }, {
-      ...fake.head(0, zero),
-      sig: new Uint8Array(64),
-    } as never);
+    // An item that does not open with its kind's label: a fault of the relay's sequence.
+    reply(
+      { type: "served", incarnation: new Uint8Array(16) },
+      { type: "item", position: 0, kind: 1, signed: zero, sig: new Uint8Array(64) },
+    );
   });
   relayKey = fake.key;
-  await pair(dir, platform.random(32), relayKey, "alice");
+  await pair(dir, platform.random(32), relayKey);
   const b = botOn(dir, at(fake.port));
   try {
     b.connection.start();
@@ -398,7 +401,7 @@ test("a fault stops the bot: it dials no more", async () => {
     assert.equal(again.count("fault"), 1);
     assert.equal(again.connection.reading.state, "fault");
     assert.equal(connections, 1);
-    await pair(dir, platform.random(32), relayKey, "alice");
+    await pair(dir, platform.random(32), relayKey);
     const paired = loadPairing(dir);
     const held = botPlatform(dir);
     assert.equal(Store.open(dir, identityOf(held, paired.device, paired.relay)).saved.fault, false);
@@ -415,7 +418,7 @@ test("a relay with another key is sent no frame and is dialed again", async () =
   const fake = await fakeRelay(platform, () => {
     received += 1;
   });
-  await pair(dir, platform.random(32), new Uint8Array(65).fill(4), "alice"); // not the fake's key
+  await pair(dir, platform.random(32), new Uint8Array(32).fill(4)); // not the fake's key
   const b = botOn(dir, at(fake.port), (n) => {
     if (n === 2) void b.connection.stop();
   });
@@ -434,7 +437,7 @@ test("a relay with another key is sent no frame and is dialed again", async () =
 /** A paired folder for a bot talking to a fake relay with `key`. */
 async function paired(key: Bytes) {
   const dir = tempDirSync("pardner-test-chat-");
-  await pair(dir, platform.random(32), key, "alice");
+  await pair(dir, platform.random(32), key);
   return dir;
 }
 
@@ -446,7 +449,7 @@ const POSITION = { type: "position", from: 0, incarnation: new Uint8Array(16) } 
 test("the idle read is due 10 minutes after the bot's last frame, whatever the relay pushes", async () => {
   let sent = 0;
   let push: ((head: Frame) => void) | undefined;
-  let same: Frame = SERVED; // the head the relay signed, sent again as a push: unchanged
+  let same: Frame = SERVED; // the head the relay marked, sent again as a push: unchanged
   const fake = await fakeRelay(platform, (reply, count) => {
     sent += 1;
     b.poke();
@@ -553,7 +556,7 @@ test("a removed bot gives its head back, then asks again every 10 minutes", DARW
     b.connection.start();
     await b.until(() => b.count("rest") === 1);
     const pairing = loadPairing(r.dir);
-    await r.remove(deviceId(platform, pairing.device.signing, pairing.device.receiving));
+    await r.remove(deviceId(platform, pairing.device));
     await b.until(() => b.delays.length === 2);
     assert.deepEqual(b.delays, [600_000, 600_000]);
     assert.equal(b.lines.filter((l) => /giving back/.test(l)).length, 1, "once per series");
@@ -599,9 +602,9 @@ async function holding(fake: {
 }) {
   const dir = await paired(fake.key);
   const seed = botOn(dir, at(fake.port));
-  const head = fake.head(0, ZERO) as Frame & { sig: Bytes };
+  const head = fake.head(0, ZERO) as Frame & { mark: Bytes };
   await seed.store.change((s) => {
-    s.kept.head = { n: 0, chain: ZERO, sig: head.sig };
+    s.kept.head = { n: 0, chain: ZERO, mark: head.mark };
   });
   await seed.stop();
   return dir;
@@ -723,45 +726,71 @@ test("a failed store write is a drop: the reading is not sendable, the bot dials
   }
 });
 
-// CV2: the pin is the key's DER, so a certificate with any kind of key is another key, and the dial goes on.
-test("a certificate of a kind of key the pin cannot name is another key, not the end of dialing", {
-  // `tls.createServer` with an RSA-PSS certificate fails in BoringSSL. The relay's own certificate is P-256.
-  skip: skipOnElectronNode("BoringSSL refuses an RSA-PSS key in a TLS context"),
-}, async () => {
-  const folder = tempDirSync("pardner-test-chat-");
-  const [key, cert] = [join(folder, "k.pem"), join(folder, "c.pem")];
-  execFileSync(
-    "openssl",
-    ["req", "-x509", "-newkey", "rsa-pss", "-pkeyopt", "rsa_keygen_bits:2048"]
-      .concat(["-pkeyopt", "rsa_pss_keygen_md:sha256", "-keyout", key, "-out", cert])
-      .concat(["-nodes", "-subj", "/CN=x", "-days", "1"]),
-    { stdio: "ignore" },
-  );
-  let connections = 0;
-  const server = tlsServer(
-    { key: readFileSync(key), cert: readFileSync(cert), minVersion: "TLSv1.3" },
-    (socket) => {
-      connections += 1;
-      socket.on("error", () => {});
-      socket.write(encodeFrame({ type: "hello", relayNonce: platform.random(32) }, false));
-    },
-  );
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const b = botOn(
-    await paired(new Uint8Array(65).fill(4)),
-    at((server.address() as { port: number }).port),
-    (n) => {
-      if (n === 2) void b.connection.stop();
-    },
-  );
+test("messages rule 7: at an entry of a newer form the bot says to update, stores no fault, and asks again every 10 minutes", async () => {
+  const incarnation = new Uint8Array(16).fill(7);
+  // A device entry's label, then bytes no device entry of this version holds.
+  const signed = new Uint8Array([...labelBytes("device-entry"), ...new Uint8Array(40).fill(3)]);
+  const fake = await fakeRelay(platform, (reply, count) => {
+    if (count === 1)
+      reply(
+        { type: "served", incarnation },
+        { type: "position", from: 0, incarnation },
+        { type: "item", position: 0, kind: 1, signed, sig: new Uint8Array(3309) },
+      );
+  });
+  const b = botOn(await paired(fake.key), at(fake.port), (n) => {
+    if (n === 1) void b.connection.stop();
+  });
   try {
     b.connection.start();
-    await b.until(() => b.delays.length === 2);
-    assert.equal(b.lines.filter((l) => /not the one the bot was paired with/.test(l)).length, 2);
-    assert.equal(connections, 0, "no frame was read from it");
+    await b.until(() => b.delays.length === 1);
+    assert.deepEqual(b.delays, [600_000]);
+    assert.ok(
+      b.lines.includes(
+        "relay: update Pardner to go on: the relay holds an entry this version cannot read; run pardner update on this machine",
+      ),
+      b.lines.join(" | "),
+    );
+    assert.equal(b.count("update-needed"), 1);
+    assert.equal(b.store.saved.fault, false);
+    assert.equal(b.store.saved.kept.putBack, false);
   } finally {
     await b.stop();
-    server.close();
+    fake.close();
+  }
+});
+
+test("messages rule 6: the bot says its version before its proof, and a refusal for it is logged with what to do", async () => {
+  const cutter = new FrameCutter();
+  const sent: Frame[] = [];
+  const fake = await fakeRelay(platform, (reply, _count, data) => {
+    cutter.push(data);
+    for (let cut = cutter.next(false); cut.ok && cut.value; cut = cutter.next(false)) {
+      const frame = decodeFrame(cut.value, false, "relay");
+      assert.ok(frame.ok);
+      sent.push(frame.value);
+      if (frame.value.type === "prove-active") reply({ type: "refused", reason: 7 });
+    }
+  });
+  const hook = (n: number) => {
+    if (n === 1) void b.connection.stop();
+  };
+  const b = botOn(await paired(fake.key), at(fake.port), hook, "0.22.0");
+  try {
+    b.connection.start();
+    await b.until(() => b.delays.length === 1);
+    assert.deepEqual(b.delays, [600_000]);
+    assert.deepEqual(sent[0], { type: "my-version", version: "0.22.0" });
+    assert.equal(sent[1]?.type, "prove-active");
+    assert.ok(
+      b.lines.includes(
+        "relay: refused: update Pardner: the relay no longer takes this version; run pardner update on this machine",
+      ),
+      b.lines.join(" | "),
+    );
+  } finally {
+    await b.stop();
+    fake.close();
   }
 });
 
@@ -903,7 +932,7 @@ test("a throw while the head is given back does not destroy the upload connectio
     else reply({ type: "refused", reason: 3 });
   });
   const dir = await paired(fake.key);
-  const head = fake.head(0, ZERO) as Frame & { sig: Bytes };
+  const head = fake.head(0, ZERO) as Frame & { mark: Bytes };
   const seed = driven(dir, fake.port, () => {});
   await seed.store.change((s, lists) => {
     s.incarnation = new Uint8Array(16);
@@ -912,7 +941,7 @@ test("a throw while the head is given back does not destroy the upload connectio
       ids: new Uint8Array(32).fill(7),
       itemsFrom: 0,
       items: new Uint8Array(0),
-      head: { n: 0, chain: ZERO, sig: head.sig },
+      head: { n: 0, chain: ZERO, mark: head.mark },
       putBack: false,
       fed: [],
     });
@@ -950,7 +979,7 @@ test("sockets the peer closed are released", {
   const server = createServer((socket) => socket.destroy());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const dir = tempDirSync("pardner-test-chat-");
-  await pair(dir, platform.random(32), new Uint8Array(65).fill(4), "alice");
+  await pair(dir, platform.random(32), new Uint8Array(32).fill(4));
   const live = () => {
     setFlagsFromString("--expose-gc");
     runInNewContext("gc")();

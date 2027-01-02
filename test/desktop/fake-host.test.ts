@@ -35,15 +35,15 @@ test("the fake host has its kind's methods and no other", () => {
 
 test("a request answers with its fixture, a copy of it, and records the call", async () => {
   const fake = fakeHost({
-    appInfo: { version: "1", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "1", userName: "Ana" },
     setPrefs: undefined,
   });
   const first = await fake.host.appInfo();
-  assert.deepEqual(first, { version: "1", computerName: "Mac", userName: "Ana" });
+  assert.deepEqual(first, { version: "1", userName: "Ana" });
   first.version = "changed";
   assert.deepEqual(
     await fake.host.appInfo(),
-    { version: "1", computerName: "Mac", userName: "Ana" },
+    { version: "1", userName: "Ana" },
     "no page changes a fixture",
   );
   assert.equal(await fake.host.setPrefs({ notifyDone: true }), undefined);
@@ -52,10 +52,9 @@ test("a request answers with its fixture, a copy of it, and records the call", a
     { method: "appInfo", argument: undefined },
     { method: "setPrefs", argument: { notifyDone: true } },
   ]);
-  fake.set({ appInfo: { version: "2", computerName: "Mac", userName: "Ana" } });
+  fake.set({ appInfo: { version: "2", userName: "Ana" } });
   assert.deepEqual(await fake.host.appInfo(), {
     version: "2",
-    computerName: "Mac",
     userName: "Ana",
   });
   assert.equal(await fake.host.setPrefs({}), undefined, "a fixture not named keeps its answer");
@@ -181,7 +180,7 @@ test("every request of the contract is answered, with a good argument, by some k
 test("a page holds nothing its kind may not send, and is refused what the router's arguments rules refuse", async () => {
   const fixtures = {
     fitWindow: undefined,
-    appInfo: { version: "1", computerName: "Mac", userName: "Ana" },
+    appInfo: { version: "1", userName: "Ana" },
   } as never;
   assert.equal(fakeHost(fixtures).host.fitWindow, undefined);
   const table = fakeHost(fixtures, { kind: "table" });
@@ -245,7 +244,6 @@ test("an event reaches a page only if its kind hears it, and the gate follows th
           is: event === "link:reading" ? "loaded" : "paired",
           outboxes: {},
           undelivered: {},
-          faulted: [],
           unreadable: [],
         } as never);
     return heard.sort();

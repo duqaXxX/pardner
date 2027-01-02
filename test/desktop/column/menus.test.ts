@@ -46,9 +46,10 @@ test("a row's item is Copy as Markdown where its text is drawn as Markdown, and 
   const talk = talked();
   const prompt = talk.prompted("**go**");
   const ofBot = talk.said("a bot's **text**", BOT);
-  const answer = talk.put(5, BOT, { markdown: "done" }, { re: prompt });
-  const file = talk.put(1, BOT, { say: "file", title: "a.txt" });
-  const sealed = talk.put(1, ALICE, undefined);
+  const turn = talk.put("started", BOT, {}, { re: prompt });
+  const answer = talk.put("closing", BOT, { texts: ["done"] }, { re: turn });
+  const file = talk.put("text", BOT, { say: "file", title: "a.txt", markdown: "" });
+  const sealed = talk.put("text", ALICE, undefined);
   const label = (ref: Ref) => acts(talk, message(ref)).copy?.label;
   assert.equal(label(ofBot), "Copy as Markdown");
   assert.equal(label(prompt), "Copy as Markdown", "a person's prompt");
@@ -78,8 +79,8 @@ test("the deletion follows the copies, where the person's devices wrote the mess
   const mine = talk.said("mine", ALICE);
   const stranger = talk.said("from nobody", BOB);
   const root = talk.prompted("a session");
-  talk.put(3, BOT, {}, { re: root });
-  const reply = talk.put(1, BOT, { markdown: "Hello person" }, { re: root, thread: root });
+  const turn = talk.put("started", BOT, {}, { re: root });
+  const reply = talk.put("text", BOT, { markdown: "Hello person" }, { re: turn, thread: root });
   assert.deepEqual(labels(acts(talk, message(mine))), ["Copy as Markdown", "Delete…"]);
   assert.deepEqual(labels(acts(talk, message(stranger))), ["Copy as Markdown"]);
   assert.deepEqual(labels(acts(talk, message(root)), true), [
@@ -104,7 +105,7 @@ function worked() {
   const talk = talked();
   const word = talk.word("!ls");
   const line = talk.under(word, "Bash(ls)");
-  talk.put(4, BOT, { markdown: "The **answer**" }, { re: [BOT, 200], thread: word });
+  talk.put("piece", BOT, { at: 0, markdown: "The **answer**" }, { re: [BOT, 200], thread: word });
   const thread = keyOf(word);
   const answer: Spot = {
     thread,
@@ -116,7 +117,8 @@ function worked() {
 
 test("an answer's segment copies the whole answer, and deletes its exchange", () => {
   const { talk, answer, word } = worked();
-  talk.put(5, BOT, { markdown: " and its end" }, { re: word, thread: word });
+  const texts = ["The **answer** and its end"];
+  talk.put("closing", BOT, { texts }, { re: [BOT, 200], thread: word });
   const of = acts(talk, answer);
   assert.deepEqual(labels(of, true).slice(0, 2), ["Copy", "Copy as Markdown"]);
   assert.match(of.copy?.text as string, /^The \*\*answer\*\*/);
@@ -145,9 +147,9 @@ test("what is gone when the menu answers offers nothing", () => {
 function asked() {
   const talk = talked();
   const thread = keyOf(talk.prompt);
-  const where = { re: talk.prompt, thread: talk.prompt };
-  const notice = talk.put(1, BOT, { say: "notice", markdown: "Stopped. See `a`." }, where);
-  const request = talk.put(9, BOT, { title: "Allow?", request: {} }, where);
+  const where = { re: talk.turn, thread: talk.prompt };
+  const notice = talk.put("text", BOT, { say: "notice", markdown: "Stopped. See `a`." }, where);
+  const request = talk.put("request", BOT, { at: 0, title: "Allow?", request: {} }, where);
   const spot = (is: "notice" | "request", ref: Ref): Spot => ({ thread, is, key: keyOf(ref) });
   return { talk, thread, notice: spot("notice", notice), request: spot("request", request) };
 }

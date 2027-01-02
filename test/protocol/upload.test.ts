@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { relayKeyId } from "../../src/protocol/ids.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
 import { Upload, type UploadOptions } from "../../src/protocol/upload.ts";
 import { platform } from "../relay/support.ts";
@@ -15,18 +14,14 @@ const NONCE = fill(4);
 const BINDING = fill(9);
 const PATIENCE = 30_000;
 
-/** An upload of the head a scene's relay signed, dialed at 100; `opened` brings TLS up. */
+/** An upload of the head a scene's relay marked, dialed at 100; `opened` brings TLS up. */
 function rig(over: Partial<UploadOptions> = {}) {
   const s = scene();
   s.epoch();
   const signed = s.wire.head();
   const head = {
-    head: {
-      relay: relayKeyId(platform, s.wire.key.keys.signing),
-      n: signed.n,
-      chain: signed.chain,
-    },
-    sig: signed.sig,
+    head: { relay: s.wire.key.id, n: signed.n, chain: signed.chain },
+    mark: signed.mark,
   };
   const upload = new Upload(
     { who: s.who, keys: s.bot.device, sign: s.bot.sign, head, patience: PATIENCE, ...over },
@@ -34,7 +29,13 @@ function rig(over: Partial<UploadOptions> = {}) {
   );
   return { s, head, upload };
 }
-const hello = { type: "hello", relayNonce: NONCE } as const;
+// `Link` hands an upload a `hello` it has checked: only the nonce is read here.
+const hello = {
+  type: "hello",
+  relayNonce: NONCE,
+  relayKey: fill(0, 1952),
+  sig: fill(0, 3309),
+} as const;
 
 /** An upload that sent its proof, at 200. */
 function waiting() {
@@ -63,15 +64,15 @@ test("hello sends prove upload and upload done together, the proof binding this 
   const [prove, done] = step.send;
   assert.ok(prove?.type === "prove-upload" && done?.type === "upload-done");
   assert.deepEqual(
-    checkProof(platform, prove.proof, [prove.deviceSig, prove.relaySig], {
-      relayPublic: s.wire.key.keys.signing,
+    checkProof(platform, prove.proof, [prove.deviceSig], {
+      relay: s.wire.key.id,
       relayNonce: NONCE,
       binding: BINDING,
     }),
     { ok: true },
   );
-  assert.deepEqual([done.request, done.head, done.sig], [1, head.head, head.sig]);
-  assert.deepEqual(prove.relaySig, head.sig);
+  assert.deepEqual([done.request, done.head, done.mark], [1, head.head, head.mark]);
+  assert.deepEqual(prove.mark, head.mark);
   assert.equal(upload.deadline, 200 + PATIENCE, "PATIENCE from the proof");
 });
 

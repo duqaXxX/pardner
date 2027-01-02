@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { relayChat } from "../../../src/chat/relay/module.ts";
 import type { ChatInbound, InboundMessage } from "../../../src/chat/seam.ts";
 import type { ChatContext } from "../../../src/core/port.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Bytes } from "../../../src/protocol/platform.ts";
 import { until } from "../../relay/bot-rig.ts";
 import { DARWIN } from "../../relay/process-support.ts";
@@ -24,8 +25,8 @@ const file = (n: number, size = 100) => ({
   type: "image/png",
   name: `${n}.png`,
 });
-const kinds = async (r: Awaited<ReturnType<typeof rig>>) =>
-  (await r.held()).messages.map((m) => m.kind);
+const rows = async (r: Awaited<ReturnType<typeof rig>>) =>
+  (await r.held()).messages.map((m) => rowOf(m));
 
 test(
   "a prompt with a file is fetched through the link by its sealed size, and runs once",
@@ -56,7 +57,7 @@ test(
       );
       assert.ok(fetched.every((f) => f.got === f.size));
       assert.equal(b.messages.length, 1);
-      assert.deepEqual(await kinds(r), [2, 3]);
+      assert.deepEqual(await rows(r), ["prompt", "started"]);
     } finally {
       await b.stop();
       await r.stop();
@@ -85,10 +86,10 @@ test(
       b.connection.start();
       await b.rested();
       await caughtUp(r, b);
-      assert.deepEqual(await kinds(r), [2, 2], "P's start is held behind M's wait");
+      assert.deepEqual(await rows(r), ["prompt", "prompt"], "P's start is held behind M's wait");
       assert.equal(b.messages.length, 0);
       open();
-      await b.until(async () => (await kinds(r)).filter((k) => k === 3).length === 2);
+      await b.until(async () => (await rows(r)).filter((k) => k === "started").length === 2);
       await b.until(() => b.messages.length === 2);
     } finally {
       await b.stop();
@@ -110,7 +111,7 @@ test(
       first.connection.start();
       await first.rested();
       await caughtUp(r, first);
-      assert.deepEqual(await kinds(r), [2, 2]);
+      assert.deepEqual(await rows(r), ["prompt", "prompt"]);
       assert.equal(storedDecisions(first.store).size, 0);
     } finally {
       await first.stop();
@@ -120,9 +121,9 @@ test(
       again.connection.start();
       await again.until(() => again.messages.length === 2);
       assert.deepEqual(again.messages.map((m) => m.text).sort(), ["m", "p"]);
-      await again.until(async () => (await kinds(r)).filter((k) => k === 3).length === 2);
+      await again.until(async () => (await rows(r)).filter((k) => k === "started").length === 2);
       assert.deepEqual(
-        (await kinds(r)).filter((k) => k === 6 || k === 7),
+        (await rows(r)).filter((k) => k === "closing" || k === "ended" || k === "not-run"),
         [],
         "neither is said cut or not read",
       );
@@ -199,8 +200,6 @@ test(
     const context = {
       variables: {
         RELAY_ADDRESS: `127.0.0.1:${r.port}`,
-        RELAY_KEY: Buffer.from(r.relayKey).toString("hex"),
-        RELAY_OWNER: Buffer.from(r.alice.id).toString("hex"),
         PARDNER_BOT_HANDLE: "wired",
       },
       configDir: r.dir,

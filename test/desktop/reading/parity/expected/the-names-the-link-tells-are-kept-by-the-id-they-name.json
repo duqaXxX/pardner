@@ -8,8 +8,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -51,8 +50,7 @@
           "base" : false,
           "behind" : false,
           "current" : false,
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 
@@ -70,8 +68,7 @@
         ],
         "arrangement" : {
           "behind" : false,
-          "current" : false,
-          "notApplied" : false
+          "current" : false
         },
         "botAvatars" : {
 
@@ -113,8 +110,7 @@
           "base" : false,
           "behind" : false,
           "current" : false,
-          "name" : "Ada",
-          "notApplied" : false
+          "name" : "Ada"
         },
         "usages" : {
 

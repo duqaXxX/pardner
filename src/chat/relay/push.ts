@@ -1,7 +1,7 @@
 /**
  * The bot's pushes to its owner's phones (push design 3 to 5): what a request that waits and a work that ended say, composed by the
- * composer the Mac's page uses, sealed and signed for each phone and handed to the relay with `ring`. What it needs it reads from the
- * sequence, in memory alone: each phone's registration and the shared toggles (kinds 16 and 17 of the person's space, kept until their
+ * composer the Mac's page uses, encrypted under each phone's note key and handed to the relay with `ring`. What it needs it reads from the
+ * sequence, in memory alone: each phone's registration and the shared toggles (the device and sidebar items of the person's space, kept until their
  * key arrives) and what heads each thread (the title the bot gave it, the first line of what opened it). As the app, it takes
  * nothing from a device removed before the message's place.
  */
@@ -11,17 +11,10 @@ import { type Composed, composeDone, composeRequest } from "../../notification/n
 import { readOwnerRequest } from "../../notification/owner-request.ts";
 import { bytesEqual, jsonObject, utf8Prefix } from "../../protocol/bytes.ts";
 import { activeDevices, idKey } from "../../protocol/device-log.ts";
-import { fieldSlot, readField, titleSaid } from "../../protocol/fields.ts";
+import { fieldSlot } from "../../protocol/fields.ts";
 import { RING_CODE } from "../../protocol/frames.ts";
 import { deviceId } from "../../protocol/ids.ts";
-import {
-  KIND_ARRANGEMENT,
-  KIND_DEVICE_NAME,
-  KIND_EDIT,
-  KIND_PROMPT,
-  KIND_TEXT,
-  threadBot,
-} from "../../protocol/kinds.ts";
+import { readItem, rowOf, threadBot } from "../../protocol/items.ts";
 import type { Ring } from "../../protocol/link.ts";
 import type { Message, Reference } from "../../protocol/messages.ts";
 import type { NotifyEvent } from "../../protocol/notify-toggles.ts";
@@ -33,14 +26,13 @@ import {
   type PushRegistration,
   sealPush,
 } from "../../protocol/push.ts";
-import { activeAt, type Out, type Reading } from "../../protocol/reading.ts";
+import type { Out, Reading } from "../../protocol/reading.ts";
 import { openingLine } from "../../text.ts";
 import { errorName } from "../../values.ts";
 import type { ThreadRef } from "../seam.ts";
 import { fromHex, idOf, referenceOf, toHex } from "./hex.ts";
 import { openByHeader } from "./order.ts";
 import type { Outbox } from "./outbox.ts";
-import { SIGN } from "./pairing.ts";
 
 /** How long Apple holds a push for a phone it does not reach (push design 5). */
 const EXPIRY_MS = 24 * 60 * 60 * 1000;
@@ -75,14 +67,12 @@ interface Head {
   /** The first line of what opened it, which heads it while it has no title. */
   opening?: string;
   title?: string;
-  /** Its `title` field was read, which then alone titles it. */
-  field?: true;
 }
 
 export class Pushes {
   readonly #o: PushOptions;
   #names = new Names();
-  #unopened: { message: Message; position: number }[] = []; // kinds 16 and 17 whose key has not arrived
+  #unopened: { message: Message; position: number }[] = []; // device and sidebar items whose key has not arrived
   readonly #heads = new Map<string, Head>(); // by thread
   // By phone, the registration whose token Apple no longer knows: left alone until the phone writes another, or any message (iPhone push design 15, decision 3).
   readonly #dead = new Map<string, PushRegistration>();
@@ -113,7 +103,7 @@ export class Pushes {
   }
 
   /**
-   * A request the bot queued as the message `name` of the thread `ref`, `content` being its kind 9 body and `asked` its
+   * A request the bot queued as the message `name` of the thread `ref`, `content` being its body and `asked` its
    * title: rings once the relay has the message.
    */
   request(ref: ThreadRef, name: Bytes, content: string, asked: string): void {
@@ -142,15 +132,13 @@ export class Pushes {
     }));
   }
 
-  #read({ message, place, position }: Extract<Out, { do: "message" }>): void {
+  #read({ message, position }: Extract<Out, { do: "message" }>): void {
     const h = message.header;
-    const { platform, self } = this.#o;
-    // The app's rule (`Reading`'s `active`), held here: the bot's connection reads a removed device's messages too, for its
-    // prompts. What a device wrote while it was active keeps its place, which a later arrangement builds over.
-    if (!activeAt(platform, place.log, place.length).has(idKey(h.sender))) return;
+    const { self } = this.#o;
     // Its app ran, so it asked iOS for its token: a dead one is tried again.
     this.#dead.delete(idKey(h.sender));
-    if (h.kind === KIND_DEVICE_NAME || h.kind === KIND_ARRANGEMENT) {
+    const row = rowOf(h);
+    if (row === "device" || row === "sidebar") {
       // Seen whether it opens or not: an arrangement that waits for its key stops every push.
       this.#names.see(position, h);
       if (!this.#take(message, position)) this.#unopened.push({ message, position });
@@ -161,11 +149,12 @@ export class Pushes {
   /** Keeps the first line of what a message with no thread opens: a prompt's words, or a text's as last written. */
   #opening(message: Message): void {
     const h = message.header;
-    if (h.kind !== KIND_PROMPT && h.kind !== KIND_TEXT && h.kind !== KIND_EDIT) return;
+    const row = rowOf(h);
+    if (row !== "prompt" && row !== "text" && row !== "change") return;
     const bot = threadBot(h);
     // A prompt to another bot opens that bot's thread: nothing of it is kept.
     if (bot && !bytesEqual(bot, this.#o.self)) return;
-    const rewritten = h.kind === KIND_EDIT ? h.re : undefined;
+    const rewritten = row === "change" ? h.re : undefined;
     const root = idOf(rewritten ?? { device: h.sender, name: h.name });
     let head = this.#heads.get(root);
     if (!head) {
@@ -176,7 +165,7 @@ export class Pushes {
     }
     const body = this.#open(message);
     const content = body?.ok ? jsonObject(body.value.content) : undefined;
-    const text = h.kind === KIND_PROMPT ? content?.text : content?.markdown;
+    const text = row === "prompt" ? content?.text : content?.markdown;
     if (typeof text !== "string") return;
     // Past a note's room it is cut anyway. A copy of its own: a slice would keep the whole message alive as long as it is kept.
     const { utf8Encode, utf8Decode } = this.#o.platform;
@@ -184,25 +173,15 @@ export class Pushes {
     if (line.ok) head.opening = line.value;
   }
 
-  /** Keeps the title the bot gave `thread`, read as the app reads it: its `title` field, else its text that says one. */
+  /** Keeps the title the bot gave `thread`, read as the app reads it: its `title` field. */
   #titled(message: Message, thread: Reference): void {
     const head = this.#heads.get(idOf(thread));
-    if (!head?.titles) return;
-    const h = message.header;
-    const field = fieldSlot(this.#o.platform, h) === "title";
-    if (!field && (h.kind !== KIND_TEXT || head.field)) return;
+    if (!head?.titles || fieldSlot(message.header) !== "title") return;
     const body = this.#open(message);
     if (!body?.ok) return;
-    if (field) {
-      const read = readField("title", body.value.content);
-      if (!read.ok || read.value.slot !== "title") return;
-      head.field = true;
-      head.title = read.value.title; // an emptied one leaves the thread headed by what opened it
-    } else {
-      const content = jsonObject(body.value.content);
-      const title = content && titleSaid(content);
-      if (title) head.title = title;
-    }
+    const read = readItem("title", body.value.content, "bot");
+    // An emptied one leaves the thread headed by what opened it.
+    if (read.is === "read") head.title = read.value.title;
   }
 
   /** What a deletion covers heads nothing any more: each thread it names, or every one of its channel. */
@@ -239,12 +218,12 @@ export class Pushes {
     const { platform, reading } = this.#o;
     const space = reading.space();
     if (!space) return [];
-    // A history seal may have brought a key since.
+    // A key may have come since.
     this.#unopened = this.#unopened.filter((u) => !this.#take(u.message, u.position));
     if (!this.#names.rings(space, what)) return [];
     const byToken = new Map<string, { phone: Bytes; to: PushRegistration; at: number }>();
     for (const d of activeDevices(platform, reading.devices).values()) {
-      const phone = deviceId(platform, d.signing, d.receiving);
+      const phone = deviceId(platform, d);
       const to = this.#names.push(space, phone);
       if (!to) continue;
       const at = this.#names.pushedAt(space, phone) as number;
@@ -287,7 +266,7 @@ export class Pushes {
     draft: PushNote,
     collapse: Bytes,
   ): Promise<void> {
-    const { platform, self, ring, log } = this.#o;
+    const { platform, self, ring } = this.#o;
     // Asked again only when nothing was sent, and judged again then: the rest may bring a removal, a toggle or an answer.
     while (await this.#rest()) {
       const { request } = draft;
@@ -300,13 +279,7 @@ export class Pushes {
       }
       const to = this.#targets(what).find((t) => bytesEqual(t.phone, phone))?.to;
       if (!to) return;
-      const sealed = sealPush(
-        platform,
-        { id: self, sign: SIGN },
-        { id: phone, key: to.key },
-        draft,
-      );
-      if (!sealed.ok) return log(`relay: a push could not be sealed (${sealed.error})`);
+      const envelope = sealPush(platform, self, { id: phone, key: to.key }, draft);
       const { token, environment, topic } = to;
       const code = await ring({
         token,
@@ -314,7 +287,7 @@ export class Pushes {
         topic,
         collapse,
         expiry: Math.floor(platform.now()) + EXPIRY_MS,
-        envelope: sealed.value,
+        envelope,
       });
       if (code !== "busy") return this.#answered(code, phone, to);
     }

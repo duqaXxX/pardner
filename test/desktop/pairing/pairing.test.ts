@@ -13,36 +13,32 @@ const PAIR_AGAIN_FAILED = "Pardner could not pair this Mac again. Try again.";
 const SHEET: Phase = { is: "sheet", context: "Person: 00" };
 const WAITING: Phase = { is: "enrolling", asksSecret: false };
 const ASKS: Phase = { is: "enrolling", asksSecret: true };
-const JOINING: Phase = {
-  is: "joining",
-  pairingString: "0a".repeat(200),
-  shortForm: "0000-1111-2222-3333",
-  waiting: false,
-  name: "Studio Mac",
-};
 const UNPAIRED: Phase = { is: "unpaired" };
+const ENTERING: Extract<Phase, { is: "entering" }> = {
+  is: "entering",
+  address: RELAY.address,
+  name: "Studio Mac",
+  asking: false,
+  reading: false,
+  closed: false,
+  unanswered: false,
+};
+const TEXT = "AXBhcmRuZXIubG9jYWw6NDQzM5f1c0mE2q";
+const DECLINED = "Nothing was kept. Look at the list of devices on your other device.";
+const STOPPED = "Setup was stopped before it finished. Nothing was kept; start again.";
 
-const KEY = "04".padEnd(130, "b");
-const SECRET = "cd".repeat(32);
-const PERSON = "ef".repeat(32);
-
-/** The first device's form, filled. */
-function first(model: Rig = rig()): Rig {
-  model.model.openFirst();
-  model.model.edit("address", "relay.example:7443");
-  model.model.edit("relayKey", KEY);
-  model.model.edit("secret", SECRET);
-  model.model.edit("name", "Alice");
+/** The first screen with a text in its field, and `Continue` pressed. */
+function sent(model: Rig = rig()): Rig {
+  model.model.edit("entry", TEXT);
+  model.model.enter();
   return model;
 }
 
-/** The join form, filled. */
-function joinForm(model: Rig = rig()): Rig {
-  model.model.openJoin();
-  model.model.edit("joinAddress", "relay.example:7443");
-  model.model.edit("joinKey", KEY);
-  model.model.edit("person", PERSON);
-  model.model.edit("joinName", "Studio Mac");
+/** The name page of the first device, its name typed. */
+async function named(model: Rig = rig(), name = "Alice"): Promise<Rig> {
+  sent(model);
+  await model.answer("enterText", { asksName: true });
+  model.model.edit("name", name);
   return model;
 }
 
@@ -75,76 +71,13 @@ test("the recovery's page is left by Back, and by a phase it does not belong to"
   assert.equal(model.screen().is, "removed", "the page was closed, not only hidden");
 });
 
-test("a setup that ends unpaired stays on its form, a declined sheet too", () => {
-  for (const running of [{ is: "setting-up" }, SHEET] as Phase[]) {
-    const model = first();
-    model.to(running);
-    model.to(UNPAIRED);
-    assert.equal(model.screen().is, "first-device", running.is);
-    assert.equal(value(model, "address"), "relay.example:7443");
-  }
-  const joined = joinForm();
-  joined.to({ is: "setting-up" });
-  joined.to(UNPAIRED);
-  assert.equal(joined.screen().is, "join");
-});
-
-test("an unpaired phase said again keeps the form", () => {
-  const model = first();
-  model.to({ is: "unpaired", note: "stale-sheet" });
-  assert.equal(model.screen().is, "first-device");
-});
-
-test("a setup the link dropped with its process lands on the first screen, which says why", () => {
-  const model = first();
-  model.to(SHEET);
-  model.to({ is: "starting" });
-  model.to({ is: "unpaired", note: "stale-sheet" });
-  assert.equal(model.screen().is, "first");
-  assert.match(lines(model.screen())[1] ?? "", /^The recovery key from the attempt that stopped/);
-});
-
-test("a link that starts again keeps the open form and what is typed in it", () => {
-  const model = first();
+test("a link that starts again keeps the text in the field", () => {
+  const model = rig();
+  model.model.edit("entry", TEXT);
   model.to({ is: "starting" });
   assert.equal(model.screen().is, "starting");
-  model.to(UNPAIRED);
-  assert.equal(model.screen().is, "first-device");
-  assert.deepEqual(
-    ["address", "relayKey", "secret", "name"].map((name) => value(model, name)),
-    ["relay.example:7443", KEY, SECRET, "Alice"],
-  );
-});
-
-test("Retry from a fault starts at the first page", () => {
-  const model = first();
-  model.to({ is: "fault", kind: "failed", advice: "x" });
-  model.to({ is: "starting" });
-  model.to(UNPAIRED);
-  assert.equal(model.screen().is, "first");
-});
-
-test("Cancel from the wait reopens the form with that relay, after a refusal too", () => {
-  for (const phase of [WAITING, ASKS]) {
-    const model = rig(phase, { relay: RELAY });
-    // The link erases its stored relay before the phase comes: the model keeps the last one said.
-    model.to(UNPAIRED);
-    assert.equal(model.screen().is, "first-device");
-    assert.equal(value(model, "address"), RELAY.address);
-    assert.equal(value(model, "relayKey"), RELAY.key);
-  }
-});
-
-test("a join's Cancel, a Pair again and a wait with no relay land on the first screen", () => {
-  for (const [phase, link] of [
-    [JOINING, { relay: RELAY }],
-    [{ is: "removed" }, { relay: RELAY }],
-    [WAITING, {}],
-  ] as const) {
-    const model = rig(phase, link);
-    model.to(UNPAIRED);
-    assert.equal(model.screen().is, "first", phase.is);
-  }
+  model.to({ is: "unpaired", note: "stale-sheet" });
+  assert.equal(value(model, "entry"), TEXT);
 });
 
 test("the store is followed from its creation, and let go", () => {
@@ -154,7 +87,7 @@ test("the store is followed from its creation, and let go", () => {
   assert.equal(model.listeners.size, 0);
 });
 
-// MARK: the names the forms open with
+// MARK: the name
 
 test("a name is cut to 64 bytes by whole characters, then trimmed", () => {
   assert.equal(fitName("  Studio Mac \n"), "Studio Mac");
@@ -169,344 +102,273 @@ test("a name is cut to 64 bytes by whole characters, then trimmed", () => {
   assert.equal(fitName("é".repeat(10_000)), "é".repeat(32));
 });
 
-test("the first device's form opens with the user's full name, and keeps a typed one", async () => {
-  const model = rig();
-  assert.deepEqual(model.calls("appInfo"), [], "nothing is read before a form opens");
-  model.model.openFirst();
-  await model.answer("appInfo", { userName: "  Ada Lovelace ", computerName: "Mac A" });
-  assert.equal(value(model, "name"), "Ada Lovelace");
-  model.model.edit("name", "Ada");
-  model.model.back();
-  model.model.openFirst();
-  assert.equal(value(model, "name"), "Ada");
-  assert.equal(model.calls("appInfo").length, 1);
+// MARK: the text
+
+test("Continue sends the field's text as pasted, once at a time", () => {
+  const model = sent();
+  model.model.enter();
+  assert.deepEqual(model.calls("enterText"), [{ text: TEXT, pasted: true }]);
+  assert.equal(buttons(model.screen()).find((b) => b.act === "enter")?.disabled, true);
 });
 
-test("the join form opens with the computer's name, and keeps a typed one", async () => {
-  const model = rig();
-  model.model.openJoin();
-  await model.answer("appInfo", { userName: "Ada", computerName: "  Mac A " });
-  assert.equal(value(model, "joinName"), "Mac A");
-  model.model.edit("joinName", "My Mac");
-  model.model.back();
-  model.model.openJoin();
-  assert.equal(value(model, "joinName"), "My Mac");
-  model.model.edit("joinName", "");
-  model.model.back();
-  model.model.openJoin();
-  await model.answer("appInfo", { userName: "Ada", computerName: "   " });
-  assert.equal(value(model, "joinName"), "", "the placeholder shows");
-});
-
-test("what was typed before the name arrived stays, and a name that cannot be read leaves the field", async () => {
-  const model = rig();
-  model.model.openFirst();
-  model.model.edit("name", "Ada");
-  await model.answer("appInfo", { userName: "Someone Else", computerName: "Mac" });
-  assert.equal(value(model, "name"), "Ada");
-  model.model.back();
-  model.model.openJoin();
-  await model.reject("appInfo");
-  assert.equal(value(model, "joinName"), "");
-});
-
-// MARK: setting up
-
-test("Set up sends the form, the name trimmed, and waits for the answer before another", () => {
-  const model = first();
-  model.model.edit("name", "  Alice  ");
-  model.model.setUp();
-  model.model.setUp();
-  assert.deepEqual(model.calls("setUp"), [
-    { address: "relay.example:7443", relayKey: KEY, secret: SECRET, name: "Alice" },
-  ]);
-  assert.equal(buttons(model.screen()).find((b) => b.act === "set-up")?.disabled, true);
-  const nameless = first();
-  nameless.model.edit("name", "   ");
-  nameless.model.setUp();
-  assert.deepEqual(nameless.calls("setUp"), [
-    { address: "relay.example:7443", relayKey: KEY, secret: SECRET },
-  ]);
-});
-
-test("a refusal of the address keeps the secret, and one of the secret drops it", async () => {
-  const model = first();
-  model.model.setUp();
-  await model.answer("setUp", { refused: "address" });
-  assert.equal(
-    error(model, "address"),
-    "Enter host:port, with a port from 1 to 65535. No scheme, no path.",
-  );
-  assert.equal(value(model, "secret"), SECRET);
-  assert.equal(buttons(model.screen()).find((b) => b.act === "set-up")?.disabled, undefined);
-  model.model.setUp();
-  await model.answer("setUp", { refused: "enrolmentSecret" });
-  assert.equal(error(model, "secret"), "The enrolment secret must be 64 hexadecimal characters.");
-  assert.equal(value(model, "secret"), "");
-});
-
-test("each refused field has its line, and typing takes it back", async () => {
+test("a text that is refused stays in its field, with its line until something is typed", async () => {
   const table = [
-    [
-      "relayKey",
-      "relayKey",
-      "The relay key must be 130 hexadecimal characters that make a P-256 public key.",
-    ],
-    ["name", "name", "Use up to 64 characters, with no hidden characters and no @."],
+    ["not-a-text", "This is not a text from Pardner. Copy it again from your other device."],
+    ["damaged", "This text is cut or changed. Copy the whole of it and paste it again."],
+    ["address", "The address in this text cannot be read. Make a new text."],
+    ["notReady", "Pardner cannot start this now."],
   ] as const;
-  for (const [refused, name, sentence] of table) {
-    const model = first();
-    model.model.setUp();
-    await model.answer("setUp", { refused });
-    assert.equal(error(model, name), sentence);
-    model.model.edit("address", "other:1");
-    assert.equal(error(model, name), undefined);
+  for (const [refused, sentence] of table) {
+    const model = sent();
+    await model.answer("enterText", { refused });
+    assert.deepEqual([error(model, "entry"), value(model, "entry")], [sentence, TEXT], refused);
+    model.model.edit("entry", "x");
+    assert.equal(error(model, "entry"), undefined);
   }
 });
 
-test("emptying the secret does not take back its refusal", async () => {
-  const model = first();
-  model.model.setUp();
-  await model.answer("setUp", { refused: "enrolmentSecret" });
-  model.model.edit("secret", "");
-  assert.notEqual(error(model, "secret"), undefined);
-  model.model.edit("secret", "a");
-  assert.equal(error(model, "secret"), undefined);
+test("what the link took is dropped from the field: it holds a secret", async () => {
+  const model = sent();
+  model.to({ is: "setting-up" });
+  assert.equal(model.screen().title, "Joining", "a join's keys are made at once");
+  model.to(ENTERING);
+  await model.answer("enterText", {});
+  model.to(UNPAIRED);
+  assert.equal(value(model, "entry"), "");
+  assert.deepEqual(lines(model.screen()).slice(1), [], "nothing is said of a join that went on");
 });
 
-test("the secret is dropped once the link has had it, and on Back", async () => {
-  const model = first();
-  model.model.setUp();
+test("a text the link did not take, or gave no answer for, stays to try again", async () => {
+  // A join that fails has been through `setting-up`, which ends on an emptied first screen.
+  const failed = sent();
+  failed.to({ is: "setting-up" });
+  failed.to(UNPAIRED);
+  await failed.answer("enterText", { failed: "Joining could not finish: x. Try again." });
+  assert.equal(value(failed, "entry"), TEXT);
+  assert.equal(lines(failed.screen()).at(-1), "Joining could not finish: x. Try again.");
+  const refused = sent();
+  await refused.reject("enterText");
+  assert.equal(value(refused, "entry"), TEXT);
+  assert.equal(lines(refused.screen()).at(-1), "Pardner could not do this. Try again.");
+  // A screen that no longer takes the text keeps none of it.
+  const gone = sent();
+  gone.to({ is: "fault", kind: "failed", advice: "x" });
+  await gone.answer("enterText", { failed: "Joining could not finish: y." });
+  assert.equal(gone.model.get().values.entry, "");
+});
+
+test("the recovery's form starts with no line of the first screen", async () => {
+  const refused = sent();
+  await refused.answer("enterText", { refused: "address" });
+  refused.model.openRecover();
+  assert.equal(error(refused, "recoverAddress"), undefined);
+  const declined = rig({ ...ENTERING, asking: true });
+  declined.model.decline();
+  declined.to(UNPAIRED);
+  await declined.answer("cancel", { is: "erased" });
+  declined.model.openRecover();
+  assert.deepEqual(lines(declined.screen()).slice(1), []);
+});
+
+test("a join's fault leaves no line on the first screen it ends on", async () => {
+  const model = sent();
+  model.to({ is: "fault", kind: "failed", advice: "x" });
+  await model.answer("enterText", { failed: "Joining could not finish: y." });
+  model.to(UNPAIRED);
+  assert.deepEqual(lines(model.screen()).slice(1), []);
+});
+
+// MARK: the first device's name
+
+test("the relay's text asks the person's name, then goes again with it, trimmed", async () => {
+  const model = rig();
+  assert.deepEqual(model.calls("appInfo"), [], "nothing is read before the name is asked");
+  sent(model);
+  await model.answer("enterText", { asksName: true });
+  assert.equal(model.screen().is, "name");
+  assert.equal(model.screen().title, "What is your name?");
+  assert.deepEqual(lines(model.screen()), ["You are the first person on this relay."]);
+  await model.answer("appInfo", { userName: "  Ada Lovelace " });
+  assert.equal(value(model, "name"), "Ada Lovelace");
+  model.model.edit("name", "  Alice  ");
+  model.model.enter();
+  assert.deepEqual(model.calls("enterText")[1], { text: TEXT, pasted: true, name: "Alice" });
+});
+
+test("a typed name stays over the one the machine gives, and a machine that gives none leaves the field", async () => {
+  const model = await named(rig(), "Ada");
+  await model.answer("appInfo", { userName: "Someone Else" });
+  assert.equal(value(model, "name"), "Ada");
+  const none = await named(rig(), "");
+  await none.reject("appInfo");
+  assert.equal(value(none, "name"), "");
+});
+
+test("a name that is empty, too long or refused has its line and keeps the text", async () => {
+  const sentence = "Use up to 64 characters, with no hidden characters and no @.";
+  for (const name of ["", "   ", "\u{1F600}".repeat(65)]) {
+    const model = await named(rig(), name);
+    model.model.enter();
+    assert.equal(model.calls("enterText").length, 1, `${name.length}`);
+    assert.equal(error(model, "name"), sentence);
+  }
+  const model = await named(rig(), "\u{1F600}".repeat(64));
+  model.model.enter();
+  await model.answer("enterText", { refused: "name" });
+  assert.equal(error(model, "name"), sentence);
+  model.model.edit("name", "Alice");
+  model.model.enter();
+  assert.deepEqual(model.calls("enterText")[2], { text: TEXT, pasted: true, name: "Alice" });
+});
+
+test("Back from the name drops the text", async () => {
+  const model = await named();
+  model.model.back();
+  assert.deepEqual([model.screen().is, value(model, "entry")], ["first", ""]);
+});
+
+test("a setup that is declined ends on the first screen, which says so", async () => {
+  const model = await named();
+  model.model.enter();
+  model.to({ is: "setting-up" });
+  assert.equal(model.screen().title, "Setting up");
   model.to(SHEET);
   model.to(UNPAIRED);
-  await model.answer("setUp", {});
-  assert.equal(value(model, "secret"), "");
-  assert.deepEqual(lines(model.screen()), [
-    "Setup was stopped before it finished. Nothing was kept; start again.",
-  ]);
-  const failed = first();
-  failed.model.setUp();
-  await failed.answer("setUp", {
-    failed: "Setup could not finish: the disk. Check the relay's values and try again.",
-  });
-  assert.equal(value(failed, "secret"), "");
-  assert.deepEqual(lines(failed.screen()), [
-    "Setup could not finish: the disk. Check the relay's values and try again.",
-  ]);
-  const left = first();
-  left.model.back();
-  left.model.openFirst();
-  assert.equal(value(left, "secret"), "");
+  await model.answer("enterText", {});
+  assert.deepEqual([model.screen().is, value(model, "entry")], ["first", ""]);
+  assert.equal(lines(model.screen()).at(-1), STOPPED);
 });
 
-test("a setup that went on says nothing on its form", async () => {
-  const model = first(rig({ is: "unpaired" }, { relay: RELAY }));
-  model.model.setUp();
+test("a setup that went on says nothing afterwards", async () => {
+  const model = await named();
+  model.model.enter();
   model.to(SHEET);
   model.to(WAITING);
-  await model.answer("setUp", {});
+  await model.answer("enterText", {});
   model.to(UNPAIRED);
-  assert.equal(model.screen().is, "first-device");
-  assert.deepEqual(lines(model.screen()), []);
-  assert.equal(value(model, "secret"), "");
+  assert.deepEqual([model.screen().is, lines(model.screen()).slice(1)], ["first", []]);
 });
 
-test("a link that is down says that setup cannot start, and a refused call says it failed", async () => {
-  const model = first();
-  model.model.setUp();
-  await model.answer("setUp", { refused: "notReady" });
-  assert.deepEqual(lines(model.screen()), ["Setup cannot start now."]);
-  assert.equal(value(model, "secret"), SECRET);
-  model.model.setUp();
-  await model.reject("setUp");
-  assert.deepEqual(lines(model.screen()), ["Pardner could not do this. Try again."]);
-  assert.equal(value(model, "secret"), "");
+// MARK: while enrolling, the relay's text again
+
+test("while enrolling the text is asked again and sent once, and dropped once taken", async () => {
+  const model = rig(ASKS);
+  sent(model);
+  model.model.enter();
+  assert.deepEqual(model.calls("enterText"), [{ text: TEXT, pasted: true }]);
+  await model.answer("enterText", { retyped: true });
+  assert.equal(value(model, "entry"), "");
 });
 
-test("a link that ends under a setup had the secret: it is dropped", async () => {
-  const model = first();
-  model.model.setUp();
-  model.to(SHEET);
-  // The link's end is published before the request is answered for it.
-  model.to({ is: "starting" });
-  await model.answer("setUp", { refused: "notReady" });
-  model.to({ is: "unpaired", note: "stale-sheet" });
-  model.model.openFirst();
-  assert.equal(value(model, "secret"), "");
-});
-
-test("the link's fault wins over the answer's line, in whichever order they come", async () => {
-  const fault: Phase = {
-    is: "fault",
-    kind: "failed",
-    advice: "Retry: the setup goes on where it stopped.",
-  };
-  const answer = { failed: "Setup could not finish: x. Check the values and try again." };
-  for (const answerFirst of [false, true]) {
-    const model = first();
-    model.model.setUp();
-    if (answerFirst) await model.answer("setUp", answer);
-    model.to(fault);
-    if (!answerFirst) await model.answer("setUp", answer);
-    assert.deepEqual(lines(model.screen()), [fault.advice], `answer first: ${answerFirst}`);
-    model.to({ is: "starting" });
-    model.to(UNPAIRED);
-    model.model.openFirst();
-    assert.deepEqual(lines(model.screen()), [], `answer first: ${answerFirst}`);
-  }
-});
-
-test("a value the contract would not take is refused here, as its field's, and nothing is sent", () => {
+test("what the text asked again may be told", async () => {
   const table = [
-    ["address", "", "address"],
-    ["address", "a".repeat(256), "address"],
-    ["relayKey", "", "relayKey"],
-    ["relayKey", "a".repeat(201), "relayKey"],
-    ["secret", "", "secret"],
-    ["secret", "a".repeat(257), "secret"],
-    ["name", "\u{1F600}".repeat(65), "name"],
+    [
+      { refused: "relayKey" },
+      "This is the text of another relay. Paste the one your relay printed.",
+    ],
+    [
+      { refused: "device-text" },
+      "This text adds a device to a person. Paste the one your relay printed.",
+    ],
   ] as const;
-  for (const [name, typed, refused] of table) {
-    const model = first();
-    model.model.edit(name, typed);
-    model.model.setUp();
-    assert.deepEqual(model.calls("setUp"), [], `${name} ${typed.length}`);
-    assert.notEqual(error(model, refused), undefined, `${name} ${typed.length}`);
-    assert.equal(value(model, "secret"), refused === "secret" ? "" : SECRET);
+  for (const [answer, sentence] of table) {
+    const model = sent(rig(ASKS));
+    await model.answer("enterText", answer);
+    assert.equal(error(model, "entry"), sentence);
   }
-  // At the limit it is the link's to judge.
-  const model = first();
-  model.model.edit("address", "a".repeat(255));
-  model.model.edit("name", "\u{1F600}".repeat(64));
-  model.model.setUp();
-  assert.equal(model.calls("setUp").length, 1);
-});
-
-// MARK: joining
-
-test("Join sends the four values as typed, once at a time", () => {
-  const model = joinForm();
-  model.model.join();
-  model.model.join();
-  assert.deepEqual(model.calls("join"), [
-    { address: "relay.example:7443", relayKey: KEY, person: PERSON, name: "Studio Mac" },
-  ]);
-});
-
-test("a join refused for a field names it and keeps the form", async () => {
-  const model = joinForm();
-  model.model.edit("person", "ab");
-  model.model.join();
-  await model.answer("join", { refused: "person" });
-  assert.equal(error(model, "person"), "The person id is 64 hexadecimal characters.");
-  assert.equal(value(model, "person"), "ab");
-  model.model.join();
-  await model.answer("join", { refused: "notReady" });
-  assert.deepEqual(lines(model.screen()), ["Joining cannot start now."]);
-  model.model.join();
-  await model.answer("join", {
-    failed: "Joining could not finish: x. Check the three values and try again.",
-  });
-  assert.deepEqual(lines(model.screen()), [
-    "Joining could not finish: x. Check the three values and try again.",
-  ]);
-  model.model.edit("person", "abc");
-  assert.deepEqual(lines(model.screen()), []);
-});
-
-test("a join that was stopped stays on its form and says so", async () => {
-  const model = joinForm();
-  model.model.join();
-  model.to({ is: "setting-up" });
-  model.to(UNPAIRED);
-  await model.answer("join", {});
-  assert.deepEqual(
-    [model.screen().is, lines(model.screen())],
-    ["join", ["Joining was stopped before it finished. Nothing was kept; start again."]],
-  );
-});
-
-test("a join's name is 1 to 64 bytes, checked before it is sent", () => {
-  const sentence = "A name is 1 to 64 bytes, with no hidden character and no space at either end.";
-  for (const name of ["", "é".repeat(33), "a".repeat(65), "x".repeat(100_000)]) {
-    const model = joinForm();
-    model.model.edit("joinName", name);
-    model.model.join();
-    assert.deepEqual(model.calls("join"), [], `${name.length}`);
-    assert.equal(error(model, "joinName"), sentence);
-  }
-  const model = joinForm();
-  model.model.edit("joinName", "é".repeat(32));
-  model.model.join();
-  assert.equal(model.calls("join").length, 1);
-  const empty = joinForm();
-  empty.model.edit("person", "");
-  empty.model.join();
-  assert.deepEqual(empty.calls("join"), []);
-  assert.notEqual(error(empty, "person"), undefined);
-});
-
-// MARK: the retyped secret
-
-test("the retyped secret is sent once at a time and dropped once taken", async () => {
-  const model = rig(ASKS);
-  model.model.edit("retyped", SECRET);
-  model.model.retype();
-  model.model.retype();
-  assert.deepEqual(model.calls("retypeSecret"), [{ text: SECRET }]);
-  assert.equal(buttons(model.screen()).find((b) => b.act === "retype")?.disabled, true);
-  await model.answer("retypeSecret", { retyped: true });
-  assert.equal(value(model, "retyped"), "");
-});
-
-test("what a retype says: not taken, not waited for, not a secret, not checked", async () => {
-  const model = rig(ASKS);
-  model.model.edit("retyped", "ab");
-  const table = [
+  for (const [answer, sentence] of [
     [{ retyped: false }, "The connection could not take it just now. Try again."],
-    [{ refused: "notReady" }, "Pardner is not waiting for the secret now."],
-    [{ refused: "enrolmentSecret" }, "The enrolment secret is 64 hexadecimal characters."],
     [
       { failed: "The secret could not be checked: x. Try again." },
       "The secret could not be checked: x. Try again.",
     ],
-    [undefined, "Pardner could not do this. Try again."],
-  ] as const;
-  for (const [answer, sentence] of table) {
-    model.model.retype();
-    if (answer) await model.answer("retypeSecret", answer);
-    else await model.reject("retypeSecret");
-    assert.equal(error(model, "retyped"), sentence);
-    assert.equal(value(model, "retyped"), "ab");
-  }
-  model.model.edit("retyped", "");
-  assert.notEqual(error(model, "retyped"), undefined);
-  model.model.edit("retyped", "abc");
-  assert.equal(error(model, "retyped"), undefined);
-});
-
-test("a retyped value the contract would not take is refused here", () => {
-  for (const typed of ["", "a".repeat(257)]) {
-    const model = rig(ASKS);
-    model.model.edit("retyped", typed);
-    model.model.retype();
-    assert.deepEqual(model.calls("retypeSecret"), []);
-    assert.equal(error(model, "retyped"), "The enrolment secret is 64 hexadecimal characters.");
+  ] as const) {
+    const model = sent(rig(ASKS));
+    await model.answer("enterText", answer);
+    assert.equal(lines(model.screen()).at(-1), sentence);
+    assert.equal(value(model, "entry"), TEXT, sentence);
   }
 });
 
-test("the retyped secret is dropped when the screen leaves the wait", async () => {
+test("the text typed again is dropped when the screen leaves the wait", () => {
   const model = rig(ASKS);
-  model.model.edit("retyped", "ab");
+  model.model.edit("entry", "ab");
   model.to(WAITING);
   model.to(ASKS);
-  assert.equal(value(model, "retyped"), "ab", "still enrolling");
-  model.model.retype();
+  assert.equal(value(model, "entry"), "ab", "still enrolling");
   model.to(UNPAIRED);
-  await model.answer("retypeSecret", { refused: "notReady" });
-  model.to(ASKS);
-  assert.equal(value(model, "retyped"), "");
-  assert.equal(error(model, "retyped"), undefined);
+  assert.equal(value(model, "entry"), "");
+});
+
+// MARK: entering
+
+test("Yes confirms, No cancels and says where to look, Start again and Cancel cancel", async () => {
+  const model = rig({ ...ENTERING, asking: true });
+  model.model.confirmEntry();
+  assert.equal(model.calls("confirmEntry").length, 1);
+  model.model.decline();
+  assert.deepEqual(model.calls("cancel"), [{ confirmedUnreachable: false }]);
+  await model.answer("cancel", { is: "erased" });
+  model.to(UNPAIRED);
+  assert.equal(lines(model.screen()).at(-1), DECLINED);
+  const late = rig({ ...ENTERING, asking: true });
+  late.model.decline();
+  late.to(UNPAIRED);
+  await late.answer("cancel", { is: "erased" });
+  assert.equal(lines(late.screen()).at(-1), DECLINED, "the phase may come first");
+  const failed = rig({ ...ENTERING, asking: true });
+  failed.model.decline();
+  await failed.answer("cancel", { is: "failed", why: "x" });
+  failed.to(UNPAIRED);
+  assert.ok(!lines(failed.screen()).includes(DECLINED), "nothing was erased");
+});
+
+// MARK: scanning, on the iPhone
+
+const phone = async () => {
+  const model = rig(UNPAIRED, {}, "iPhone");
+  await model.answer("appInfo", { userName: "", scans: true });
+  return model;
+};
+
+test("a scanned text is entered as scanned, and a scanner closed does nothing", async () => {
+  const model = await phone();
+  assert.ok(words(model.screen()).includes("Scan QR code"));
+  model.model.scan();
+  model.model.scan();
+  assert.equal(model.calls("scanCode").length, 1);
+  await model.answer("scanCode", { is: "scanned", text: TEXT });
+  assert.deepEqual(model.calls("enterText"), [{ text: TEXT, pasted: false }]);
+  const closed = await phone();
+  closed.model.scan();
+  await closed.answer("scanCode", { is: "cancelled" });
+  assert.deepEqual(closed.calls("enterText"), []);
+  assert.equal(lines(closed.screen()).length, 1);
+});
+
+test("a camera that cannot scan says why, and a scan that ends on another screen says nothing", async () => {
+  const table = [
+    [
+      "denied",
+      "Pardner cannot use the camera. Allow it in the Settings app, under Pardner, or paste the text.",
+    ],
+    ["unavailable", "The camera cannot scan now. Paste the text."],
+  ] as const;
+  for (const [is, sentence] of table) {
+    const model = await phone();
+    model.model.scan();
+    await model.answer("scanCode", { is });
+    assert.equal(lines(model.screen()).at(-1), sentence);
+  }
+  const model = await phone();
+  model.model.scan();
+  model.to(ENTERING);
+  await model.answer("scanCode", { is: "scanned", text: TEXT });
+  assert.deepEqual(model.calls("enterText"), []);
+  const failed = await phone();
+  failed.model.scan();
+  await failed.reject("scanCode");
+  assert.equal(lines(failed.screen()).at(-1), "Pardner could not do this. Try again.");
 });
 
 // MARK: Cancel
@@ -546,7 +408,7 @@ test("a reachable relay is waited for, and a failed erase says why", async () =>
       "The relay can be reached and has not answered yet. You can cancel once it answers.",
     ),
   );
-  assert.deepEqual(words(model.screen()), ["Send the secret", "Cancel"]);
+  assert.deepEqual(words(model.screen()), ["Continue", "Cancel"]);
   model.model.cancel();
   await model.answer("cancel", {
     is: "failed",
@@ -604,16 +466,9 @@ test("Pair again says when it did not, on the screen it was pressed on alone", a
   assert.deepEqual(lines(model.screen()), ["Pardner could not erase the pairing: x."]);
 });
 
-test("Retry asks the link, and Copy writes the pairing string", async () => {
+test("Retry asks the link", async () => {
   const model = rig({ is: "fault", kind: "failed", advice: "x" });
   model.model.retry();
   assert.equal(model.calls("retry").length, 1);
   await model.reject("retry");
-  model.to(JOINING);
-  model.model.copy();
-  assert.deepEqual(model.calls("writeClipboard"), [{ text: "0a".repeat(200) }]);
-  await model.reject("writeClipboard");
-  model.to(UNPAIRED);
-  model.model.copy();
-  assert.equal(model.calls("writeClipboard").length, 1);
 });

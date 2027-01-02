@@ -430,7 +430,7 @@ test("setup hands the wizard the service of the instance, and the manager the pr
   };
   const projects = tempDirSync("pardner-test-projects-");
   const home = tempDirSync("pardner-test-home-");
-  const answers = [projects, "y"];
+  const answers = [projects];
   const output = captured();
   const modules = {
     chat,
@@ -445,16 +445,12 @@ test("setup hands the wizard the service of the instance, and the manager the pr
       asked.push(message);
       return answers.shift() ?? null;
     },
-    choose: async (message, _names, preselected) => {
-      asked.push(message);
-      // The agent keeps its preselected name; the service question is answered "y".
-      return message.startsWith("Start") ? (answers.shift() === "y" ? "Yes" : "No") : preselected;
-    },
+    choose: async () => assert.fail("a list"),
   });
   assert.equal(code, 0, output.stderr);
   assert.deepEqual(host.calls, ["service dev", "program alpha-cli", "install /m/main.js"]);
-  assert.match(output.stdout, /installed/);
-  assert.equal(asked.length, 3);
+  assert.match(output.stdout, /is running, and starts again at every login\./);
+  assert.equal(asked.length, 1);
 });
 
 // ---- `service restart` in a terminal, with work running (#632)

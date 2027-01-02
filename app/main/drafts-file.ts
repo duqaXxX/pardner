@@ -5,10 +5,10 @@
  * draft. It is unreadable while the phone is locked and left out of the backup. It also holds the text of a
  * message with files until the relay holds it, flagged as one whose files a new start has lost.
  */
+import { list } from "../../src/protocol/shape.ts";
 import { REQUESTS } from "../host-interface.ts";
 import { sameValue } from "../same-value.ts";
-import { fromJson, list } from "../shape.ts";
-import { utf8Encode } from "../utf8.ts";
+import { fromJson, utf8Encode } from "../utf8.ts";
 import type { Drafts, SavedDraft } from "./composer-drafts.ts";
 import type { MainHost } from "./host.ts";
 

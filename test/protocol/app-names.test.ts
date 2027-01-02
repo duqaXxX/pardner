@@ -6,9 +6,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AppNames } from "../../src/protocol/app-names.ts";
 import { Boxes } from "../../src/protocol/app-outbox.ts";
-import { KIND_DEVICE_NAME, KIND_PERSON_NAME } from "../../src/protocol/kinds.ts";
+import { toHex } from "../../src/protocol/bytes.ts";
+import { head } from "../../src/protocol/items.ts";
 import type { MessageHeader } from "../../src/protocol/messages.ts";
-import { encodeName, encodePersonProfile, readName, readPush } from "../../src/protocol/profile.ts";
+import {
+  encodeName,
+  encodePersonProfile,
+  readName,
+  readPush,
+  withNoteKey,
+} from "../../src/protocol/profile.ts";
 import { platform } from "../relay/support.ts";
 import { fill } from "../relay/world.ts";
 
@@ -19,24 +26,29 @@ test("a person's name body that does not open adds no touch of its own", () => {
     person: fill(1),
     self: fill(2),
     state: () => "reading",
-    outbox: { boxes: new Boxes(), failed: false, put: () => {}, setNames: () => {} },
+    outbox: {
+      boxes: new Boxes(undefined, fill(2)),
+      failed: false,
+      put: () => {},
+      setNames: () => {},
+    },
     reading: { channel: () => undefined, channels: () => [], devices: [], space: () => space },
     ownName: undefined,
     typedName: undefined,
   });
   const header = {
-    kind: KIND_PERSON_NAME,
+    ...head("person"),
     channel: space,
     sender: fill(2),
     name: fill(1, 16),
     blobs: [],
   } as unknown as MessageHeader;
-  const content = encodePersonProfile({ base: null, name: "Alice", icon: null, rest: {} });
+  const content = encodePersonProfile({ name: "Alice", icon: null });
   names.take(1, header, { ok: true, value: { content } });
   assert.deepEqual(names.told(), [
     {
       do: "names",
-      names: [{ kind: KIND_PERSON_NAME, target: fill(1), name: "Alice", icon: null }],
+      names: [{ row: "person", target: fill(1), name: "Alice", icon: null }],
     },
   ]);
   // Another incarnation empties the fold, so a touch added by the body below would show: it would tell no name.
@@ -47,7 +59,7 @@ test("a person's name body that does not open adds no touch of its own", () => {
 
 test("a rename of this device keeps its push registration: the pending one first, else the one read back (push design 5)", () => {
   const [space, self] = [fill(7), fill(2)];
-  const boxes = new Boxes();
+  const boxes = new Boxes(undefined, fill(2));
   const names = new AppNames({
     platform,
     person: fill(1),
@@ -74,30 +86,31 @@ test("a rename of this device keeps its push registration: the pending one first
     token: fill(3),
     environment: "production" as const,
     topic: "com.example.phone",
-    key: Uint8Array.of(4, ...fill(9), ...fill(9)),
+    key: fill(9),
   };
   const rename = (text: string) => {
-    assert.ok(typeof names.set(KIND_DEVICE_NAME, undefined, text) !== "string");
+    assert.ok(typeof names.set("device", undefined, text) !== "string");
     assert.equal(boxes.names.length, 1);
     names.write(); // what the link does at a rest once loaded
     assert.equal(boxes.names[0]?.pushUndecided, undefined, "decided by the write");
     const { content } = boxes.names[0] as { content: string };
-    assert.deepEqual(readName(KIND_DEVICE_NAME, content), { ok: true, value: text });
-    return readPush(content);
+    assert.deepEqual(readName("device", content), { ok: true, value: text });
+    assert.ok(!content.includes(toHex(registration.key)), "no note key in the entry");
+    return readPush(withNoteKey(content, () => registration.key) as string);
   };
   assert.equal(rename("Before"), undefined, "nothing registered, nothing written");
   boxes.names = [];
   const header = {
-    kind: KIND_DEVICE_NAME,
+    ...head("device"),
     channel: space,
     sender: self,
     name: fill(1, 16),
     blobs: [],
   } as unknown as MessageHeader;
-  const content = encodeName(KIND_DEVICE_NAME, "Phone", registration);
+  const content = encodeName("device", "Phone", registration);
   names.take(1, header, { ok: true, value: { content } });
   // `set` decides nothing from what is read: its caller may not have read the space yet.
-  assert.ok(typeof names.set(KIND_DEVICE_NAME, undefined, "Early") !== "string");
+  assert.ok(typeof names.set("device", undefined, "Early") !== "string");
   assert.deepEqual(
     boxes.names.map((n) => [n.pushUndecided, readPush(n.content)]),
     [[true, undefined]],
@@ -107,7 +120,7 @@ test("a rename of this device keeps its push registration: the pending one first
   assert.deepEqual(rename("Again"), registration, "from the pending entry");
   // A pending entry with none removes the registration, and a rename over it brings none back.
   boxes.names = [
-    { kind: KIND_DEVICE_NAME, content: '{"name":"Off"}', name: fill(4, 16), setup: false },
+    { row: "device", content: '{"name":"Off"}', name: fill(4, 16), setup: false },
   ] as unknown as typeof boxes.names;
   assert.equal(rename("Still off"), undefined);
 });

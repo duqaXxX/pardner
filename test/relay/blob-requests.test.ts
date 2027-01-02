@@ -8,7 +8,6 @@ import { appendFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { Frame } from "../../src/protocol/frames.ts";
-import { KIND_BUILD } from "../../src/protocol/kinds.ts";
 import { Blobs } from "../../src/relay/blobs.ts";
 import { type Device, hold, relayOver, results, settle } from "./session.ts";
 import { platform } from "./support.ts";
@@ -23,7 +22,7 @@ async function world(limits: ConstructorParameters<typeof Blobs>[4] = {}) {
   let blobs: Blobs | undefined;
   const w = await channelled((b) => blobs?.held(b) ?? true);
   const bot = keyed("bot");
-  w.join(bot); // a build is a bot's: it joins before the epoch that holds it
+  w.join(bot); // it joins before the epoch it writes in
   const epoch = w.open();
   await w.flush();
   blobs = new Blobs(platform, w.s.rounds, w.s.seam, join(w.dir, "blobs"), limits);
@@ -228,82 +227,6 @@ test("6.3 step 3: the round that removes a device drops the unnamed blobs only i
   assert.equal(existsSync(join(w.dir, "blobs", hex(platform.sha256(data)))), false);
 });
 
-test("6.3 step 3: a round removes the blob a later build replaced (3.11)", async () => {
-  const w = await world({ expiry: 1000 });
-  const [a, b, stale] = [bytes(8, 1), bytes(8, 2), bytes(8, 3)];
-  for (const d of [a, b, stale]) w.put(w.me, d);
-  await settle();
-  const build = (counter: number, name: number, blob: Uint8Array) =>
-    w.submit(
-      w.botConn,
-      message(w.bot, w.channel, w.epoch, { counter, kind: KIND_BUILD, name: fill(name, 16) }, [
-        blob,
-      ]),
-    );
-  build(1, 6, platform.sha256(a));
-  await settle();
-  assert.equal(w.blobs.held(platform.sha256(a)), true, "the only build is wanted");
-  build(2, 7, platform.sha256(b));
-  await settle();
-  await settle();
-  assert.equal(w.blobs.held(platform.sha256(a)), false, "replaced once the later build is on disk");
-  assert.equal(w.blobs.held(platform.sha256(b)), true);
-  assert.equal(
-    w.blobs.held(platform.sha256(stale)),
-    true,
-    "one nobody named is not a round's business",
-  );
-});
-
-/** A bot's build named `name` with `blob`, as the bot's connection sends it. */
-const buildOf = (
-  w: Awaited<ReturnType<typeof world>>,
-  counter: number,
-  name: number,
-  blob: Uint8Array,
-) =>
-  w.submit(
-    w.botConn,
-    message(w.bot, w.channel, w.epoch, { counter, kind: KIND_BUILD, name: fill(name, 16) }, [blob]),
-  );
-
-test("3.11 a later copy of an older build is unwanted when it is placed: the round that covers it removes its blob (F4)", async () => {
-  const w = await world();
-  const [a, b, copy] = [bytes(8, 1), bytes(8, 2), bytes(8, 3)];
-  for (const d of [a, b, copy]) w.put(w.me, d);
-  await settle();
-  buildOf(w, 1, 6, platform.sha256(a));
-  buildOf(w, 2, 7, platform.sha256(b));
-  await settle();
-  await settle();
-  assert.equal(w.blobs.held(platform.sha256(a)), false, "the first build was replaced");
-  buildOf(w, 3, 6, platform.sha256(copy));
-  await settle();
-  await settle();
-  assert.equal(
-    w.blobs.held(platform.sha256(copy)),
-    false,
-    "a copy of the replaced build is not wanted",
-  );
-  assert.equal(w.blobs.held(platform.sha256(b)), true, "the newest build's blob stays");
-});
-
-test("3.11 a blob a build made unwanted and a message wanted again stays, and leaves the round's list (F4)", async () => {
-  const w = await world();
-  const [a, b] = [bytes(8, 1), bytes(8, 2)];
-  for (const d of [a, b]) w.put(w.me, d);
-  await settle();
-  buildOf(w, 1, 6, platform.sha256(a));
-  await settle();
-  const release = hold(w);
-  buildOf(w, 2, 7, platform.sha256(b));
-  w.submit(w.me, w.text(1, [platform.sha256(a)]));
-  await release();
-  await settle();
-  assert.equal(w.blobs.held(platform.sha256(a)), true, "a message names it: wanted");
-  assert.equal(w.seq.toCheck.size, 0, "nothing is left for later rounds to look at");
-});
-
 test("3.11 expire: an unnamed blob goes after its time and a named one stays", async () => {
   const w = await world({ expiry: 1000 });
   const [named, stale] = [bytes(8, 1), bytes(8, 3)];
@@ -437,9 +360,9 @@ test("6.5 a get stream the relay decides to fail closed in the middle of sends n
   await settle();
   assert.equal(chunks(reader).length, 1);
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await settle();
   await reader.flush();
   assert.equal(chunks(reader).length, 1, "nothing after the decision");
@@ -468,18 +391,7 @@ test("3.7 put blob: a chunk that answers nothing is not a request that looks at 
   assert.deepEqual(results(w.me), []);
 });
 
-test("3.11 sweep: a round looks only at the blobs a build placed made unwanted, not at every blob held (C7)", async () => {
-  const w = await world();
-  for (let i = 0; i < 20; i++) w.put(w.me, bytes(8, 100 + i));
-  await settle();
-  const wanted = mock.method(w.seq, "wanted");
-  w.submit(w.me, w.text(1, []));
-  await settle();
-  assert.equal(wanted.mock.callCount(), 0);
-  mock.restoreAll();
-});
-
-test("6.3 a round that put nothing in the sequence reads for no follower and signs no head (C6)", async () => {
+test("6.3 a round that put nothing in the sequence reads for no follower and marks no head (C6)", async () => {
   const w = await world();
   const watcher = await w.connect().prove(w.alice.first, w.alice);
   watcher.frame({ type: "read", from: 0 });
@@ -507,9 +419,9 @@ test("6.5 a round that completes after the decision to fail closed removes no bl
   const release = hold(w);
   w.me.frame({ type: "submit", request: 72, kind: DEVICE, ...w.alice.remove(w.log(), bob) });
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   await release();
   assert.equal(
     w.blobs.held(platform.sha256(data)),
@@ -533,9 +445,9 @@ test("3.11 expire: nothing goes while the relay decides to fail closed or once i
   w.s.seam.now = () => later;
   const release = hold(w);
   const uploader = w.connect();
-  const { head, sig } = w.headOf(w.journal.placed.length + 3, fill(4));
-  uploader.upload(keyed(), head, sig);
-  uploader.frame({ type: "upload-done", request: 9, head, sig });
+  const { head, mark } = w.headOf(w.journal.placed.length + 3, fill(4));
+  uploader.upload(keyed(), head, mark);
+  uploader.frame({ type: "upload-done", request: 9, head, mark });
   w.proofs.expire();
   assert.equal(
     w.blobs.held(platform.sha256(a)),

@@ -23,7 +23,7 @@ export interface Section {
   readonly parent?: string;
 }
 
-/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, the person's `askBeside` (#682) and notification toggles (push design 6), and the flags of the lines of 3.1 and 3.2. */
+/** What the arrangement effect tells (sections design 4.1): the tree, the Panels channel, the person's `askBeside` (#682) and notification toggles (push design 6), and the flags of the lines of 3.1. */
 export interface Arrangement {
   readonly sections?: readonly Section[];
   readonly panels?: Hex;
@@ -31,7 +31,6 @@ export interface Arrangement {
   readonly notify?: NotifyToggles;
   readonly current: boolean;
   readonly behind: boolean;
-  readonly notApplied: boolean;
 }
 
 /** A held channel and the threads waiting for the person in it; 0 for none. */

@@ -35,14 +35,14 @@ const threaded = (position: number, over: Parameters<typeof viewOf>[2], channel:
   name: fromHex(nameOf(position)),
 });
 const views = () => [
-  threaded(2, { kind: 2, to: BOT, content: { text: "begin work" } }),
-  threaded(3, { kind: 3, sender: BOT, re: ROOT, thread: ROOT, content: {} }),
+  threaded(2, { row: "prompt", to: BOT, content: { text: "begin work" } }),
+  threaded(3, { row: "started", sender: BOT, re: ROOT, thread: ROOT, content: {} }),
   ...REPLIES.map((p) =>
-    threaded(p, { kind: 2, to: BOT, thread: ROOT, content: { text: `alpha reply ${p}` } }),
+    threaded(p, { row: "prompt", to: BOT, thread: ROOT, content: { text: `alpha reply ${p}` } }),
   ),
-  threaded(90, { kind: 2, to: BOT, content: { text: "another session" } }),
+  threaded(90, { row: "prompt", to: BOT, content: { text: "another session" } }),
   threaded(91, {
-    kind: 3,
+    row: "started",
     sender: BOT,
     re: { device: ALICE, name: nameOf(90) },
     thread: { device: ALICE, name: nameOf(90) },
@@ -52,7 +52,7 @@ const views = () => [
 const SEARCH: Fixtures = {
   searchCandidates: {
     is: "candidates",
-    list: REPLIES.toReversed().map((p) => cand(p, { channel: A, kind: 2, thread: ROOT })),
+    list: REPLIES.toReversed().map((p) => cand(p, { channel: A, row: "prompt", thread: ROOT })),
   },
   searchOpen: { is: "asked" },
   searchStop: undefined,

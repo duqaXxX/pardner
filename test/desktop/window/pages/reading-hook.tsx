@@ -1,6 +1,7 @@
 // The probe of `useReading` (plan 2.5): over a real store told link events in the page, one component with a composite selector that closes
 // over a prop and counts its renders (React's `Profiler` reports nothing in a production build), and one with a selector declared outside it,
 // which keeps what each render was given.
+import { head } from "../../../../src/protocol/items.ts";
 import "./problems.ts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -64,7 +65,7 @@ function Kept() {
 
 let position = 0;
 globalThis.nameChannel = (channel, name) =>
-  tell("names", { value: { names: [{ kind: 14, target: fromHex(channel), name }] } });
+  tell("names", { value: { names: [{ row: "channel-name", target: fromHex(channel), name }] } });
 globalThis.deliverTo = (channel) => {
   position++;
   const view = {
@@ -75,7 +76,7 @@ globalThis.deliverTo = (channel) => {
     name: new Uint8Array(16).fill(position),
     epoch: new Uint8Array(32).fill(9),
     time: 1_700_000_000_000,
-    kind: 1,
+    ...head("text"),
     blobs: [],
     again: false,
     text: JSON.stringify({ markdown: "hello" }),

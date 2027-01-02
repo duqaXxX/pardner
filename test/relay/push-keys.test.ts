@@ -21,7 +21,7 @@ import { PushKeyRefused, readPushKey, storePushKey } from "../../src/relay/push-
 import { MODES, POSIX } from "../support/files.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { KEY_ID, keyFile, TEAM_ID, TOPIC } from "./apns-support.ts";
-import { makeRelayDir, platform } from "./support.ts";
+import { makeRelayDir } from "./support.ts";
 
 function relayFolder() {
   const dir = tempDirSync("pardner-test-relay-");
@@ -89,7 +89,7 @@ test("the key files are known to the relay's start: nothing warns of an unknown 
   writeFileSync(join(dir, "apns-sandbox.json.tmp"), "half");
   const warnings: string[] = [];
   const log = { info: () => {}, warning: (l: string) => warnings.push(l), error: () => {} };
-  assert.equal(inspect(platform, dir, log).state, "whole");
+  assert.equal(inspect(dir, log).state, "whole");
   assert.deepEqual(warnings, []);
 });
 
@@ -225,7 +225,7 @@ test("push-key says which flag is missing, given twice or unknown; init and serv
   await refused(push("--environment"), "--environment needs a value");
   await refused(["push-key", "--dir", "relative", ...all], "--dir is required and absolute");
   for (const argv of [
-    ["init", "--dir", "/x", "--topic", TOPIC],
+    ["init", "--dir", "/x", "--address", "a:1", "--topic", TOPIC],
     ["serve", "--dir", "/x", "--listen", "a:1", "--key", "k"],
   ]) {
     assert.equal(await run(argv, deps), 1, argv.join(" "));

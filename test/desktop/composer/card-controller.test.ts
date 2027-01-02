@@ -19,6 +19,7 @@ import type { Pos } from "../../../app/pages/composer/field/model.ts";
 import { SENT_THREW } from "../../../app/pages/composer/model/failure.ts";
 import { createComposers } from "../../../app/pages/composer/view/composers.ts";
 import type { Controller } from "../../../app/pages/composer/view/controller.ts";
+import { refOfKey } from "../../../app/pages/shared/reading/ids.ts";
 import type { ReadingState } from "../../../app/pages/shared/reading/reading.ts";
 import {
   CHANNEL_ID,
@@ -31,6 +32,7 @@ import {
   MINI,
   STUDIO,
   shows,
+  THREAD_PLACE,
   threadPlace,
 } from "./rig.ts";
 import { withBound, withProfile } from "./world.ts";
@@ -86,7 +88,7 @@ interface Rig {
   called(method: string): any[];
 }
 
-function rig(options: { settings?: boolean } = {}): Rig {
+function rig(options: { settings?: boolean; card?: boolean } = {}): Rig {
   const calls: Rig["calls"] = [];
   const answers: Rig["answers"] = {
     draft: state(),
@@ -102,11 +104,10 @@ function rig(options: { settings?: boolean } = {}): Rig {
   const frames: (() => void)[] = [];
   const heard = new Set<(heard: { place: object; state: DraftState }) => void>();
   const linked = new Set<() => void>();
-  // The channel is faulted: it takes no message window, so a labelled message goes as a send, which is what these tests are about (the window has its own).
   const world: Rig["world"] = {
     reading: conversation(),
     devices: devices(),
-    channels: { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] },
+    channels: { outboxes: {}, undelivered: {}, unreadable: [] },
   };
   const record =
     <A, R>(method: keyof Rig["answers"]) =>
@@ -146,6 +147,10 @@ function rig(options: { settings?: boolean } = {}): Rig {
       frames.push(run);
       return () => void frames.splice(frames.indexOf(run), 1);
     },
+    // Every composer but the composer's own window draws the card a typed setting's answer goes to.
+    ...(options.card && {
+      answers: { exchange: () => assert.fail("a setting asks no panel"), Card: () => null },
+    }),
     // The main window opens the channel's settings; the composer's window has no way to.
     ...(options.settings && {
       openSettings: (channel: string) =>
@@ -272,7 +277,7 @@ test("a notice goes on the next edit and by its close button", async () => {
 test("a text typed just after a send is set with the generation of the send and kept", async () => {
   const r = rig();
   r.answers.draft = state({ generation: 1 });
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("one", id(MINI)));
   const answer = later<Results["composer:send"]>();
   r.answers.sendDraft = () => answer.promise;
@@ -311,7 +316,7 @@ test("a text typed just after a send is set with the generation of the send and 
 test("a text typed during a send whose frame comes after the answer is set once, with the generation of the send", async () => {
   const r = rig();
   r.answers.draft = state({ generation: 1 });
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("one", id(MINI)));
   const answer = later<Results["composer:send"]>();
   r.answers.sendDraft = () => answer.promise;
@@ -390,7 +395,7 @@ for (const { end, call, generation, answer } of ENDS) {
       });
       r.world.reading = call === "askStart" ? withBound(profiled, MINI) : profiled;
     }
-    const controller = await r.of();
+    const controller = await r.of(call === "sendDraft" ? THREAD_PLACE : CHANNEL_PLACE);
     controller.edit(say("one", id(MINI)));
     const open = later<unknown>();
     // biome-ignore lint/suspicious/noExplicitAny: each call has its own answer, set by its row
@@ -427,14 +432,20 @@ test("a press sends the plan with the generation the page saw and the draft's fi
     generation: 3,
     files: [{ id: "f1", name: "a.pdf", type: "application/pdf", size: 5 }],
   });
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   await controller.send();
   assert.deepEqual(r.called("sendDraft"), [
     {
-      place: CHANNEL_PLACE,
+      place: THREAD_PLACE,
       generation: 3,
-      message: { is: "prompt", channel: CHANNEL_ID, bot: id(MINI), text: "hello" },
+      message: {
+        is: "prompt",
+        channel: CHANNEL_ID,
+        bot: id(MINI),
+        text: "hello",
+        thread: refOfKey(MINE),
+      },
       files: ["f1"],
     },
   ]);
@@ -510,13 +521,13 @@ test("the update's words arrive while a send is in flight", async () => {
   const r = rig();
   const sent = later<Results["composer:send"]>();
   r.answers.sendDraft = sent.promise;
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   const sending = controller.send();
   await settle();
   assert.equal(controller.get().sending, true);
   const words = { bot: id(MINI), words: "has a newer version out" };
-  r.changed(CHANNEL_PLACE, state({ generation: 2, update: words }));
+  r.changed(THREAD_PLACE, state({ generation: 2, update: words }));
   assert.deepEqual(controller.get().update, words);
   sent.resolve({ is: "sent", entry: "e1", generation: 2 });
   await sending;
@@ -536,7 +547,7 @@ test("the stale answer takes main's draft, says nothing and frees the gate", asy
 
 test("a refused send keeps the text, says why, and frees the gate", async () => {
   const r = rig();
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   r.answers.sendDraft = { is: "refused", line: "This message cannot be sent." };
   await controller.send();
@@ -581,22 +592,6 @@ test("a first mention of a bot not set up asks for its window and sends nothing;
   assert.match(controller.get().notice?.text ?? "", / is being set up in this channel\.$/);
 });
 
-test("where the channel takes no set-up window (not read, or faulted) nothing is asked and nothing is sent", async () => {
-  const r = rig();
-  r.world.reading = withProfile(conversation(), MINI, {
-    name: "mini",
-    root: "/srv",
-    folders: ["demo"],
-  });
-  r.world.channels = { outboxes: {}, undelivered: {}, faulted: [CHANNEL_ID], unreadable: [] };
-  const controller = await r.of();
-  controller.edit(say("fix it", id(MINI)));
-  await controller.send();
-  assert.equal(r.called("askSetup").length, 0);
-  assert.equal(r.called("sendDraft").length, 0);
-  assert.equal(controller.get().sending, false);
-});
-
 test("a bot set up gets the message window, and nothing is sent: the answer's words are the notice", async () => {
   const r = rig();
   r.world.channels = undefined;
@@ -636,14 +631,14 @@ test("a word or a shell command to a bot set up and a text with no mention open 
   const r = rig();
   r.world.channels = undefined;
   const controller = await r.of();
-  for (const text of ["/model opus", "!ls", " /stop", "\n!ls"]) {
+  for (const text of ["!ls", " /stop", "\n!ls"]) {
     controller.edit(say(text, id(MINI)));
     await controller.send();
   }
   controller.edit(say("hello people"));
   await controller.send();
   assert.equal(r.called("askStart").length, 0);
-  assert.equal(r.called("sendDraft").length, 5);
+  assert.equal(r.called("sendDraft").length, 4);
 });
 
 test("a `/` that is no word, and any message with a file, open the message window, as the bot reads them as prompts", async () => {
@@ -700,31 +695,34 @@ test("a bare /bind to a bot that is set up opens the channel's settings and send
   assert.equal(r.called("askSetup").length, 0);
 });
 
-test("a /bind with a folder is sent as before: to a bot set up it goes, to one not set up it asks for the set-up window", async () => {
-  const r = rig({ settings: true });
-  r.world.channels = undefined; // a channel that takes its windows
-  r.world.reading = withBound(
-    withProfile(conversation(), MINI, { name: "mini", root: "/srv/code", folders: ["demo"] }),
-    MINI,
-  );
-  const controller = await r.of();
-  controller.edit(say("/bind demo", id(MINI)));
-  await controller.send();
-  assert.equal(r.called("sendDraft").length, 1);
-  assert.equal(r.called("openSettings").length, 0);
-  const other = rig({ settings: true });
-  other.world.channels = undefined;
-  other.world.reading = withProfile(conversation(), MINI, {
-    name: "mini",
-    root: "/srv/code",
-    folders: ["demo"],
-  });
-  const unset = await other.of();
-  unset.edit(say("/bind demo", id(MINI)));
-  await unset.send();
-  assert.deepEqual(other.called("askSetup"), [{ place: CHANNEL_PLACE, bot: id(MINI) }]);
-  assert.equal(other.called("openSettings").length, 0);
-  assert.equal(other.called("sendDraft").length, 0);
+test("a /bind with a folder sends a set, to a bot set up and to one not set up: no window of either kind", async () => {
+  for (const bound of [true, false]) {
+    const r = rig({ settings: true, card: true });
+    r.world.channels = undefined; // a channel that takes its windows
+    const profiled = withProfile(conversation(), MINI, {
+      name: "mini",
+      root: "/srv/code",
+      folders: ["demo"],
+    });
+    r.world.reading = bound ? withBound(profiled, MINI) : profiled;
+    const controller = await r.of();
+    controller.edit(say("/bind demo", id(MINI)));
+    await controller.send();
+    assert.deepEqual(r.called("send"), [
+      {
+        message: {
+          is: "control",
+          channel: CHANNEL_ID,
+          bot: id(MINI),
+          do: "set",
+          folder: "demo",
+          files: [],
+        },
+      },
+    ]);
+    for (const call of ["sendDraft", "askSetup", "askStart", "openSettings"])
+      assert.equal(r.called(call).length, 0, call);
+  }
 });
 
 test("the composer's own window cannot open the settings: a bare /bind shows where they are, sends nothing and keeps the text", async () => {
@@ -741,9 +739,14 @@ test("the composer's own window cannot open the settings: a bare /bind shows whe
   const now = controller.get();
   assert.equal(now.notice?.text, "Open Channel Settings from the sidebar to choose a folder.");
   assert.deepEqual([now.text, now.label], ["/bind", id(MINI)]);
+  // A folder typed here would answer in a card this window does not draw.
   controller.edit(say("/bind demo", id(MINI)));
   await controller.send();
-  assert.equal(r.called("sendDraft").length, 1, "a folder is still sent");
+  assert.equal(
+    controller.get().notice?.text,
+    "Close this window and send it from the conversation: the answer shows there.",
+  );
+  assert.equal(r.called("send").length + r.called("sendDraft").length, 0);
 });
 
 test("a /bind in a session's thread shows the bot's sentence as a notice, sends nothing and keeps the text", async () => {
@@ -796,7 +799,6 @@ test("the names an outbox listing held are noted as seen, whoever listed them", 
   r.world.channels = {
     outboxes: { [CHANNEL_ID]: [item(7, "waiting", '{"markdown":"x"}')] },
     undelivered: {},
-    faulted: [],
     unreadable: [],
   };
   r.linkChanged();
@@ -835,8 +837,9 @@ test("Stop sends /stop to the thread's bot once for a press, and a held key send
   await r.composers.stop.press(CHANNEL_ID, MINE, { repeat: true });
   const sent = r.called("send");
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].message.text, "/stop");
-  assert.equal(sent[0].message.control, true);
+  assert.equal(sent[0].message.is, "control");
+  assert.equal(sent[0].message.do, "stop");
+  assert.deepEqual(sent[0].message.thread, refOfKey(MINE));
   assert.equal(sent[0].message.bot, id(MINI));
 });
 
@@ -874,18 +877,20 @@ test("a Stop whose call throws leaves the failed row with the generic words", as
   assert.equal(controller.get().local[0]?.line, SENT_THREW);
 });
 
-test("a session word goes through the same path: the model picked is one /model word", async () => {
+test("a setting picked goes through the same path: one set control", async () => {
   const r = rig();
   const controller = await r.of(OWN_THREAD);
-  await controller.command({
-    is: "prompt",
+  const picked = {
+    is: "control" as const,
     channel: CHANNEL_ID,
     bot: id(MINI),
-    text: "/model opus",
+    thread: refOfKey(MINE),
+    do: "set" as const,
+    model: "opus",
     files: [],
-    control: true,
-  });
-  assert.equal(r.called("send")[0].message.text, "/model opus");
+  };
+  await controller.command(picked);
+  assert.deepEqual(r.called("send"), [{ message: picked }]);
 });
 
 // MARK: the registry
@@ -915,7 +920,7 @@ test("a dropped registry forgets its controllers and hears nothing", async () =>
 
 test("a refused send does not overwrite the text typed during the call, and says why", async () => {
   const r = rig();
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   const answer = later<Results["composer:send"]>();
   r.answers.sendDraft = () => answer.promise;
@@ -1075,13 +1080,13 @@ test("a chip's file attached to the next draft during a send stays; only the sen
   const sentFile = { id: "f1", name: "a.png", type: "image/png", size: 5 };
   const newFile = { id: "f2", name: "b.png", type: "image/png", size: 5 };
   r.answers.draft = state({ files: [sentFile] });
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   const answer = later<Results["composer:send"]>();
   r.answers.sendDraft = () => answer.promise;
   const sending = controller.send();
   await settle();
-  r.changed(CHANNEL_PLACE, state({ files: [sentFile, newFile] }));
+  r.changed(THREAD_PLACE, state({ files: [sentFile, newFile] }));
   answer.resolve({ is: "sent", entry: "e1", generation: 2 });
   await sending;
   assert.deepEqual(
@@ -1184,7 +1189,7 @@ test("the draft is read once in the frame, whatever the number of keys before it
 
 test("a send reads the change the frame has not, so the key that sends is never one behind", async () => {
   const r = rig();
-  const controller = await r.of();
+  const controller = await r.of(THREAD_PLACE);
   controller.edit(say("hello", id(MINI)));
   await controller.send();
   assert.equal(r.called("sendDraft")[0].message.text, "hello");
@@ -1726,35 +1731,4 @@ test("a text that was typed is given back as Markdown to read, as before", async
   r.answers.sendDraft = { is: "refused", line: "no" };
   await controller.send();
   assert.deepEqual([controller.get().text, controller.get().typed], ["run **the** tests", false]);
-});
-
-test("two words of one press go one after the other, and the second stays when the first was not queued", async () => {
-  const word = (text: string) => ({
-    is: "prompt" as const,
-    channel: CHANNEL_ID,
-    bot: id(MINI),
-    text,
-    files: [],
-    control: true,
-  });
-  const queued = { is: "queued" as const, name: "ab".repeat(16) };
-  for (const first of [queued, { is: "ended" as const }, new Error("gone")]) {
-    const r = rig();
-    const controller = await r.of(OWN_THREAD);
-    let answer = () => {};
-    r.answers.send = () =>
-      r.called("send").length > 1
-        ? queued
-        : new Promise((resolve, reject) => {
-            answer = () => (first instanceof Error ? reject(first) : resolve(first));
-          });
-    const texts = () => r.called("send").map((call) => call.message.text);
-    const done = controller.command(word("/bypass off"), word("/plan off"));
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(texts(), ["/bypass off"], "nothing overtakes the first word");
-    answer();
-    await done;
-    assert.deepEqual(texts(), first === queued ? ["/bypass off", "/plan off"] : ["/bypass off"]);
-    assert.equal(controller.get().local.length, first === queued ? 0 : 1);
-  }
 });

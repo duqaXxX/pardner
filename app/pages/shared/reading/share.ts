@@ -23,10 +23,11 @@ function identity(value: unknown): string | undefined {
     key?: string;
     ref?: { device: Hex; name: Hex };
     position?: number;
+    at?: number;
   };
   if (o.item === "message") return `m${o.key}`;
   const ref = o.ref ? o.ref.device + o.ref.name : "";
-  return o.item === "answer" ? `a${ref}${o.position}` : `l${ref}`;
+  return o.item === "answer" ? `a${ref}${o.position}.${o.at}` : `l${ref}`;
 }
 
 /** The result of reading `fresh` against `old` child by child: `old` when every child is the old one, `fresh` when none was replaced, else a copy of `fresh` with the old children put back. */

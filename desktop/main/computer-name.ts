@@ -1,12 +1,7 @@
 import { execFile } from "node:child_process";
 import { hostname } from "node:os";
+import { MAX_NAME_BYTES } from "../../src/protocol/name-rule.ts";
 
-/**
- * The longest name `app:info` answers, in UTF-8 bytes: a device's name
- * in the pairing string is 1 to 64 bytes (`src/protocol/pairing-string.ts`), so a name cut here is
- * one the join form can send.
- */
-export const MAX_COMPUTER_NAME = 64;
 const SCUTIL = "/usr/sbin/scutil"; // by its path: no search of PATH decides which program runs
 const ID_COMMAND = "/usr/bin/id";
 const LIMIT_MS = 2000;
@@ -22,7 +17,7 @@ export const runWithin = (file: string, args: string[], timeout: number) =>
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**
- * At most `MAX_COMPUTER_NAME` bytes, cut between grapheme clusters, then trimmed: whole
+ * At most `MAX_NAME_BYTES` bytes, as a device's name holds, cut between grapheme clusters, then trimmed: whole
  * clusters are dropped, so a joined emoji across the cut goes whole and never leaves
  * a joiner or a variation selector, which the protocol's name rule refuses.
  */
@@ -31,14 +26,14 @@ function cut(name: string): string {
   let bytes = 0;
   for (const { segment } of graphemes.segment(name)) {
     bytes += Buffer.byteLength(segment, "utf8");
-    if (bytes > MAX_COMPUTER_NAME) break;
+    if (bytes > MAX_NAME_BYTES) break;
     kept += segment;
   }
   return kept.trim();
 }
 
 /**
- * The Mac's name for the join form (Foundation's `Host.current().localizedName`):
+ * The Mac's name, which it enters by a text with (Foundation's `Host.current().localizedName`):
  * `scutil --get ComputerName`, else the host name, so that a failing `scutil` is no failing call.
  */
 export async function computerName(
@@ -72,10 +67,6 @@ function once(read: () => Promise<string>): () => Promise<string> {
     return value;
   };
 }
-
-/** `computerName`, once: the lookup can wait on the network, and every `app:info` answers one value. */
-export const computerNameOnce = (deps: Parameters<typeof computerName>[0] = {}) =>
-  once(() => computerName(deps));
 
 /** `userName`, once. */
 export const userNameOnce = (deps: Parameters<typeof userName>[0] = {}) =>

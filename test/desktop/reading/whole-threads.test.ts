@@ -7,17 +7,11 @@ import { test } from "node:test";
 import { fill } from "../../relay/world.ts";
 import { histories } from "./whole-threads-histories.ts";
 import {
-  ANSWER,
   type appScreens,
   bare,
-  CUT,
   idOf,
   appScreens as open,
-  PART,
-  PROMPT,
   type Put,
-  REQUEST,
-  START,
   type World,
   wholeOf,
   wholeReadings,
@@ -28,36 +22,51 @@ type App = ReturnType<typeof appScreens>;
 
 /** A prompt of the owner's app, opening a thread or in `thread`. */
 const ask = (w: World, text: string, thread?: Put, c = 0): Put =>
-  w.put(c, w.app, PROMPT, { text }, { to: w.bot.id, ...(thread && { thread: bare(thread) }) });
+  w.put(c, w.app, "prompt", { text }, { to: w.bot.id, ...(thread && { thread: bare(thread) }) });
 
-/** The bot's start and answer of `prompt`. */
-function done(w: World, prompt: Put, thread = prompt, c = 0): void {
-  const by = { re: bare(prompt), thread: bare(thread) };
-  w.put(c, w.bot, START, {}, by);
-  w.put(c, w.bot, ANSWER, { markdown: "Done." }, by);
+/** The bot's start of a turn of `prompt`, which it returns. */
+const start = (w: World, prompt: Put, thread = prompt, c = 0): Put =>
+  w.put(c, w.bot, "started", {}, { re: bare(prompt), thread: bare(thread) });
+
+/** The bot's closing message of the turn `turn`. */
+const close = (w: World, turn: Put, thread: Put, text = "Done.", c = 0): Put =>
+  w.put(c, w.bot, "closing", { texts: [text] }, { re: bare(turn), thread: bare(thread) });
+
+/** The bot's start and closing of `prompt`; returns the start. */
+function done(w: World, prompt: Put, thread = prompt, c = 0): Put {
+  const turn = start(w, prompt, thread, c);
+  close(w, turn, thread, "Done.", c);
+  return turn;
 }
 
 const note = (w: World, thread: Put, markdown = "a note", c = 0): Put =>
-  w.put(c, w.app, 1, { markdown }, { thread: bare(thread) });
+  w.put(c, w.app, "text", { markdown }, { thread: bare(thread) });
 
 const tell = (w: World, prompt: Put, thread = prompt, c = 0): Put =>
-  w.put(c, w.bot, 1, { say: "tell", markdown: "x" }, { re: bare(prompt), thread: bare(thread) });
-
-const permission = (w: World, prompt: Put, thread = prompt, c = 0): Put =>
   w.put(
     c,
     w.bot,
-    REQUEST,
+    "text",
+    { say: "tell", markdown: "x" },
+    { re: bare(prompt), thread: bare(thread) },
+  );
+
+const permission = (w: World, turn: Put, thread: Put, c = 0): Put =>
+  w.put(
+    c,
+    w.bot,
+    "request",
     {
+      at: 0,
       title: "Allow?",
       request: { type: "permission", toolName: "Bash", input: { command: "ls" } },
     },
-    { re: bare(prompt), thread: bare(thread) },
+    { re: bare(turn), thread: bare(thread) },
   );
 
 /** Messages of the channel's own, enough for a page of it to stop above what was written before. */
 function chat(w: World, n: number, c = 0): void {
-  for (let i = 0; i < n; i++) w.put(c, w.app, 1, { markdown: "chat" });
+  for (let i = 0; i < n; i++) w.put(c, w.app, "text", { markdown: "chat" });
 }
 
 /** A started app: connected, every get answered. */
@@ -86,20 +95,14 @@ test("the reported case: an answered prompt, three words sent by the app's contr
   const w = world();
   const T = ask(w, "go");
   done(w, T);
-  for (const text of ["/model opus", "/effort high", "/plan on"]) {
-    const word = w.put(
-      0,
-      w.app,
-      PROMPT,
-      { text, control: true },
-      { to: w.bot.id, thread: bare(T) },
-    );
+  for (const set of [{ model: "opus" }, { effort: "high" }, { plan: true }]) {
+    const content = { do: "set", ...set };
+    const word = w.put(0, w.app, "control", content, { to: w.bot.id, thread: bare(T) });
     const by = { re: bare(word), thread: bare(T) };
-    w.put(0, w.bot, START, {}, by);
-    w.put(0, w.bot, ANSWER, { markdown: "" }, by);
+    w.put(0, w.bot, "control-answer", {}, by);
   }
   for (let i = 0; i < 6; i++) tell(w, T);
-  w.put(0, w.bot, 1, { say: "next", next: "And then?" }, { thread: bare(T) });
+  w.put(0, w.bot, "next", { next: "And then?" }, { thread: bare(T) });
   const x = started(w);
   same(w, x, T);
   assert.equal(x.row(T)?.chip, wholeOf(w).row(T)?.chip);
@@ -108,11 +111,11 @@ test("the reported case: an answered prompt, three words sent by the app's contr
 test("a message of the bot that stands before the prompt it names: the thread is asked and drawn when the prompt arrives live", () => {
   const w = world();
   const T = { device: w.app.id, name: fill(123, 16) };
-  w.put(0, w.bot, ANSWER, { markdown: "Done." }, { re: T, thread: T });
+  w.put(0, w.bot, "started", {}, { re: T, thread: T });
   chat(w, 3);
   const x = started(w);
   const root = x.live(() =>
-    w.put(0, w.app, PROMPT, { text: "go" }, { to: w.bot.id, name: T.name }),
+    w.put(0, w.app, "prompt", { text: "go" }, { to: w.bot.id, name: T.name }),
   );
   x.all();
   same(w, x, root);
@@ -123,17 +126,17 @@ test("a key that arrives later: the message that waited is told opened, a deleti
   for (const deletes of [false, true]) {
     const w = world();
     const T = ask(w, "go");
-    w.put(0, w.bot, START, {}, { re: bare(T), thread: bare(T) });
+    const turn = start(w, T);
     const extra = note(w, T, "to delete");
     w.lock();
-    w.put(0, w.bot, ANSWER, { markdown: "The answer." }, { re: bare(T), thread: bare(T) });
+    close(w, turn, T, "The answer.");
     const x = started(w);
     if (deletes) {
       x.live(() => w.erase(0, [extra]));
       x.all();
     }
     x.drop(2);
-    w.unlock();
+    x.unlock(3);
     x.connect(600_000, w.s.wire.items.length);
     x.all(600_001);
     later(x);
@@ -154,7 +157,7 @@ test("a deletion in a thread held whole, then a state, a title or a text of it: 
     x.live(() => {
       if (how === "done" || how === "active") w.state(0, T, how);
       else if (how === "title") w.field(0, w.bot, T, { slot: "title", title: "New title" });
-      else w.put(0, w.bot, 1, { say: "tell", markdown: "hello" }, { thread: bare(T) });
+      else w.put(0, w.bot, "text", { say: "tell", markdown: "hello" }, { thread: bare(T) });
     }, 2);
     x.all(3);
     later(x);
@@ -165,10 +168,10 @@ test("a deletion in a thread held whole, then a state, a title or a text of it: 
 test("a deletion of a message while its thread is on its way: the thread still arrives", () => {
   const w = world();
   const T = ask(w, "go");
-  w.put(0, w.bot, START, {}, { re: bare(T), thread: bare(T) });
+  const turn = start(w, T);
   const first = note(w, T, "to delete");
   for (let i = 0; i < 300; i++) tell(w, T);
-  w.put(0, w.bot, ANSWER, { markdown: "Done." }, { re: bare(T), thread: bare(T) });
+  close(w, turn, T);
   const x = open(w);
   x.connect();
   while (x.owed.length && !x.link.loaded) x.answer();
@@ -184,7 +187,7 @@ test("a message deleted while its batch waits for another one is never drawn", (
   const w = world();
   const T = ask(w, "go");
   done(w, T);
-  const secret = w.put(0, w.app, 1, { markdown: "to be deleted" });
+  const secret = w.put(0, w.app, "text", { markdown: "to be deleted" });
   chat(w, 120);
   const x = open(w);
   x.connect();
@@ -232,11 +235,11 @@ test("a message that names two threads makes them one: neither is drawn without 
   for (const how of ["live", "old"] as const) {
     const w = world();
     const A = ask(w, "a");
-    done(w, A);
+    const turnOfA = done(w, A);
     w.state(0, A, "done");
     const B = ask(w, "b");
     done(w, B);
-    const cross = () => w.put(0, w.bot, CUT, {}, { re: bare(A), thread: bare(B) });
+    const cross = () => w.put(0, w.bot, "ended", {}, { re: bare(turnOfA), thread: bare(B) });
     if (how === "old") {
       cross();
       for (let i = 0; i < 20; i++) note(w, B, "more");
@@ -254,9 +257,9 @@ test("a message that names two threads makes them one: neither is drawn without 
 test("a deletion by a click that the relay refuses for good: the thread is still drawn whole but for that message", () => {
   const w = world();
   const T = ask(w, "go");
-  w.put(0, w.bot, START, {}, { re: bare(T), thread: bare(T) });
+  const turn = start(w, T);
   const gone = note(w, T);
-  w.put(0, w.bot, ANSWER, { markdown: "Done." }, { re: bare(T), thread: bare(T) });
+  close(w, turn, T);
   w.state(0, T, "done");
   const x = started(w);
   const made = x.link.deleteMessages(
@@ -283,11 +286,11 @@ test("after a relay restart a live message of a thread on the screens waits for 
   const before = x.row(T);
   x.drop(2);
   const q = ask(w, "more", T);
-  w.put(0, w.bot, START, {}, { re: bare(q), thread: bare(T) });
+  start(w, q, T);
   w.s.wire.incarnation = fill(9, 16);
   x.connect(600_000, 0);
   x.live(
-    () => w.put(0, w.bot, 1, { say: "tell", markdown: "A notice." }, { thread: bare(T) }),
+    () => w.put(0, w.bot, "text", { say: "tell", markdown: "A notice." }, { thread: bare(T) }),
     600_001,
   );
   // The last whole state, or the whole one: never the notice without the prompt before it.
@@ -300,11 +303,11 @@ test("after a relay restart a live message of a thread on the screens waits for 
 test("a request in a thread set Done on another Mac: the channel says it is loading until the thread is there", () => {
   const w = world();
   const T = ask(w, "go");
-  done(w, T);
+  const turn = done(w, T);
   w.state(0, T, "done");
   const x = started(w);
   assert.equal(x.loading(), false);
-  x.live(() => permission(w, T));
+  x.live(() => permission(w, turn, T));
   assert.ok(x.owed.length > 0, "the thread is asked");
   assert.equal(x.loading(), true);
   assert.equal(x.row(T), undefined, "nothing of it is drawn before all of it");
@@ -345,11 +348,12 @@ test("the histories' reference reads again for a message that may still come, ne
   const reference = wholeReadings(w);
   const holds = (m: Put) => reference.holds(w.s.wire.items.length, m.position);
   assert.equal(holds(title), false, "it waits for its root");
-  const root = w.put(0, w.app, PROMPT, { text: "go" }, { to: w.bot.id, name: T.name });
+  const root = w.put(0, w.app, "prompt", { text: "go" }, { to: w.bot.id, name: T.name });
   assert.equal(holds(title), true, "the root is there");
   const extra = note(w, root);
   // A part may name its sender's own message only: this one names the prompt.
-  const part = w.put(0, w.bot, PART, { markdown: "part" }, { re: bare(root), thread: bare(root) });
+  const by = { re: bare(root), thread: bare(root) };
+  const part = w.put(0, w.bot, "piece", { at: 0, markdown: "part" }, by);
   assert.equal(holds(extra), true);
   assert.equal(holds(part), false);
   w.erase(0, [extra]);

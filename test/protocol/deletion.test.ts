@@ -1,13 +1,12 @@
 /**
  * The deletion and the tombstone (deletion design 3.1 to 3.5, 4) on real bytes and real
- * signatures: the structure, the check of 3.4 against real logs, the closure of 3.2, and the
- * answer's name. The executable model holds the rules; these tests hold the package's bytes.
+ * signatures: the structure, the check of 3.4 against real logs and the closure of 3.2. The
+ * executable model holds the rules; these tests hold the package's bytes.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { toHex } from "../../src/protocol/bytes.ts";
 import {
   buildDeletion,
@@ -23,14 +22,8 @@ import {
   ownDevices,
   type Tombstone,
 } from "../../src/protocol/deletion.ts";
-import {
-  checkDeviceEntry,
-  type DeviceEntry,
-  type DeviceKeys,
-  encodeDeviceEntry,
-  type LoggedEntry,
-} from "../../src/protocol/device-log.ts";
-import { deviceId, signedId } from "../../src/protocol/ids.ts";
+import { checkDeviceEntry } from "../../src/protocol/device-log.ts";
+import { signedId } from "../../src/protocol/ids.ts";
 import {
   checkMemberEntry,
   encodeMemberEntry,
@@ -38,65 +31,38 @@ import {
   type MemberEntry,
   spaceNonce,
 } from "../../src/protocol/member-log.ts";
-import { answerName, cutName } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { headerDigest } from "../../src/protocol/reading.ts";
 import { runVectors } from "../../src/protocol/vectors.ts";
-import { makeProof } from "./proof.ts";
+import { platform } from "../relay/support.ts";
+import * as made from "../relay/world.ts";
+import { genesisLog, type Keyed, keyed } from "../relay/world.ts";
 
-const platform = createNodePlatform();
 const fill = (n: number, length = 32): Bytes => new Uint8Array(length).fill(n);
-let counter = 0;
-
-/** A key pair the platform holds, and its id as a device. */
-function device() {
-  const n = counter++;
-  const signing = platform.makeKeyPair(`deletion.${n}.s`, "sign");
-  const receiving = platform.makeKeyPair(`deletion.${n}.r`, "receive");
-  assert.ok(signing.ok && receiving.ok);
-  const keys = { signing: signing.value, receiving: receiving.value };
-  return { name: `deletion.${n}.s`, keys, id: deviceId(platform, keys.signing, keys.receiving) };
-}
-
-function extend(devices: LoggedEntry[], by: { name: string }, entry: DeviceEntry) {
-  const bytes = encodeDeviceEntry(entry);
-  const signature = platform.sign(by.name, bytes);
-  assert.ok(signature.ok);
-  const verdict = checkDeviceEntry(platform, devices, bytes, signature.value);
-  assert.ok(verdict.ok);
-  devices.push(verdict.value);
-}
 
 /** A person with one device and its log; `add` and `remove` change the log as the person would. */
 function person() {
-  const first = device();
-  const recovery = device();
-  const devices: LoggedEntry[] = [];
-  extend(devices, first, {
-    seq: 0,
-    kind: "genesis",
-    device: { kind: "app", ...first.keys },
-    recovery: recovery.keys,
-    signer: first.id,
-  });
-  const who = { ...first, devices, person: (devices[0] as LoggedEntry).id };
-  const head = () => ({ person: who.person, seq: devices.length, prev: devices.at(-1)?.id });
+  const p = made.person();
+  const devices = genesisLog(p);
+  const extend = (entry: { signed: Bytes; sig: Bytes }) => {
+    const verdict = checkDeviceEntry(platform, devices, entry.signed, entry.sig);
+    assert.ok(verdict.ok);
+    devices.push(verdict.value);
+  };
+  const added = new Map<string, Keyed>();
   return {
-    ...who,
+    name: p.first.sign,
+    id: p.first.id,
+    devices,
+    person: p.id,
     add(kind: "app" | "bot" = "app") {
-      const other = device();
-      const named: DeviceKeys = { kind, ...other.keys };
-      extend(devices, first, {
-        ...head(),
-        kind: "add",
-        device: named,
-        proof: makeProof(platform, other.name, who.person, named),
-        signer: first.id,
-      });
-      return other;
+      const other = keyed(kind);
+      extend(p.add(devices, other));
+      added.set(toHex(other.id), other);
+      return { name: other.sign, id: other.id };
     },
     remove(id: Bytes) {
-      extend(devices, first, { ...head(), kind: "remove", device: id, signer: first.id });
+      extend(p.remove(devices, added.get(toHex(id)) as Keyed));
     },
   };
 }
@@ -130,12 +96,11 @@ function channelOf(creator: Person, nonce: Bytes = fill(7, 16)) {
 const cmp = (a: Deletion["targets"][number], b: Deletion["targets"][number]) =>
   (toHex(a.device) + toHex(a.name)).localeCompare(toHex(b.device) + toHex(b.name));
 
-/** What a sequence holds under a sender and a name: the channel, and whether it is a deletion. */
-type Held = { channel: Bytes; deletion: boolean };
-const heldBy =
-  (items: { device: Bytes; name: Bytes; held: Held }[]): DeletionWorld["held"] =>
+/** Whether the channel holds a deletion under a sender and a name: true for those of `items`. */
+const deletionsOf =
+  (items: { device: Bytes; name: Bytes }[]): DeletionWorld["deletion"] =>
   (d, n) =>
-    items.find((i) => toHex(i.device) === toHex(d) && toHex(i.name) === toHex(n))?.held;
+    items.some((i) => toHex(i.device) === toHex(d) && toHex(i.name) === toHex(n));
 
 /** A world with one person who created a channel, and a second device that person holds. */
 function world() {
@@ -155,10 +120,10 @@ function world() {
     targets: [sent(alice.id, 1), sent(second.id, 2)].sort((a, b) => cmp(a, b)),
     ...over,
   });
-  const w = (held: DeletionWorld["held"] = () => undefined): DeletionWorld => ({
+  const w = (deletion: DeletionWorld["deletion"] = () => false): DeletionWorld => ({
     devices: alice.devices,
     members: chan.log,
-    held,
+    deletion,
   });
   return { alice, second, chan, sent, deletion, w };
 }
@@ -363,7 +328,7 @@ test("3.4: the person's space channel takes no deletion", () => {
   const world2: DeletionWorld = {
     devices: alice.devices,
     members: space.log,
-    held: () => undefined,
+    deletion: () => false,
   };
   assert.equal(space.log[0]?.space, true);
   assert.equal(rule(world2, alice, deletion({ channel: space.id })), "space");
@@ -373,27 +338,13 @@ test("3.4: the person's space channel takes no deletion", () => {
   );
 });
 
-test("3.4: a target in another channel, or a deletion, is refused; one already erased is not", () => {
-  const { deletion, alice, w, chan, sent } = world();
+test("3.4: a target that is a deletion of the channel is refused; a message, held or erased, is not [#641]", () => {
+  const { deletion, alice, w, sent } = world();
   const t = sent(alice.id, 1);
-  const held = (h: Held) => heldBy([{ device: t.device, name: t.name, held: h }]);
   const one = deletion({ targets: [t] });
-  assert.equal(rule(w(held({ channel: chan.id, deletion: false })), alice, one), null);
-  assert.equal(rule(w(held({ channel: fill(8), deletion: false })), alice, one), "target");
-  assert.equal(rule(w(held({ channel: chan.id, deletion: true })), alice, one), "target");
+  assert.equal(rule(w(deletionsOf([t])), alice, one), "target");
+  assert.equal(rule(w(deletionsOf([sent(alice.id, 2)])), alice, one), null);
   assert.equal(rule(w(), alice, one), null, "a message the sequence does not hold is no refusal");
-});
-
-test("6.4: the answer's name is the first 16 bytes of the hash of its label, the prompt's sender and name", () => {
-  const prompt = { device: fill(3), name: fill(9, 16) };
-  const label = Buffer.from("blind-relay/1 answer-name");
-  const bytes = Buffer.concat([Uint8Array.of(label.length), label, prompt.device, prompt.name]);
-  assert.deepEqual(answerName(platform, prompt), platform.sha256(bytes).slice(0, 16));
-  assert.notDeepEqual(answerName(platform, prompt), cutName(platform, prompt), "its own label");
-  assert.notDeepEqual(
-    answerName(platform, prompt),
-    answerName(platform, { ...prompt, name: fill(8, 16) }),
-  );
 });
 
 /** A message header as the closure reads it: sender, name and what it answers. */
@@ -414,56 +365,39 @@ test("3.2: the closure takes a message whose re names a deleted one, and so on",
   const prompt = msg(1, 1);
   const start = msg(2, 2, [1, 1]);
   const request = msg(2, 3, [1, 1]);
-  const reply = msg(1, 4, [2, 3]);
+  const reply = msg(1, 4, [2, 3], [1, 1]); // names a message that is no root, so it carries the thread
   const elsewhere = msg(1, 5);
   const held = [prompt, start, request, reply, elsewhere];
-  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], all);
+  const c = new Covered(held, [{ device: fill(1), name: fill(1, 16) }], all);
   assert.deepEqual(
     held.map((h) => c.covers(h)),
     [true, true, true, true, false],
   );
 });
 
-test("3.2: the parts of an answer not yet placed are covered through the answer's derived name", () => {
-  const prompt = msg(1, 1);
-  const answer = answerName(platform, { device: fill(1), name: fill(1, 16) });
-  const part = msg(2, 6, [2, answer]);
-  const c = new Covered(platform, [prompt], [{ device: fill(1), name: fill(1, 16) }], all);
-  assert.equal(c.covers(part), true, "placed after the deletion");
-  assert.equal(new Covered(platform, [prompt, part], [], all).covers(part), false, "no target");
-  const placed = new Covered(
-    platform,
-    [prompt, part],
-    [{ device: fill(1), name: fill(1, 16) }],
-    all,
-  );
-  assert.equal(placed.covers(part), true, "placed before it");
-  const next = msg(2, 7, [2, 6]);
-  assert.equal(placed.covers(next), true, "a message that names the part");
-});
-
 test("3.2: a covered arrival joins the closure, so a later one that names it is covered too", () => {
-  const prompt = msg(1, 1);
-  const answer = answerName(platform, { device: fill(1), name: fill(1, 16) });
-  const c = new Covered(platform, [prompt], [{ device: fill(1), name: fill(1, 16) }], all);
-  const edit = msg(2, 9, [2, 8]);
+  const start = msg(2, 8, [1, 1]);
+  // The target is no root: what names it is found by `re` alone, inside the thread.
+  const c = new Covered([msg(1, 1), start], [{ device: fill(2), name: fill(8, 16) }], all);
+  const edit = msg(2, 9, [2, 7], [1, 1]);
   assert.equal(c.covers(edit), false, "the part it names has not arrived");
-  const part = msg(2, 8, [2, answer]);
+  const part = msg(2, 7, [2, 8], [1, 1]);
   assert.equal(c.covers(part), true, "a part placed after the deletion");
   assert.equal(c.covers(edit), true, "an edit of that part");
-  assert.equal(c.covers(msg(2, 10, [2, 9])), true, "and so on");
-  assert.equal(c.covers(msg(2, 11, [2, 7])), false, "a message that names none of them");
+  assert.equal(c.covers(msg(2, 10, [2, 9], [1, 1])), true, "and so on");
+  assert.equal(c.covers(msg(2, 11, [2, 6], [1, 1])), false, "a message that names none of them");
+  assert.equal(c.covers(msg(1, 1)), false, "the root stays");
 });
 
 test("3.2: an arrival that is not the person's own does not join the closure", () => {
   const mine = (sender: Bytes) => sender[0] === 1;
-  const c = new Covered(platform, [msg(1, 1)], [{ device: fill(1), name: fill(1, 16) }], mine);
+  const c = new Covered([msg(1, 1)], [{ device: fill(1), name: fill(1, 16) }], mine);
   assert.equal(c.covers(msg(9, 2, [1, 1])), false);
   assert.equal(c.covers(msg(1, 3, [9, 2])), false);
 });
 
 test("3.2: a copy sent again under a deleted name is covered; one of another sender with that name is not", () => {
-  const c = new Covered(platform, [], [{ device: fill(1), name: fill(1, 16) }], all);
+  const c = new Covered([], [{ device: fill(1), name: fill(1, 16) }], all);
   assert.equal(c.covers(msg(1, 1)), true);
   assert.equal(c.covers(msg(2, 1)), false);
 });
@@ -474,7 +408,7 @@ test("3.2: the closure keeps only what the authority rule allows", () => {
   const replyToTheirs = msg(1, 3, [9, 2]);
   const mine = (sender: Bytes) => sender[0] === 1;
   const held = [prompt, theirs, replyToTheirs];
-  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], mine);
+  const c = new Covered(held, [{ device: fill(1), name: fill(1, 16) }], mine);
   assert.deepEqual(
     held.map((h) => c.covers(h)),
     [true, false, false],
@@ -486,17 +420,17 @@ test("3.2: the closure keeps only what the authority rule allows", () => {
 test("12.2: a member of a covered thread is covered with no `re`, and what names it after, whoever of the person's sends it", () => {
   const root = msg(1, 1);
   const member = msg(2, 2, undefined, [1, 1]);
-  const reply = msg(1, 3, [2, 2]);
+  const reply = msg(1, 3, [2, 2], [1, 1]);
   const elsewhere = msg(1, 4, undefined, [1, 9]);
   const held = [root, member, reply, elsewhere];
-  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], all);
+  const c = new Covered(held, [{ device: fill(1), name: fill(1, 16) }], all);
   assert.deepEqual(
     held.map((h) => c.covers(h)),
     [true, true, true, false],
   );
-  const late = new Covered(platform, [root], [{ device: fill(1), name: fill(1, 16) }], all);
+  const late = new Covered([root], [{ device: fill(1), name: fill(1, 16) }], all);
   assert.equal(late.covers(msg(2, 5, undefined, [1, 1])), true, "a member that arrives later");
-  assert.equal(late.covers(msg(1, 6, [2, 5])), true, "and what names it");
+  assert.equal(late.covers(msg(1, 6, [2, 5], [1, 1])), true, "and what names it");
 });
 
 test("12.4: another person's message in a covered thread is not covered, held or arriving, and what names it stays", () => {
@@ -504,7 +438,7 @@ test("12.4: another person's message in a covered thread is not covered, held or
   const theirs = msg(9, 2, undefined, [1, 1]);
   const mineIn = msg(1, 3, undefined, [1, 1]);
   const held = [msg(1, 1), theirs, mineIn, msg(1, 4, [9, 2])];
-  const c = new Covered(platform, held, [{ device: fill(1), name: fill(1, 16) }], mine);
+  const c = new Covered(held, [{ device: fill(1), name: fill(1, 16) }], mine);
   assert.deepEqual(
     held.map((h) => c.covers(h)),
     [true, false, true, false],

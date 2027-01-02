@@ -10,7 +10,6 @@ export interface Data {
   sections?: Section[];
   current?: boolean;
   behind?: boolean;
-  notApplied?: boolean;
   personName?: string;
   personIcon?: number[];
 }
@@ -27,7 +26,7 @@ export interface Shell {
   folded?: string[];
   /** The sections open, as the shell holds them, in place of `folded`: a section not named is closed. */
   open?: string[];
-  channels?: Pick<ChannelsState, "creating" | "refusal" | "faulted">;
+  channels?: Pick<ChannelsState, "creating" | "refusal" | "undelivered">;
   width?: number;
   board?: boolean;
   foot?: boolean;

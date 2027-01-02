@@ -6,10 +6,13 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Code } from "../../src/protocol/codes.ts";
 import { idKey, type LoggedEntry } from "../../src/protocol/device-log.ts";
-import { decodeMessage } from "../../src/protocol/messages.ts";
+import { encodeEpochEntry } from "../../src/protocol/epochs.ts";
+import { head } from "../../src/protocol/items.ts";
+import type { MessageHeader } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { Code, UnknownItem } from "../../src/relay/sequence.ts";
+import { UnknownItem } from "../../src/relay/sequence.ts";
 import { entries, platform } from "./support.ts";
 import {
   addBody,
@@ -25,10 +28,12 @@ import {
   person,
   secondPerson,
   signedBy,
+  signedDeletion,
 } from "./world.ts";
 
 const MEMBER = 2;
 const EPOCH = 3;
+const DELETION = 6;
 const MESSAGE = 4;
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 
@@ -37,14 +42,29 @@ type World = Awaited<ReturnType<typeof world>>;
 
 const messageKinds = (w: World) => entries(w.journal).filter((p) => p.kind === MESSAGE).length;
 
-test("6.2 device entry: a device entry closes the epoch of every channel that holds the person (duty 3)", async () => {
+test("6.2 device entry: a new generation closes the epoch of every channel that holds the person, an add does not (duty 3) [model]", async () => {
   const w = await world();
   const epoch = w.open();
   const m = () => message(w.alice.first, w.channel, epoch, { counter: m.n++ });
   m.n = 1;
   assert.equal(w.send(w.a, MESSAGE, m()).code, Code.accepted);
-  w.join(keyed());
+  const second = keyed();
+  w.join(second);
+  assert.equal(w.send(w.a, MESSAGE, m()).code, Code.accepted, "an add changes no generation");
+  w.extend({ kind: "remove", device: second.id });
   assert.equal(w.send(w.a, MESSAGE, m()).code, Code.closed);
+});
+
+test("a device added after an epoch writes in it, and the one a remove took out does not (keys design 5) [model]", async () => {
+  const w = await world();
+  const epoch = w.open();
+  const later = keyed();
+  w.join(later);
+  const m = message(later, w.channel, epoch);
+  assert.equal(w.send(w.alice.conn(later), MESSAGE, m).code, Code.accepted);
+  w.extend({ kind: "remove", device: later.id });
+  const again = message(later, w.channel, epoch, { counter: 2 });
+  assert.equal(w.send(w.alice.conn(later), MESSAGE, again).code, Code.removed);
 });
 
 test("an epoch with one recipient too many is refused by the relay and by a device [model]", async () => {
@@ -52,17 +72,64 @@ test("an epoch with one recipient too many is refused by the relay and by a devi
   const stolen = keyed();
   w.join(stolen);
   const thief = keyed();
-  const e = w.epoch(stolen, {}, [{ id: thief.recoveryId, receiving: thief.keys.receiving }]);
+  const e = w.epoch(stolen, {}, [
+    { person: thief.id, generation: thief.id, receiving: thief.keys.receiving },
+  ]);
   assert.equal(w.send(w.alice.conn(stolen), EPOCH, e).code, Code.refused);
   assert.equal(w.send(w.alice.conn(stolen), EPOCH, w.epoch(stolen)).code, Code.accepted);
 });
 
-test("an epoch built on an older state of the logs is refused by the relay [model]", async () => {
+test("an epoch at a position another took is answered position, whatever its recipients or generations are [model]", async () => {
   const w = await world();
   const second = keyed();
   w.join(second);
-  const stale = w.epoch(second);
+  const thief = keyed();
+  const extra = w.epoch(second, {}, [
+    { person: thief.id, generation: thief.id, receiving: thief.keys.receiving },
+  ]);
+  const unheld = w.epoch(second, {
+    seals: w.epoch(second).entry.seals.map((s) => ({ ...s, generation: fill(1) })),
+  });
+  w.open(); // another device was first
+  assert.equal(w.send(w.alice.conn(second), EPOCH, extra).code, Code.position);
+  assert.equal(w.send(w.alice.conn(second), EPOCH, unheld).code, Code.position);
+});
+
+test("an epoch from a person who is no member is refused, whatever its position (R11)", async () => {
+  const w = await channelled();
+  w.open();
+  await w.flush();
+  const bob = secondPerson(w.journal);
+  const { seq } = await w.restart();
+  const signer = { person: w.alice, device: w.alice.first };
+  const base = epochEntry(seq, w.channel, signer, [w.alice]).entry;
+  const codeOf = (over: object) => {
+    const theirs = { ...base, signerPerson: bob.id, signerDevice: bob.first.id, ...over };
+    const e = signedBy(bob.first, encodeEpochEntry(theirs));
+    return seq.submit(bob.conn(), EPOCH, e.signed, e.sig).code;
+  };
+  assert.equal(codeOf({}), Code.refused);
+  assert.equal(codeOf({ seq: 9 }), Code.refused);
+  assert.equal(codeOf({ prev: platform.random(32) }), Code.refused);
+  const d = signedDeletion(w.alice.first, {
+    channel: w.channel,
+    name: fill(7, 16),
+    signerPerson: w.alice.id,
+    targets: [],
+  });
+  assert.equal(seq.submit(w.alice.conn(), DELETION, d.signed, d.sig).code, Code.accepted);
+  assert.equal(codeOf({}), Code.refused, "nor told that the channel was deleted");
+});
+
+test("an epoch that names an older generation is refused by the relay, one built before an add is taken [model]", async () => {
+  const w = await world();
+  const second = keyed();
+  w.join(second);
+  const before = w.epoch(second);
   w.join(keyed());
+  assert.equal(w.send(w.alice.conn(second), EPOCH, before).code, Code.accepted);
+  const stale = w.epoch(second);
+  w.extend({ kind: "renew" });
   assert.equal(w.send(w.alice.conn(second), EPOCH, stale).code, Code.position);
   assert.equal(w.send(w.alice.conn(second), EPOCH, w.epoch(second)).code, Code.accepted);
 });
@@ -129,7 +196,7 @@ test("6.2 message: removed, malformed, another sender, ended, closed and badly s
   const old = message(w.alice.first, w.channel, { id: fill(99), key: epoch.key });
   assert.equal(w.send(w.a, MESSAGE, old).code, Code.ended);
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 2 })).code, Code.accepted);
-  w.join(keyed());
+  w.extend({ kind: "renew" });
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 3 })).code, Code.closed);
   w.open();
   assert.equal(w.send(w.a, MESSAGE, m({ counter: 3 })).code, Code.ended);
@@ -146,99 +213,6 @@ test("5.12: the relay accepts a message only once it holds its file [model]", as
   have.add(hex(file));
   assert.equal(w.send(w.a, MESSAGE, m).code, Code.accepted);
   assert.equal(messageKinds(w), 1);
-});
-
-/** The model's `wanted()` recomputed over the whole sequence: the oracle of the incremental index. */
-function recomputed(w: World) {
-  const firstAt = new Map<string, number>();
-  const lastBuild = new Map<string, number>();
-  const msgs = entries(w.journal).flatMap((p) => {
-    if (p.kind !== MESSAGE) return [];
-    const decoded = decodeMessage(w.journal.read(p.position).signed);
-    assert.ok(decoded.ok);
-    return [{ at: p.position, h: decoded.value.header }];
-  });
-  for (const { at, h } of msgs) {
-    const key = `${hex(h.sender)}|${hex(h.name)}`;
-    if (h.kind !== 12 || firstAt.has(key)) continue;
-    firstAt.set(key, at);
-    lastBuild.set(hex(h.sender), at);
-  }
-  const named = new Map<string, boolean>();
-  for (const { h } of msgs) {
-    const gone =
-      h.kind === 12 &&
-      firstAt.get(`${hex(h.sender)}|${hex(h.name)}`) !== lastBuild.get(hex(h.sender));
-    for (const b of h.blobs) named.set(hex(b), named.get(hex(b)) || !gone);
-  }
-  return named;
-}
-function agrees(w: World, blobs: Bytes[]) {
-  const oracle = recomputed(w);
-  for (const b of blobs) assert.equal(w.seq.wanted(b), oracle.get(hex(b)), hex(b));
-  assert.equal(w.seq.wanted(fill(200)), undefined);
-}
-/** A bot of alice's, added before the epoch, and a way to send its builds. */
-async function builds(held: (blob: Bytes) => boolean = () => true) {
-  const w = await world(held);
-  const bots = [keyed("bot"), keyed("bot")];
-  for (const bot of bots) w.join(bot);
-  const epoch = w.open();
-  let counter = 1;
-  const build = (bot: Keyed, name: number, file: number, expected: number = Code.accepted) => {
-    const m = message(
-      bot,
-      w.channel,
-      epoch,
-      { kind: 12, name: fill(name, 16), counter: counter++ },
-      [fill(file)],
-    );
-    assert.equal(w.send(w.alice.conn(bot), MESSAGE, m).code, expected);
-  };
-  return { w, bots, build };
-}
-
-test("5.12: a build replaces the one before it on the relay [model]", async () => {
-  const { w, bots, build } = await builds();
-  build(bots[0] as Keyed, 1, 51);
-  assert.equal(w.seq.wanted(fill(51)), true);
-  build(bots[0] as Keyed, 2, 52);
-  assert.equal(w.seq.wanted(fill(51)), false);
-  assert.equal(w.seq.wanted(fill(52)), true);
-  agrees(w, [fill(51), fill(52)]);
-});
-
-test("5.12: a build of one bot does not replace the build of another [model]", async () => {
-  const { w, bots, build } = await builds();
-  build(bots[0] as Keyed, 1, 51);
-  build(bots[1] as Keyed, 2, 52);
-  assert.equal(w.seq.wanted(fill(51)), true);
-  assert.equal(w.seq.wanted(fill(52)), true);
-  agrees(w, [fill(51), fill(52)]);
-});
-
-test("5.12 point 8: a build sent again by a bot whose folder went back does not replace a newer build [model]", async () => {
-  const absent = new Set<string>();
-  const { w, bots, build } = await builds((b) => !absent.has(hex(b)));
-  build(bots[0] as Keyed, 1, 51);
-  build(bots[0] as Keyed, 2, 52);
-  absent.add(hex(fill(51))); // the relay removed the replaced build's blob
-  build(bots[0] as Keyed, 1, 51, Code.gone);
-  assert.equal(w.seq.wanted(fill(52)), true);
-  assert.equal(w.seq.wanted(fill(51)), false);
-  agrees(w, [fill(51), fill(52)]);
-});
-
-test("5.12 point 8: the index of builds is the same after a start, which places the journal again [model]", async () => {
-  const { w, bots, build } = await builds();
-  build(bots[0] as Keyed, 1, 51);
-  build(bots[1] as Keyed, 3, 53);
-  build(bots[0] as Keyed, 2, 52);
-  await w.flush();
-  const again = await w.restart();
-  for (const b of [51, 52, 53]) assert.equal(again.seq.wanted(fill(b)), w.seq.wanted(fill(b)));
-  assert.equal(again.seq.wanted(fill(51)), false);
-  assert.equal(again.seq.wanted(fill(53)), true);
 });
 
 test("6.2 member entry: a create makes the channel, closed until an epoch; the next entries follow it", async () => {
@@ -312,22 +286,6 @@ test("6.2 member entry: an accept changes the set and closes the channel's epoch
   assert.equal(started.seq.submit(w.a, MESSAGE, next.signed, next.sig).code, Code.closed);
 });
 
-test("F2, 5.12 point 8: a replaced build's blob is still wanted as of what is on disk, until the new build is", async () => {
-  const { w, bots, build } = await builds();
-  build(bots[0] as Keyed, 1, 51);
-  await w.flush();
-  w.pending.hold = true;
-  build(bots[0] as Keyed, 2, 52);
-  assert.equal(w.seq.wanted(fill(51)), false);
-  assert.equal(w.seq.wanted(fill(51), "durable"), true);
-  assert.equal(w.seq.wanted(fill(52), "durable"), undefined);
-  w.pending.hold = false;
-  w.pending.release?.();
-  await w.flush();
-  assert.equal(w.seq.wanted(fill(51), "durable"), false);
-  assert.equal(w.seq.wanted(fill(52), "durable"), true);
-});
-
 test("SD 5.6: a message for a channel the relay does not hold is refused, not told to wait for an epoch", async () => {
   const w = await world();
   const e = w.open();
@@ -335,26 +293,10 @@ test("SD 5.6: a message for a channel the relay does not hold is refused, not to
   assert.equal(w.send(w.a, MESSAGE, m).code, Code.refused);
 });
 
-test("SD 5.12 point 4 [model]: a copy of a replaced build whose blob is not on disk is gone, not missing; one whose blob is on disk is placed", async () => {
-  const absent = new Set<string>();
-  const { w, bots, build } = await builds((b) => !absent.has(hex(b)));
-  build(bots[0] as Keyed, 1, 51);
-  build(bots[0] as Keyed, 2, 52);
-  build(bots[1] as Keyed, 1, 53);
-  await w.flush();
-  assert.equal(w.seq.wanted(fill(51), "durable"), false);
-  build(bots[0] as Keyed, 1, 51); // still on disk: the model places it
-  assert.equal(messageKinds(w), 4);
-  absent.add(hex(fill(51))); // PR 4 removes it at the round
-  build(bots[0] as Keyed, 1, 51, Code.gone);
-  assert.equal(messageKinds(w), 4);
-});
-
 test("SD 5.12 point 3: a blob not on disk that a message still wants is missing, not gone", async () => {
-  const absent = new Set<string>();
-  const { w, bots, build } = await builds((b) => !absent.has(hex(b)));
-  absent.add(hex(fill(52)));
-  build(bots[0] as Keyed, 2, 52, Code.missing);
+  const w = await world((b) => !b.every((x) => x === 52));
+  const m = message(w.alice.first, w.channel, w.open(), {}, [fill(52)]);
+  assert.equal(w.send(w.a, MESSAGE, m).code, Code.missing);
   assert.equal(messageKinds(w), 0);
 });
 
@@ -391,14 +333,14 @@ async function twoChannels(w: Awaited<ReturnType<typeof enrolled>>) {
   });
 }
 
-test("duty 3: a device entry closes every channel of the person, not only the first", async () => {
+test("duty 3: a new generation closes every channel of the person, not only the first", async () => {
   const w = await enrolled();
   const ids = await twoChannels(w);
-  w.join(keyed());
+  w.extend({ kind: "renew" });
   for (const c of ids) assert.equal(w.seq.channels.get(idKey(c))?.closed, true);
 });
 
-test("duty 3: a device entry of a member who joined, not the creator, closes the channel", async () => {
+test("duty 3: a new generation of a member who joined, not the creator, closes the channel", async () => {
   const w = await world();
   const bob = person();
   const members = () => w.seq.channels.get(idKey(w.channel))?.members ?? [];
@@ -413,8 +355,8 @@ test("duty 3: a device entry of a member who joined, not the creator, closes the
   const e = epochEntry(s, w.channel, { person: w.alice, device: w.alice.first }, [w.alice, bob]);
   assert.equal(s.submit(w.a, EPOCH, e.signed, e.sig).code, Code.accepted);
   assert.equal(s.channels.get(idKey(w.channel))?.closed, false);
-  const add = bob.add(s.devices.get(idKey(bob.id)) as LoggedEntry[], keyed());
-  assert.equal(s.submit(bob.conn(), DEVICE, add.signed, add.sig).code, Code.accepted);
+  const renew = bob.entry(s.devices.get(idKey(bob.id)) as LoggedEntry[], { kind: "renew" });
+  assert.equal(s.submit(bob.conn(), DEVICE, renew.signed, renew.sig).code, Code.accepted);
   assert.equal(s.channels.get(idKey(w.channel))?.closed, true);
   // The epoch after the accept: a remove of the member closes it, an invite does not.
   const next = epochEntry(s, w.channel, { person: w.alice, device: w.alice.first }, [w.alice, bob]);
@@ -495,4 +437,22 @@ test("5.10: a start that finds a member entry that no longer checks says so", as
   w.journal.append({ kind: MEMBER, ...stray });
   await w.flush();
   await assert.rejects(w.restart(), UnknownItem);
+});
+
+test("messages design 8: the relay reads no type and no topic, so it takes what the table refuses a reader and a topic nobody knows; `to` stays a bot that writes [model]", async () => {
+  const w = await world();
+  const bot = keyed("bot");
+  w.join(bot);
+  const epoch = w.open();
+  let counter = 0;
+  const code = (over: Partial<MessageHeader>, by = w.alice.first) =>
+    w.send(
+      w.alice.conn(by),
+      MESSAGE,
+      message(by, w.channel, epoch, { counter: ++counter, ...over }),
+    ).code;
+  assert.equal(code({ ...head("prompt"), to: bot.id }, bot), Code.accepted, "a bot's prompt");
+  assert.equal(code({ ...head("closing") }), Code.accepted, "a closing that names nothing");
+  assert.equal(code({ type: 9, topic: 200, closes: true }), Code.accepted, "an unknown topic");
+  assert.equal(code({ ...head("prompt"), to: w.alice.first.id }), Code.refused, "`to` an app");
 });

@@ -58,4 +58,4 @@ The functions of this page:
 - A pull request or an issue the bot holds no address for has one made from its number on `github.com`; on another
   host its row does nothing. A card of a repository that is not on `github.com` says its host's words, and has a page
   button only where the bot gave an address.
-- A thread of a bot of an earlier release reads as having nothing recorded. The iPhone app has no Git view.
+- The iPhone app has no Git view.

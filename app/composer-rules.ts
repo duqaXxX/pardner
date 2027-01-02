@@ -59,7 +59,7 @@ export const placeKey = ({ channel, thread, panel, bot }: PlaceRef): string =>
 export const opensFrom = (place: PlaceRef, newThread: boolean): boolean =>
   (place.thread !== undefined) === newThread;
 
-// What the bot reads as a word or a shell command (`parseCommand` of `src/core/commands.ts`): after the blanks it strips (`PY_SPACE`), `!`
+// What the bot reads as a word or a shell command (`parseCommand` of `src/typed-command.ts`): after the blanks it strips (`PY_SPACE`), `!`
 // with or without a command after it, or `/` followed by a character that is no such blank. `/` alone and `/ text` are prompts, and
 // `` `/model x` `` is none.
 const COMMAND = new RegExp(`^[${PY_SPACE}]*(?:!|/[^${PY_SPACE}])`);
@@ -74,7 +74,7 @@ export const isCommand = (text: string): boolean => COMMAND.test(text);
  */
 export const startsThread = (text: string, files: boolean): boolean => files || !isCommand(text);
 
-// The words the bot answers itself, with no turn of the agent: its own (`WORD` of `src/core/commands.ts`, and `bypass`, the alias the
+// The words the bot answers itself, with no turn of the agent: its own (`WORD` of `src/typed-command.ts`, and `bypass`, the alias the
 // app's buttons send) and the settings words.
 export const ANSWERED_WORDS =
   "help guide bind unbind bypass-permissions bypass plan status stop memory skills terminal resume open pardner model effort".split(

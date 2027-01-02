@@ -1,6 +1,6 @@
 /**
  * Two of the app's devices on a real relay, as their pages see them (P1 design 8): the first sets
- * up, the second joins with the three values and is added from its pairing string, the first removes
+ * up, the second enters by the first's text and is added by its code, the first removes
  * it, adds a bot, makes a channel, sends a file and loses its disk. The relay is behind a TCP hop, so that the test can hold the channel's
  * creation in the outbox. The keys are the Secure Enclave's, each app's in its own data folder.
  */
@@ -10,8 +10,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { ChannelsState, DevicesState, Results } from "../../../app/host-interface.ts";
 import { STORE_FAILED } from "../../../app/link/advice.ts";
-import { pair } from "../../../src/chat/relay/pairing.ts";
+import { enterByText } from "../../../src/chat/relay/enter.ts";
+import { entryCodeText } from "../../../src/protocol/symbols.ts";
 import { hop } from "../../chat/relay/hop.ts";
+import { pair } from "../../chat/relay/pair.ts";
 import { enclaveAddon, NO_ENCLAVE } from "../../support/enclave-addon.ts";
 import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
@@ -49,17 +51,21 @@ async function state<T>(
 const devices = (app: PageSide, what: string, holds: (now: DevicesState) => boolean) =>
   state(app, "devices", what, holds);
 
-/** Adds the device of `pairingString` as the Add window does; gives what that window showed. */
-async function add(app: ReturnType<typeof openApp>, pairingString: string) {
-  const shown = await app.callSettings<Results["devices:inspect"]>("inspectDevice", {
-    pairingString,
-  });
-  assert.ok(shown.is === "candidate", JSON.stringify(shown));
-  assert.deepEqual(await app.callSettings("confirmAdd", { token: shown.token }), {});
-  return shown;
+/** The text the add page holds, the page opened as the Add window does. */
+async function openEntry(app: ReturnType<typeof openApp>): Promise<string> {
+  const opened = await app.callSettings<Results["devices:entry-open"]>("openEntry");
+  assert.ok(opened.text, JSON.stringify(opened));
+  return opened.text;
 }
 
-test("a second device joins, is added and removed; a channel, a file, a refused write", {
+/** Adds the device that knocked with `code`, once `app` asks for it; gives what its page asked. */
+async function add(app: ReturnType<typeof openApp>, code: string) {
+  const shown = await devices(app, "the code asked for", (now) => now.entry?.step === "asked");
+  assert.deepEqual(await app.callSettings("addEntry", { code }), {});
+  return shown.entry?.device;
+}
+
+test("a second device is let in and removed; a channel, a file, a refused write", {
   skip,
   timeout: 600_000,
 }, async (t) => {
@@ -80,34 +86,27 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
   await first.until("paired", phase("paired"), 0, 60_000);
   await devices(first, "the first device reads its log", (now) => now.rows.length === 1);
   const values = await first.callSettings<NonNullable<Results["devices:handoff"]>>("handoff");
-  assert.equal(values.relayAddress, address);
-  assert.equal(values.relayKey, relayKey);
+  assert.deepEqual(Object.keys(values), ["person"]);
 
-  // The second joins with the values and shows its string; the relay does not know it yet.
+  // The second enters by the text and shows its code; the relay does not know it yet.
   const second = openApp(t);
   await second.launched();
+  const asked = await second.mark();
   assert.deepEqual(
-    await second.call("join", {
-      address: values.relayAddress,
-      relayKey: values.relayKey,
-      person: values.person,
-      name: "Second Mac",
-    }),
+    await second.call("enterText", { text: await openEntry(first), pasted: true }),
     {},
   );
-  const asked = await second.until(
-    "the wait for the other device",
-    (h) => phase("joining")(h) && h.value.waiting === true,
+  const coded = await second.until(
+    "the code to type",
+    (h) => phase("entering")(h) && h.value.code !== undefined,
+    asked,
   );
-  const joining = (second.heard[asked] as Heard).value as {
-    pairingString: string;
-    shortForm: string;
-  };
-
-  const shown = await add(first, joining.pairingString);
-  assert.equal(shown.name, "Second Mac");
-  assert.equal(shown.shortForm, joining.shortForm, "the two screens show one short form");
+  const shown = await add(first, (second.heard[coded] as Heard).value.code);
+  assert.ok(shown);
+  await second.until("the question", (h) => phase("entering")(h) && h.value.asking === true, asked);
+  await second.call("confirmEntry");
   await second.until("the second paired", phase("paired"), asked, 60_000);
+  await first.callSettings("leaveEntry");
   const ours = await devices(
     first,
     "the first list shows the second",
@@ -122,8 +121,7 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
   assert.deepEqual(ids(ours), ids(theirs));
   const added = ours.rows.find((row) => !row.isThisMac);
   assert.ok(added);
-  assert.equal(added.label, "Second Mac");
-  assert.equal(added.shortForm, joining.shortForm);
+  assert.equal(added.label, shown.name);
   const own = (now: DevicesState) => now.rows.filter((row) => row.isThisMac).map((row) => row.id);
   assert.deepEqual(own(theirs), [added.id], "each list marks its own Mac");
   assert.equal(own(ours).length, 1);
@@ -161,14 +159,30 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
     return (JSON.parse(stored) as { removal?: unknown }).removal === undefined;
   });
 
-  // A bot is a device of the person that a pairing string adds, made as `pardner` makes its own.
-  const botString = await pair(
-    tempDirSync("pardner-test-devices-bot-"),
-    Buffer.from(values.person, "hex"),
-    target.relay,
-    "Helper",
-  );
-  assert.equal((await add(first, botString)).kind, "bot");
+  // A bot is a device of the person that enters by a text, as `pardner setup` does.
+  let changed = () => {};
+  const entry = enterByText({
+    directory: tempDirSync("pardner-test-devices-bot-"),
+    text: await openEntry(first),
+    name: "Helper",
+    changed: () => changed(),
+  });
+  assert.ok(!("refused" in entry), JSON.stringify(entry));
+  t.after(() => entry.stop());
+  const holds = (matches: () => boolean) =>
+    new Promise<void>((resolve) => {
+      changed = () => {
+        if (matches()) resolve();
+      };
+      changed();
+    });
+  await holds(() => entry.view().code !== undefined);
+  const asks = await add(first, entryCodeText(entry.view().code as Uint8Array<ArrayBuffer>));
+  assert.equal(asks?.kind, "bot");
+  await holds(() => entry.view().asking);
+  entry.yes();
+  assert.equal(await entry.done, "added");
+  await first.callSettings("leaveEntry");
   const withBot = await devices(
     first,
     "the bot in the list",
@@ -189,7 +203,7 @@ test("a second device joins, is added and removed; a channel, a file, a refused 
     channels: { channel: string; items: unknown[] }[];
     names: unknown[];
   };
-  assert.equal(stored.version, 1);
+  assert.equal(stored.version, 2);
   assert.ok(stored.pending, "the creation is stored before it is submitted");
   const inStore = Buffer.from(made.channel, "hex").toString("base64");
   assert.deepEqual(

@@ -8,8 +8,9 @@
  * A commit posts its call at once, before any answer: a window that closes waits for none. So a name is
  * not asked about first: the protocol refuses a bad one, and the check says which it was.
  */
+
+import { codePoints } from "../../../src/protocol/shape.ts";
 import type { ArgOf, Sent } from "../../host-interface.ts";
-import { codePoints } from "../../shape.ts";
 import type { ShownProfile } from "../shared/reading/reading.ts";
 import {
   FAILED,
@@ -59,13 +60,11 @@ const same = (a: Uint8Array | string | undefined, b: Uint8Array | string | undef
 const saved = (picture: Picture | undefined, shown: ShownProfile) =>
   picture === "remove" ? shown.icon === undefined : same(picture, shown.icon);
 
-/** The line under the pane while the device cannot take a change, or its last one was not applied. */
+/** The line under the pane while the device cannot take a change. */
 export function notice(shown: ShownProfile): string | undefined {
   return syncLine(shown, {
     reading: "Reading your profile…",
     behind: "Your profile from your other devices is still being read.",
-    notApplied:
-      "Your last change to your profile was not applied. Make it again if you still want it.",
   });
 }
 
@@ -81,6 +80,8 @@ export function createProfileModel(calls: ProfileCalls) {
   // The value of each field in flight: a commit of the same one is skipped.
   let nameSent: string | undefined;
   let pictureSent: Picture | undefined;
+  // What each queued write holds, by the name of its item: a refusal names one.
+  const queued = new Map<string, Patch>();
   // Which choice of a picture is the newest: an older one that ends later is dropped.
   let choices = 0;
 
@@ -102,7 +103,10 @@ export function createProfileModel(calls: ProfileCalls) {
 
   async function finish(answer: Sent, patch: Patch): Promise<void> {
     // `queued` ends nothing: the effect does.
-    if (answer.is === "queued") return;
+    if (answer.is === "queued") {
+      queued.set(answer.name, patch);
+      return;
+    }
     const badInput = answer.is === "refused" && answer.why === "bad-input";
     if (badInput && patch.name !== undefined) {
       if (!(await calls.fits(patch.name).catch(() => true))) {
@@ -148,6 +152,21 @@ export function createProfileModel(calls: ProfileCalls) {
     get: store.get,
     subscribe: store.subscribe,
     type: (text: string) => store.put({ edited: text }),
+    /**
+     * The relay refused for good the write `item`: its field shows the profile in force, under its sentence, and the same value
+     * can be sent again. Another write in flight and an edit made since stay. An item this pane has no record of releases both.
+     */
+    refused(sentence: string, item?: string): void {
+      const patch = (item !== undefined && queued.get(item)) || {
+        ...(nameSent !== undefined && { name: nameSent }),
+        ...(pictureSent !== undefined && { picture: pictureSent }),
+      };
+      if (patch.name !== undefined && store.get().edited?.trim() === patch.name)
+        store.put({ edited: undefined });
+      release(patch, true);
+      if (item !== undefined) queued.delete(item);
+      store.put({ problem: sentence });
+    },
     /**
      * A trigger of the name's commit: Return, the field losing focus, leaving the pane, the window losing
      * focus or closing. A name equal to the shown one, or empty, drops the edit.

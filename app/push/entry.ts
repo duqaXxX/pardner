@@ -1,14 +1,14 @@
 /**
- * What the iPhone's notification extension verifies and names with, one file for each device id in
+ * What the iPhone's notification extension knows a bot by and names with, one file for each device id in
  * the app group (`entry.json`). The link writes it with `encode` of `app/codec.ts`, the extension
  * only reads it.
  */
 import type { Bytes } from "../../src/protocol/platform.ts";
-import { bytes, list, object, only, type Shape, text } from "../shape.ts";
+import { bytes, list, object, only, type Shape, text } from "../../src/protocol/shape.ts";
 
 export interface PushEntry {
   version: 1;
-  bots: { id: Bytes; signing: Bytes; name: string }[];
+  bots: { id: Bytes; name: string }[];
   channels: { id: Bytes; name: string }[];
 }
 
@@ -18,7 +18,7 @@ const names = { name: text(ANY) };
 /** The value of `entry.json` once decoded: the link and the extension check it alike. */
 export const pushEntry: Shape<PushEntry> = object({
   version: only(1),
-  bots: list(object({ id: bytes(32), signing: bytes(65), ...names }), ANY),
+  bots: list(object({ id: bytes(32), ...names }), ANY),
   channels: list(object({ id: bytes(32), ...names }), ANY),
 });
 

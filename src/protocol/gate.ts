@@ -172,6 +172,11 @@ export class Gate {
     this.#none.add(position);
   }
 
+  /** Takes back the answer "no message" of `positions`, and returns the ones that had it: they may be asked again. */
+  reopen(positions: readonly number[]): number[] {
+    return positions.filter((p) => this.#none.delete(p));
+  }
+
   /** A message of `channel` arrived live: what the relay refused of its thread is asked again. */
   arrived(channel: Bytes, position: number): void {
     if (!this.#link.readable(channel)) return;

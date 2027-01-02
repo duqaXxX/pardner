@@ -823,6 +823,7 @@ export function panelIssue(deps: FlowDeps) {
       readonly template?: { readonly file: string; readonly oid: string };
       readonly answers?: IssueAnswers;
     },
+    signal?: AbortSignal,
   ): Promise<CreatedIssue | Refusal> => {
     const title = issue.title.trim();
     const length = Array.from(title).length;
@@ -838,7 +839,8 @@ export function panelIssue(deps: FlowDeps) {
     const found = await located(deps, about, onHost);
     if ("refusal" in found) return found;
     if (length > found.host.titleLimit) return badTitle(found.host.titleLimit);
-    const run = runIn(deps, found.folder);
+    // With the signal, no command of the host runs once the request is dropped.
+    const run = { ...runIn(deps, found.folder), ...(signal !== undefined && { signal }) };
     const none = await withoutIssues(found, run);
     if (none !== null) return none;
     const made = await found.host.createIssue(

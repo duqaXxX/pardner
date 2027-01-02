@@ -126,8 +126,8 @@ final class ContextTests: XCTestCase {
         linkHost.disk.writeAtomic(dir + "/keys/kept", ascii("before"));
         var hear = (e) => events.push(e);
         var socket = linkHost.dial(
-          { host: "127.0.0.1", port: \(server.port), pin: unhex(\(quoted(server.pin))), exporterLabel: \(quoted(server.label)) },
-          { opened: () => hear("opened"), received: () => hear("received"), closed: () => hear("closed"), unpinned: () => hear("unpinned"), failed: () => hear("failed") }).socket;
+          { host: "127.0.0.1", port: \(server.port), \(server.labels) },
+          { opened: () => hear("opened"), received: () => hear("received"), closed: () => hear("closed"), failed: () => hear("failed") }).socket;
         linkHost.onNetworkUp(() => hear("up"), () => {});
         """)
         link.until("events.includes('received')")
@@ -155,8 +155,8 @@ final class ContextTests: XCTestCase {
               d.takeFolder(dir + "/other"), d.list(dir), d.exists(dir), d.lstat(dir), d.read(p),
               d.writeAtomic(p, ascii("after")), d.createExclusive(dir + "/n", dir + "/t", ascii("x")),
               d.writeAt(p, 0, ascii("after")), d.remove(p), d.removeTree(dir + "/keys"), keys.folder.sync(),
-              e.available(), e.makeSigning().is, e.excludeFromBackup(dir).is,
-              linkHost.dial({ host: "127.0.0.1", port: 1, pin: new Uint8Array(65), exporterLabel: "x" }, {}),
+              e.available(), e.makeMldsa().is, e.excludeFromBackup(dir).is,
+              linkHost.dial({ host: "127.0.0.1", port: 1, exporterLabel: "x", relayExporterLabel: "y" }, {}),
             ]);
             """).toString()
         }
@@ -187,8 +187,8 @@ final class ContextTests: XCTestCase {
         linkHost.timer(60000, () => keys);
         linkHost.onNetworkUp(() => keys, () => {});
         var socket = linkHost.dial(
-          { host: "127.0.0.1", port: \(server.port), pin: unhex(\(quoted(server.pin))), exporterLabel: \(quoted(server.label)) },
-          { opened: () => events.push("opened"), received: () => events.push("received"), closed() {}, unpinned() {}, failed() {} }).socket;
+          { host: "127.0.0.1", port: \(server.port), \(server.labels) },
+          { opened: () => events.push("opened"), received: () => events.push("received"), closed() {}, failed() {} }).socket;
         """)
         link.until("events.includes('received')")
         link.run("socket.send(ascii('x'), () => socket)")
@@ -264,7 +264,7 @@ final class ContextTests: XCTestCase {
         XCTAssertEqual(main.strings("Object.keys(mainHost.page).sort()"), ["listen", "renew", "send"])
         // With no view joined there is none to renew.
         main.run("mainHost.page.renew()")
-        XCTAssertEqual(main.strings("Object.keys(mainHost.system).sort()"), ["askNotifications", "checkedLink", "delivered", "openExternal", "removeDelivered", "scanCode", "share", "writeText"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost.system).sort()"), ["askNotifications", "checkedLink", "delivered", "openExternal", "removeDelivered", "scanCode", "writeText"])
         XCTAssertTrue(main.bool("typeof linkHost === 'undefined' && mainHost.monotonic() > 0"))
         main.run("mainHost.disk.writeAtomic(dir + '/prefs.json', ascii('{}'))")
         XCTAssertEqual(main.string("hex(mainHost.disk.read(dir + '/prefs.json').bytes)"), "7b7d")

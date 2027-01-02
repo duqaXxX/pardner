@@ -11,6 +11,7 @@ import { agentRecord, watchAgentRecord } from "../../../../src/agent/claude/agen
 import { projectKey } from "../../../../src/agent/claude/listing.ts";
 import type { AgentPanel } from "../../../../src/chat/seam.ts";
 import { openBlob } from "../../../../src/protocol/files.ts";
+import { head, rowOf } from "../../../../src/protocol/items.ts";
 import { hex } from "../../../chat/relay/relay-rig.ts";
 import { DARWIN } from "../../../relay/process-support.ts";
 import { platform } from "../../../relay/support.ts";
@@ -55,20 +56,22 @@ test("alice reads a subagent's transcript from the record on the bot's disk", DA
   /** Sends the window's request; its answer is read from the blob once the bot gives it. */
   const ask = async (have?: string) => {
     const asked = await w.r.send(
-      { to: w.r.botId, incarnation: await w.r.incarnation() },
+      { ...head("control"), to: w.r.botId, incarnation: await w.r.incarnation() },
       {
-        text: "/agent",
-        open: true,
         panel: "agent",
         about: { channel: w.channel, thread: w.thread },
         run: RUN,
         ...(have !== undefined && { have }),
       },
     );
-    const answered = async () =>
-      (await w.r.held()).messages.find(
-        (m) => m.kind === 5 && hex(m.re?.name ?? new Uint8Array()) === asked.name,
-      );
+    // The answer names the request's turn: its start names the request.
+    const answered = async () => {
+      const { messages } = await w.r.held();
+      const named = (row: string, name: string) =>
+        messages.find((m) => rowOf(m) === row && hex(m.re?.name ?? new Uint8Array()) === name);
+      const start = named("started", asked.name);
+      return start && named("control-answer", hex(start.name));
+    };
     return async () => {
       await w.b.until(async () => (await answered()) !== undefined);
       const message = await answered();

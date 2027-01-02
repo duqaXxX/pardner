@@ -7,9 +7,11 @@ import type { Inbound } from "../../../src/chat/relay/inbound.ts";
 import type { Outbox } from "../../../src/chat/relay/outbox.ts";
 import { RelayProvider } from "../../../src/chat/relay/provider.ts";
 import type { ChatError } from "../../../src/chat/seam.ts";
+import { rowOf } from "../../../src/protocol/items.ts";
 import type { Draft } from "../../../src/protocol/outbox.ts";
 import { platform } from "../../relay/support.ts";
 import { inertOrder } from "./inert-order.ts";
+import { looseTurns } from "./loose-turns.ts";
 
 const self = new Uint8Array(32).fill(7);
 const ref = { channel: "01".repeat(32), thread: "ab".repeat(32) + "cd".repeat(16) };
@@ -23,7 +25,13 @@ function setup(says: "queued" | "too-large" | "refused" | "not-queued", gate?: P
       return says;
     },
   } as unknown as Outbox;
-  const provider = new RelayProvider(self, outbox, {} as Inbound, platform, inertOrder(self));
+  const provider = new RelayProvider(
+    self,
+    outbox,
+    { ...looseTurns(self, platform, outbox) } as unknown as Inbound,
+    platform,
+    inertOrder(self),
+  );
   return { provider, drafts };
 }
 
@@ -33,7 +41,7 @@ test("the relay chat declares file upload with a 30 MB limit", () => {
   assert.equal(provider.fileLimit, 31_457_280);
 });
 
-test("share writes a file row with the file and resolves only once it is appended", async () => {
+test("share writes a text with its title and the file and resolves only once it is appended", async () => {
   let open = () => {};
   const { provider, drafts } = setup("queued", new Promise<void>((r) => (open = r)));
   let done = false;
@@ -48,8 +56,8 @@ test("share writes a file row with the file and resolves only once it is appende
   open();
   await shared;
   const [d] = drafts;
-  assert.equal(d?.kind, 1);
-  assert.deepEqual(JSON.parse(d?.content ?? "{}"), { say: "file", title: "src/a.ts" });
+  assert.equal(rowOf(d as Draft), "text");
+  assert.deepEqual(JSON.parse(d?.content ?? "{}"), { markdown: "", title: "src/a.ts" });
   assert.deepEqual(d?.thread, referenceOf(ref.thread), "the thread is the header's");
   assert.deepEqual([d?.files?.[0]?.name, [...(d?.files?.[0]?.bytes ?? [])]], ["a.ts", [1, 2, 3]]);
 });

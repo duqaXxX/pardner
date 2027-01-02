@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { alive } from "../support/processes.ts";
 import { tempDirSync } from "../support/temp.ts";
 import { MAIN, relayChild } from "./child.ts";
+import { initArgs } from "./process-support.ts";
 import { DARWIN } from "./support.ts";
 
 const CHILD = new URL("./child.ts", import.meta.url).href;
@@ -14,7 +15,7 @@ test(
   DARWIN,
   async () => {
     const dir = join(tempDirSync("pardner-test-relay-"), "relay");
-    const init = relayChild(["init", "--dir", dir]);
+    const init = relayChild(initArgs(dir));
     assert.equal(await new Promise((resolve) => init.on("close", resolve)), 0);
     const parent = spawn(
       process.execPath,

@@ -73,14 +73,19 @@ const requestRow = (ref: Ref) => `.pd-thread-row[data-request="${keyOf(ref)}"]`;
 /** A turn with a text, a failed stretch, a text, a preview, a waiting request and a running call, then a person's words. */
 function turn() {
   const talk = new Talk();
-  const first = talk.put(1, BOT, { markdown: "Looking." }, { inThread: true });
+  const first = talk.put("text", BOT, { markdown: "Looking." }, { inThread: true });
   const failed = talk.call("Bash: false", { status: "error", kind: "shell" });
-  const second = talk.put(1, BOT, { markdown: "It failed, so I write." }, { inThread: true });
+  const second = talk.put("text", BOT, { markdown: "It failed, so I write." }, { inThread: true });
   const preview = { title: "Write(a.txt)", summary: "", body: "1 one\n2 two", language: "" };
   talk.line("Write", { preview });
   const running = talk.line("Bash: sleep 60", { status: "in_progress", startedAt: START });
-  const request = talk.put(9, BOT, { title: "Allow Bash?", request: {} }, where(talk));
-  const person = talk.put(1, ALICE, { markdown: "go on" }, { inThread: true });
+  const request = talk.put(
+    "request",
+    BOT,
+    { at: 0, title: "Allow Bash?", request: {} },
+    where(talk),
+  );
+  const person = talk.put("text", ALICE, { markdown: "go on" }, { inThread: true });
   return { talk, first, failed, second, running, request, person };
 }
 
@@ -122,7 +127,12 @@ test("a segment that goes on after the owner's message has its line from its own
     const person = talk.typed("and this?");
     const at = talk.position;
     const time = START + at * 1000 + later;
-    talk.put(4, BOT, { markdown: "The second part." }, { re: [BOT, 200], inThread: true, time });
+    talk.put(
+      "piece",
+      BOT,
+      { at: 0, markdown: "The second part." },
+      { re: [BOT, 200], inThread: true, time },
+    );
     await list(page, talk);
     const row = `[data-row="a${at}"]`;
     const above = `document.querySelector(${literal(row)}).previousElementSibling`;
@@ -195,11 +205,11 @@ test("a mark on the row that opens the reply stands under the avatar, and goes w
 
 test("an answered request wears no mark", async () => {
   const talk = new Talk();
-  const request = talk.put(9, BOT, { title: "Allow?", request: {} }, where(talk));
+  const request = talk.put("request", BOT, { at: 0, title: "Allow?", request: {} }, where(talk));
   await list(page, talk);
   assert.equal(await count(".pd-turn-mark"), 1);
   const from = talk.views.length;
-  talk.put(11, BOT, { answered: true }, { re: request, inThread: true });
+  talk.put("outcome", BOT, { answered: true }, { re: request, inThread: true });
   await arrives(page, talk, from);
   await page.until("document.querySelector('.pd-turn-mark') === null");
 });
@@ -237,8 +247,13 @@ test("a text of the bot says its time alone, small and faint, clear of the words
 
 test("the time of a one-line row is within reach of the pointer, for its tooltip", async () => {
   const talk = new Talk();
-  const first = talk.put(1, BOT, { markdown: "I'll check the files first." }, { inThread: true });
-  const second = talk.put(1, BOT, { markdown: "Done." }, { inThread: true });
+  const first = talk.put(
+    "text",
+    BOT,
+    { markdown: "I'll check the files first." },
+    { inThread: true },
+  );
+  const second = talk.put("text", BOT, { markdown: "Done." }, { inThread: true });
   talk.line("Bash: sleep 60", { status: "in_progress", startedAt: START, fold: RAN });
   await list(page, talk);
   for (const row of [messageRow(first), messageRow(second)]) {
@@ -259,9 +274,9 @@ test("the time of a one-line row is within reach of the pointer, for its tooltip
 test("a bot's notice offers no time, and a text of the bot takes the row as a person's does", async () => {
   await page.resize(1400, 900);
   const talk = new Talk();
-  talk.put(1, BOT, { say: "notice", markdown: "word ".repeat(300) }, where(talk));
-  const text = talk.put(1, BOT, { markdown: "word ".repeat(300) }, { inThread: true });
-  const person = talk.put(1, ALICE, { markdown: "word ".repeat(300) }, { inThread: true });
+  talk.put("text", BOT, { say: "notice", markdown: "word ".repeat(300) }, where(talk));
+  const text = talk.put("text", BOT, { markdown: "word ".repeat(300) }, { inThread: true });
+  const person = talk.put("text", ALICE, { markdown: "word ".repeat(300) }, { inThread: true });
   await list(page, talk, { width: 1200 });
   assert.equal(await count(".pd-turn-text"), 1);
   const wide = async (selector: string) => {

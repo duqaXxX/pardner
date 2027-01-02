@@ -12,7 +12,7 @@ import { Reading } from "../../src/protocol/reading.ts";
 import { DELETION, MESSAGE, name, results, world } from "./deletion-world.ts";
 import { type Device, hold, settle } from "./session.ts";
 import { platform } from "./support.ts";
-import { keyed, signedBy } from "./world.ts";
+import { keyed, sentBy } from "./world.ts";
 
 type Of<T extends Frame["type"]> = Extract<Frame, { type: T }>;
 const only = <T extends Frame["type"]>(d: Device, type: T) =>
@@ -52,7 +52,7 @@ test("a read-light sends each message of its first pass as a stub, with the id t
     assert.ok(m.ok);
     assert.deepEqual(stub.header, encodeHeader(m.value.header));
   }
-  assert.deepEqual(d.types().slice(0, 3), ["served", "position", "seals"]);
+  assert.deepEqual(d.types().slice(0, 3), ["served", "position", "item"]);
   assert.equal(d.types().at(-1), "head");
   assert.equal(only(d, "stub").length, 2);
 });
@@ -286,7 +286,7 @@ test("a message whose got would pass 1 MiB is answered 8 and placed nowhere, and
   const header = decodeMessage(w.make.text(60).signed);
   assert.ok(header.ok);
   const text = (counter: number, characters: number) =>
-    signedBy(
+    sentBy(
       w.alice.first,
       sealMessage(
         platform,
@@ -295,8 +295,8 @@ test("a message whose got would pass 1 MiB is answered 8 and placed nowhere, and
         { files: [], content: "x".repeat(characters) },
       ),
     );
-  // A got is the type, a request, a position, an item-kind, a length and a signature around the signed bytes: 82 bytes.
-  const largest = 1_048_576 - 82;
+  // A got is the type, a request, a position, an item-kind and two lengths around the signed bytes and the signature: 22 bytes.
+  const largest = 1_048_576 - 22 - text(9000, 0).sig.length;
   const characters = largest - text(9000, 0).signed.length;
   assert.equal(text(9001, characters).signed.length, largest, "the size is linear in the content");
   const placed = w.journal.placed.length;
@@ -320,7 +320,7 @@ test("a message placed after a first pass's head reaches its device whole, a rea
   const d = await reader(w);
   const r = new Reading({
     platform,
-    relay: w.publicKey,
+    relay: w.relay,
     person: w.alice.id,
     self: w.alice.first.id,
     receiving: w.alice.first.sign.replace(/\.s$/, ".r"),

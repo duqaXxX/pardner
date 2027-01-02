@@ -15,14 +15,16 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { idKey } from "../../src/protocol/device-log.ts";
+import { Code } from "../../src/protocol/codes.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { Blobs, type Limits, type Put } from "../../src/relay/blobs.ts";
-import { Code, type Conn } from "../../src/relay/sequence.ts";
+import { erase } from "../../src/relay/erase.ts";
+import type { Conn } from "../../src/relay/sequence.ts";
 import { platform, tick } from "./support.ts";
-import { channelled, fill, type Keyed, keyed, message } from "./world.ts";
+import { channelled, DEVICE, fill, type Keyed, keyed, message, signedDeletion } from "./world.ts";
 
 const MESSAGE = 4;
+const DELETION = 6;
 const hex = (b: Bytes) => Buffer.from(b).toString("hex");
 const blobOf = (text: string) => {
   const bytes = Buffer.from(text);
@@ -38,7 +40,7 @@ async function world(limits: Partial<Limits> = {}) {
   blobs.start(w.seq);
   const folder = join(w.dir, "blobs");
   let epoch = w.open();
-  /** A device joins, which closes the epoch; the next one is opened. */
+  /** A device joins; the next epoch is opened. */
   const admit = (d: Keyed) => {
     w.join(d);
     epoch = w.open();
@@ -63,8 +65,6 @@ async function world(limits: Partial<Limits> = {}) {
   const names = () => readdirSync(folder).sort();
   return { ...w, blobs, folder, admit, session, put, stored, send, names };
 }
-type World = Awaited<ReturnType<typeof world>>;
-
 test("3.11 N2: a put is held and answered only after the round that syncs its data, and is then renamed to its id", async () => {
   const w = await world();
   const b = blobOf("one file");
@@ -281,65 +281,6 @@ test("3.11: a get gives the blob in chunks from an offset, only while a message 
   assert.deepEqual(w.blobs.get(w.a, fill(77), 0), { code: 9 });
 });
 
-/** Two builds of one bot: the first is replaced by the second. */
-async function twoBuilds(w: World) {
-  const bot = keyed("bot");
-  w.admit(bot);
-  const first = blobOf("build one");
-  const second = blobOf("build two");
-  const build = async (b: Blob, name: number, counter: number) => {
-    await w.stored(b, w.alice.conn(bot));
-    assert.equal(w.send(b, { kind: 12, name: fill(name, 16) }, bot, counter).code, Code.accepted);
-  };
-  await build(first, 1, 1);
-  await w.flush();
-  return { bot, first, second, build };
-}
-
-test("5.12: a build replaces the one before it on the relay: the replaced blob is removed by the round that holds the new build [model]", async () => {
-  const w = await world();
-  const { first, second, build } = await twoBuilds(w);
-  await build(second, 2, 2);
-  assert.equal(w.blobs.held(first.id), true, "kept until the new build is on disk");
-  await w.flush();
-  w.blobs.sweep();
-  assert.equal(w.blobs.held(first.id), false);
-  assert.equal(w.blobs.held(second.id), true);
-  assert.deepEqual(w.blobs.get(w.a, first.id, 0), { code: 9 });
-  assert.deepEqual(w.names(), [hex(second.id)]);
-});
-
-test("F2, 5.12 point 8: the blob a later build replaces goes only once that build is on disk [model]", async () => {
-  const w = await world();
-  const { bot, first, second } = await twoBuilds(w);
-  await w.stored(second, w.alice.conn(bot));
-  await w.flush();
-  w.pending.hold = true;
-  assert.equal(w.send(second, { kind: 12, name: fill(2, 16) }, bot, 2).code, Code.accepted);
-  w.blobs.sweep();
-  assert.equal(
-    w.blobs.held(first.id),
-    true,
-    "the later build is not on disk: the first is the newest there",
-  );
-  w.pending.hold = false;
-  w.pending.release?.();
-  await w.flush();
-  w.blobs.sweep();
-  assert.equal(w.blobs.held(first.id), false);
-});
-
-test("5.12: the blob of a replaced build, put again by a bot whose folder went back, is not kept [model]", async () => {
-  const w = await world();
-  const { bot, first, second, build } = await twoBuilds(w);
-  await build(second, 2, 2);
-  await w.flush();
-  w.blobs.sweep();
-  const again = w.put(first, w.alice.conn(bot), w.blobs.session());
-  assert.deepEqual(again, { code: 9, ticket: w.s.rounds.written });
-  assert.deepEqual(w.names(), [hex(second.id)]);
-});
-
 test("3.11 I4: at start a temporary file whose hash a message names is renamed in, and any other is removed", async () => {
   const w = await world();
   const named = blobOf("named by a message");
@@ -353,19 +294,6 @@ test("3.11 I4: at start a temporary file whose hash a message names is renamed i
   next.start(restarted.seq);
   assert.deepEqual(w.names(), [hex(named.id)]);
   assert.equal(next.held(named.id), true);
-});
-
-test("3.11 M4: a start removes the blob its sequence no longer wants", async () => {
-  const w = await world();
-  const { first, second, build } = await twoBuilds(w);
-  await build(second, 2, 2);
-  await w.flush();
-  const restarted = await w.restart();
-  const next = new Blobs(platform, w.s.rounds, w.s.seam, w.folder);
-  next.start(restarted.seq);
-  assert.equal(next.held(first.id), false);
-  assert.equal(next.held(second.id), true);
-  assert.deepEqual(w.names(), [hex(second.id)]);
 });
 
 test("3.11 I3: the unnamed blobs of one device, and of all, are bounded", async () => {
@@ -430,33 +358,6 @@ test("3.11: an unnamed blob is removed after 24 hours, a named one is not", asyn
   w.blobs.expire();
   assert.equal(w.blobs.held(a.id), false);
   assert.equal(w.blobs.held(b.id), true);
-});
-
-test("F2-inverse, 4b-C1: a sweep keeps a blob that a placed message, not yet on disk, wants", async () => {
-  const w = await world();
-  const { bot, first, second } = await twoBuilds(w);
-  await w.stored(second, w.alice.conn(bot));
-  await w.flush();
-  w.pending.hold = true;
-  const build = w.send(second, { kind: 12, name: fill(2, 16) }, bot, 2);
-  assert.equal(build.code, Code.accepted);
-  await tick();
-  assert.equal(
-    w.send(first, {}, w.alice.first, 1).code,
-    Code.accepted,
-    "held, so a message names it",
-  );
-  const round = w.pending.release as (() => void) | undefined;
-  w.pending.release = undefined;
-  round?.(); // the round that covers the build, not the message after it
-  await w.s.rounds.wait(build.ticket);
-  w.blobs.sweep();
-  const kept = w.blobs.held(first.id);
-  w.pending.hold = false;
-  (w.pending.release as (() => void) | undefined)?.();
-  await w.flush();
-  assert.equal(w.seq.wanted(first.id, "durable"), true, "a message on disk wants it now");
-  assert.equal(kept, true);
 });
 
 test("3.11 4b-CR1: a blob put again on a connection that held it once, after it was removed, is taken", async () => {
@@ -614,56 +515,32 @@ test("3.11 4b-CR7: a put of a held blob refreshes its age", async () => {
   assert.equal(w.blobs.held(b.id), false);
 });
 
-test("3.11 4b-C7: a held blob that a message no longer wants is gone at a put, as in the model", async () => {
-  const w = await world();
-  const { bot, first, second } = await twoBuilds(w);
-  await w.stored(second, w.alice.conn(bot));
-  await w.flush();
-  w.pending.hold = true;
-  assert.equal(w.send(second, { kind: 12, name: fill(2, 16) }, bot, 2).code, Code.accepted);
-  assert.equal(w.blobs.held(first.id), true);
-  assert.deepEqual(w.put(first, w.alice.conn(bot), w.blobs.session()), {
-    code: 9,
-    ticket: w.s.rounds.written,
-  });
-});
-
 test("3.11 4b-C6: a put that is unwanted when its round ends is gone, and its file goes", async () => {
   const w = await world();
-  const { bot, first, second } = await twoBuilds(w);
-  await w.stored(second, w.alice.conn(bot));
+  const b = blobOf("erased while it was put");
+  await w.stored(b);
+  assert.equal(w.send(b).code, Code.accepted);
   await w.flush();
-  rmSync(join(w.folder, hex(first.id))); // the file is gone: the blob is wanted and not held
+  rmSync(join(w.folder, hex(b.id))); // the file is gone: the blob is wanted and not held
   const restarted = await w.restart();
   const next = new Blobs(platform, w.s.rounds, w.s.seam, w.folder);
   next.start(restarted.seq);
-  assert.equal(next.held(first.id), false);
+  assert.equal(next.held(b.id), false);
   w.pending.hold = true;
-  const out = next.put(
-    w.alice.conn(bot),
-    next.session(),
-    first.id,
-    first.bytes.length,
-    0,
-    first.bytes,
-  );
+  const out = next.put(w.a, next.session(), b.id, b.bytes.length, 0, b.bytes);
   assert.ok(out && "done" in out);
-  const current = restarted.seq.channels.get(idKey(w.channel))?.epochs.at(-1)?.id as Bytes;
-  const m = message(
-    bot,
-    w.channel,
-    { id: current, key: fill(1) },
-    { kind: 12, name: fill(2, 16), counter: 9 },
-    [second.id],
-  );
-  assert.equal(
-    restarted.seq.submit(w.alice.conn(bot), MESSAGE, m.signed, m.sig).code,
-    Code.accepted,
-  );
+  const d = signedDeletion(w.alice.first, {
+    channel: w.channel,
+    signerPerson: w.alice.id,
+    name: fill(40, 16),
+    targets: [{ device: w.alice.first.id, name: fill(6, 16) }],
+  });
+  assert.equal(restarted.seq.submit(w.a, DELETION, d.signed, d.sig).code, Code.accepted);
+  erase({ seq: restarted.seq, journal: restarted.journal, blobs: next });
   w.pending.hold = false;
   w.pending.release?.();
-  assert.equal(await out.done, 9);
-  assert.deepEqual(w.names(), [hex(second.id)]);
+  assert.equal(await out.done, Code.gone);
+  assert.deepEqual(w.names(), []);
 });
 
 test("3.11 4b-C6: a start keeps a blob no message names, which counts as put by no device", async () => {
@@ -820,6 +697,8 @@ test("3.11 4b-C6: a put finished on a blob held meanwhile joins by and refreshes
   const w = await world();
   const other = keyed();
   w.admit(other);
+  const mac = keyed();
+  w.join(mac);
   const b = blobOf("held by the first finisher");
   await w.flush();
   const start = w.s.seam.now();
@@ -840,6 +719,10 @@ test("3.11 4b-C6: a put finished on a blob held meanwhile joins by and refreshes
   later = start + 24 * 3600 * 1000 + 1;
   w.blobs.expire();
   assert.equal(w.blobs.held(b.id), true, "the second put refreshed its age");
-  w.blobs.dropRemoved(w.extend({ kind: "remove", device: w.alice.first.id }).removed);
+  const body = { kind: "remove", device: w.alice.first.id };
+  const entry = w.alice.entry(w.log(), body, mac);
+  const gone = w.seq.submit(w.alice.conn(mac), DEVICE, entry.signed, entry.sig);
+  assert.equal(gone.code, Code.accepted);
+  w.blobs.dropRemoved(gone.removed);
   assert.equal(w.blobs.held(b.id), true, "the second putter is in by");
 });

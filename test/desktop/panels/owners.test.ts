@@ -31,21 +31,15 @@ const repository = (more: Partial<GitRepository> = {}): GitRepository => ({
   commits: [{ sha: SHA, time: 0 }],
   ...more,
 });
-let fields = 0xd0;
 /** The `work` field of the thread `thread` opens, as `bot` writes it. */
 function work(talk: Talk, told: WorkGit, thread: Ref = talk.prompt, bot = BOT): void {
-  talk.put(
-    11,
-    bot,
-    { git: told },
-    { thread, re: [bot, fields++], field: { slot: "work", senderKind: "bot" } },
-  );
+  talk.put("work", bot, { git: told }, { thread, field: { slot: "work", senderKind: "bot" } });
 }
 
 /** A thread of `bot` besides the talk's own, opened by `text` and taken. */
 function another(talk: Talk, text: string, bot = BOT): Ref {
-  const opened = talk.put(2, ALICE, { text }, { to: bot });
-  talk.put(3, bot, {}, { re: opened });
+  const opened = talk.put("prompt", ALICE, { text }, { to: bot });
+  talk.put("started", bot, {}, { re: opened });
   return opened;
 }
 
@@ -73,7 +67,12 @@ test("the thread's title is the session's own, else its opening message's first 
   work(talk, threadGit([repository()]));
   const empty = another(talk, "  \n");
   work(talk, threadGit([repository()]), empty);
-  talk.say("title", "Retry a \u202Epayment");
+  talk.put(
+    "title",
+    BOT,
+    { title: "Retry a \u202Epayment" },
+    { thread: talk.prompt, field: { slot: "title", senderKind: "bot" } },
+  );
   assert.deepEqual(titles(talk, "pull/18").sort(), ["Retry a [U+202E]payment", "Untitled session"]);
 });
 
@@ -159,7 +158,7 @@ test("no label comes of a list with no repository, of a word, or of a thread who
   assert.deepEqual(threadOwners([undefined], LIST), {});
 
   const word = new Talk();
-  word.put(5, BOT, { markdown: "", session: false }, { re: word.word(), thread: word.prompt });
+  word.word();
   const typed = word.word("/usage");
   work(word, threadGit([repository()]), typed);
   assert.deepEqual(find(word), {});
