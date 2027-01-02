@@ -1,7 +1,7 @@
 /**
  * The iPhone's notifications on the link's side (iPhone push design 5, 6, 9 and 11, keys design 7): the note key a push is
  * encrypted under, the names its extension draws (`entry.json`), `push.json`, which names the device's folder in the app
- * group, the registration the bots read, judged at each rest once the link is loaded, and the envelopes of the notifications
+ * group, the registration the bots read, judged at each rest once the link's start set is answered, and the envelopes of the notifications
  * the app shows, opened for where each one leads. A link with no push folder and codec, the Mac's, does none of it.
  */
 import { refKey } from "../../src/notification/ids.ts";
@@ -266,9 +266,9 @@ export function createPush(core: PairingCore): { handlers: Handlers<PushChannel>
   core.use({
     noteKey: currentKey,
     handle(event) {
-      // A start's first rest comes before `loaded`, and a quiet link tells no rest after it.
+      // A start's first rest comes before its start set is answered, and a quiet link tells no rest after it.
       const settled =
-        event.do === "loaded" ||
+        event.do === "settled" ||
         (event.do === "delivered" && event.views.some((view) => view.do === "rest"));
       // Not waited for: the events that follow are not held behind the outbox.
       if (settled) void judged();

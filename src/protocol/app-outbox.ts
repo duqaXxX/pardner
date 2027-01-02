@@ -279,6 +279,15 @@ export class Outbox {
     return !this.#dirty && !this.#writing && !this.#failed;
   }
 
+  /** Whether the own message named `name` is kept here until it is read back. */
+  awaits(name: Bytes): boolean {
+    const kept = [
+      ...this.#boxes.channels().flatMap((c) => this.#boxes.items(c)),
+      ...this.#boxes.names,
+    ];
+    return kept.some((i) => bytesEqual(i.name, name));
+  }
+
   // The outbox's changes come before the next flush, which runs on every call: the one place its state is read from the reading.
   /** The items of `channel` are now `items`: stored and told. */
   put(channel: Bytes, items: readonly OutboxItem[]): void {

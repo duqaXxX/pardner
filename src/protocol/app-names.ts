@@ -46,14 +46,6 @@ import type { Reading } from "./reading.ts";
 import type { Result } from "./result.ts";
 import { Told } from "./told.ts";
 
-/** What a rewind's `profile-write` carries before any was told: no profile to change, nothing pending. */
-const NO_PROFILE_WRITE: ProfileWrite = {
-  current: false,
-  behind: false,
-  base: false,
-  pending: null,
-};
-
 // Whether two pictures are the same bytes, or both none.
 const sameIcon = (a: Bytes | null | undefined, b: Bytes | null | undefined): boolean =>
   a && b ? bytesEqual(a, b) : !a && !b;
@@ -101,7 +93,7 @@ export class AppNames {
   #noteKey: NamesLink["noteKey"];
   #nameRefused = false; // the relay refused a name on this connection (messages design 10): the app writes none by itself until the next connection or incarnation
   #written = new Set<string>(); // the message names queued on this connection (4.3)
-  #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop, a rewind and any reading state but reading and rest clear it
+  #reached = false; // the reading reached rest on this connection (sections design 3.1): a push keeps it; a drop and any reading state but reading and rest clear it
   #asksBeside = true; // the `askBeside` of the tree last shown while current: what clears `#reached` leaves it
   #arrangementTold: ArrangementShown = {
     sections: null,
@@ -111,7 +103,6 @@ export class AppNames {
     behind: false,
   }; // as last told to the app
   #profileWriteTold: ProfileWrite | null = null; // as last told to the app; null until the first view after a link is made, which always tells (person profile design 4.1)
-  #rechecking = false; // a rewind began and the pass has not reached rest: the tree told stands until then (sections design 4.1)
   #arrangementRefused = false; // the same for a sidebar, a mark of its own (sections design 5)
 
   constructor({ platform, person, self, state, outbox, reading, ...o }: NamesLink) {
@@ -134,11 +125,6 @@ export class AppNames {
   /** What a prompt is sent with (#682): false only as last read while current, which this device's own change is. */
   get askBeside(): boolean {
     return this.#asksBeside;
-  }
-
-  /** Whether a rewind's pass has not reached rest: what was told stands until it does. */
-  get rechecking(): boolean {
-    return this.#rechecking;
   }
 
   /** The name of a conversation channel. */
@@ -193,19 +179,9 @@ export class AppNames {
     this.#reached = false;
   }
 
-  /** The reading reached rest: it is current, and the names shown before a rewind are checked again. */
+  /** The reading reached rest: it is current. */
   rest(): void {
     this.#reached = true;
-    this.#rechecking = false;
-    this.#shown.rested();
-  }
-
-  /** Another incarnation: the names are read again from the start, and what was told stands until the rest. */
-  rewind(): void {
-    this.connected();
-    this.#names = new Names();
-    this.#rechecking = true;
-    this.#shown.rewound();
   }
 
   /** `setName` but for its list: the message name of the pending name, or the refusal. */
@@ -396,29 +372,27 @@ export class AppNames {
     return [...this.#arrangementEffect(arrangement), ...this.#profileWriteEffect(profile)];
   }
 
-  // Once per call, the shown tree and its two flags when any differs from the last told (sections design 4.1). While a rewind's pass has not reached rest, `current` alone is told: the tree stands until the pass has read it again.
+  // Once per call, the shown tree and its two flags when any differs from the last told (sections design 4.1).
   #arrangementEffect(standing: Standing<Arrangement>): AppEffect[] {
     const behind = standing.waiting;
     const current = this.#current(standing);
     const shown = this.#shownArrangement(standing);
     const notify = notifyToggles(shown?.notify);
-    const now: ArrangementShown = this.#rechecking
-      ? { ...this.#arrangementTold, current }
-      : {
-          sections: shown
-            ? shown.sections.map(({ id, name, channels, parent }) => ({
-                id,
-                name,
-                channels: [...channels],
-                parent: parent ?? null,
-              }))
-            : null,
-          panels: shown?.panels ?? null,
-          askBeside: shown?.askBeside !== false,
-          ...(Object.keys(notify).length > 0 && { notify }),
-          current,
-          behind,
-        };
+    const now: ArrangementShown = {
+      sections: shown
+        ? shown.sections.map(({ id, name, channels, parent }) => ({
+            id,
+            name,
+            channels: [...channels],
+            parent: parent ?? null,
+          }))
+        : null,
+      panels: shown?.panels ?? null,
+      askBeside: shown?.askBeside !== false,
+      ...(Object.keys(notify).length > 0 && { notify }),
+      current,
+      behind,
+    };
     // A tree read by a pass not yet at rest may be one a newer tree overrides, so it decides nothing; while one waits for its key the value is unknown, and the bot is left to ask.
     if (current) this.#asksBeside = now.askBeside;
     else if (behind) this.#asksBeside = true;
@@ -427,18 +401,16 @@ export class AppNames {
     return [{ do: "arrangement", ...now }];
   }
 
-  // Once per call, whether a Save can go and what is pending, when any differs from the last told (person profile design 4.1). While a rewind's pass has not reached rest, `current` alone is told, as for the arrangement.
+  // Once per call, whether a Save can go and what is pending, when any differs from the last told (person profile design 4.1).
   #profileWriteEffect(standing: Standing<PersonProfile>): AppEffect[] {
     const current = this.#current(standing);
     const pending = this.#pendingProfile(standing);
-    const now: ProfileWrite = this.#rechecking
-      ? { ...(this.#profileWriteTold ?? NO_PROFILE_WRITE), current }
-      : {
-          current,
-          behind: standing.waiting,
-          base: !!(pending ?? standing.value),
-          pending: pending ? { name: pending.name, icon: pending.icon } : null,
-        };
+    const now: ProfileWrite = {
+      current,
+      behind: standing.waiting,
+      base: !!(pending ?? standing.value),
+      pending: pending ? { name: pending.name, icon: pending.icon } : null,
+    };
     const had = this.#profileWriteTold;
     const same =
       had !== null &&

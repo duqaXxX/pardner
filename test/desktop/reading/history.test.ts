@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DONE_ROWS } from "../../../app/pages/shared/reading/history.ts";
+import { DONE_ROWS, threadHeld } from "../../../app/pages/shared/reading/history.ts";
 import { taken } from "./fake-link.ts";
 import {
   ARRIVED,
@@ -201,11 +201,33 @@ test("the cover goes when the first page is answered", async () => {
   assert.equal(r.state().startEnded, true);
 });
 
-test("the cover goes at loaded when there is no channel to show", () => {
+test("the cover goes at the relay's answer when there is no channel to show", () => {
   const r = rig({ loaded: false });
   r.history.show(undefined);
   assert.equal(r.state().startEnded, false);
   r.link.reading({ is: "loaded" });
+  assert.equal(r.state().startEnded, false, "a copy with no channel says nothing of the relay's");
+  r.link.reading({ is: "settled" });
+  assert.equal(r.state().startEnded, true);
+});
+
+test("the cover goes over a copy with no channel when the relay cannot be reached", () => {
+  const r = rig({ loaded: false });
+  r.link.reading({ is: "loaded" });
+  r.link.reading({ is: "unreached" });
+  assert.equal(r.state().startEnded, true);
+});
+
+test("the cover waits for the first page of a channel the relay brings after a copy with none", async () => {
+  const r = rig({ loaded: false });
+  r.link.reading({ is: "loaded" });
+  r.link.reading(ARRIVED);
+  assert.equal(r.state().startEnded, false, "the relay has not answered");
+  r.link.reading(delivered(row(CHANNEL, 99)));
+  r.link.reading({ is: "settled" });
+  assert.equal(r.state().startEnded, false, "its first page is not answered");
+  r.history.show(CHANNEL);
+  await settle();
   assert.equal(r.state().startEnded, true);
 });
 
@@ -398,6 +420,29 @@ test("after a relay restart the shown channel is read again at loaded, and what 
   assert.equal(r.state().opened.has(CHANNEL), true);
 });
 
+test("after a launch from the copy the channel is read again at the second `loaded`, which cuts a go under way and drops no row", async () => {
+  for (const when of ["during the go", "after it"]) {
+    const r = rig({ loaded: false });
+    r.history.show(CHANNEL);
+    r.source.holdBack = when === "during the go";
+    r.link.reading({ is: "loaded" }); // the copy's
+    await settle();
+    const [asked, held] = [r.source.asked.length, positions(r) ?? []];
+    r.source.holdBack = false;
+    r.link.reading({ is: "loaded" }); // the relay's, with no restart between
+    for (const answer of r.source.held.splice(0)) answer();
+    await settle();
+    assert.ok(r.source.asked.length > asked, when);
+    assert.ok(r.rows(CHANNEL) >= 30, when);
+    assert.ok(
+      held.every((position) => positions(r)?.includes(position)),
+      when,
+    );
+    assert.equal(r.asking(KEY), false, when);
+    assert.equal(r.state().opened.has(CHANNEL), true, when);
+  }
+});
+
 // MARK: 5.4, memory
 
 test("leaving a channel drops nothing, and unticking Done drops what is at rest, sparing the threads that run or wait", async () => {
@@ -571,6 +616,44 @@ test("loadThread says no for a thread that cannot be loaded", async () => {
   const r = rig();
   r.source.outcome = "refused";
   assert.equal(await r.history.loadThread(CHANNEL, ref(50)), false);
+});
+
+// MARK: opening a thread of a search result or of a window's row
+
+test("a thread is there to open as soon as the screens hold it, whatever its page waits for [local copy design 7]", async () => {
+  const r = rig();
+  r.source.holdBack = true; // with no connection the relay answers no page
+  let there = false;
+  const waiting = threadHeld(r.store, CHANNEL, ref(120)).then(() => {
+    there = true;
+  });
+  await settle();
+  assert.equal(asks(r, threadKey(120)), 1);
+  assert.equal(there, false, "nothing of it is held");
+  await promptThread(r, false); // the copy draws it
+  await waiting;
+  assert.equal(r.asking(threadKey(120)), true, "and its page still waits");
+  await threadHeld(r.store, CHANNEL, ref(120));
+  assert.equal(asks(r, threadKey(120)), 1, "one that is held asks nothing");
+});
+
+test("a thread that no page can bring is waited for no more: its page ends without it, is refused, or the link starts over", async () => {
+  const ends: ((r: Rig) => void)[] = [
+    (r) => r.source.release(),
+    (r) => r.link.reading({ is: "reset" }),
+  ];
+  for (const end of ends) {
+    const r = rig();
+    r.source.script = () => [10, true];
+    r.source.holdBack = true;
+    const waiting = threadHeld(r.store, CHANNEL, ref(50));
+    await settle();
+    end(r);
+    await waiting;
+  }
+  const refused = rig();
+  refused.source.outcome = "refused";
+  await threadHeld(refused.store, CHANNEL, ref(50));
 });
 
 // MARK: the model's events

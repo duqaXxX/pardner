@@ -387,6 +387,10 @@ export interface Message {
   readonly modified?: number;
   /** A field message of its thread, opened or not: it holds a value of the thread and is read as no other message is. */
   readonly field?: MessageField;
+  /** A step drawn from the copy alone: its changes are on the relay, so it says no state until it is told again. */
+  readonly alone?: true;
+  /** On a thread's first message: the time of the bot's last change of a step, which the copy does not keep. */
+  readonly stepped?: number;
 }
 
 /** The reference of a message: its sender and its name. */
@@ -579,16 +583,16 @@ function readFieldTag(
 
 /**
  * A view the link delivered (`{do: "message", ...}`), or `undefined` when it is not one, and for an information item this version does
- * not know, by its topic or by a field it must not skip (a thread's field and a start are kept then, unread). `known` is the row of a
- * view whose header does not say whom it went to, which tells a prompt from a text.
+ * not know, by its topic or by a field it must not skip (a thread's field and a start are kept then, unread).
  */
-export function readMessage(view: unknown, known?: RowName): Message | undefined {
+export function readMessage(view: unknown): Message | undefined {
   if (!isRecord(view) || view.do !== "message") return undefined;
   const { position, type, topic } = view;
   const channel = readBytesId(view.channel, 32);
   const sender = readBytesId(view.sender, 32);
   const name = readBytesId(view.name, 16);
   const time = jsonNumber(view.time);
+  const stepped = jsonNumber(view.stepped);
   if (
     !Number.isSafeInteger(position) ||
     !Number.isSafeInteger(type) ||
@@ -601,7 +605,7 @@ export function readMessage(view: unknown, known?: RowName): Message | undefined
     return undefined;
   const to = readBytesId(view.to, 32);
   const closes = view.closes === true;
-  const row = known ?? rowOf({ type: type as number, topic: topic as number, closes, to });
+  const row = rowOf({ type: type as number, topic: topic as number, closes, to });
   // An information item of a topic this version does not know says nothing (messages design 11); with `closes` its header still ends
   // what it names (design 6).
   const info = isInfo({ type: type as number });
@@ -666,5 +670,8 @@ export function readMessage(view: unknown, known?: RowName): Message | undefined
     ...(panelChannel !== undefined && { panelChannel }),
     ...(answer?.modified !== undefined && { modified: answer.modified }),
     ...(field && { field }),
+    ...(view.alone === true && { alone: true }),
+    // A thread with no change of a step has 0, which is no time.
+    ...(stepped !== undefined && stepped > 0 && { stepped }),
   };
 }

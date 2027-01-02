@@ -26,7 +26,7 @@ import {
 } from "../../../src/chat/relay/store.ts";
 import { ConfigError } from "../../../src/core/port.ts";
 import { WriteAtFailed, writeAt } from "../../../src/platform-node/write-at.ts";
-import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
+import type { IndexPersist } from "../../../src/protocol/app-store.ts";
 import type { Decision } from "../../../src/protocol/bot-reader.ts";
 import { idKey } from "../../../src/protocol/device-log.ts";
 import { head } from "../../../src/protocol/items.ts";
@@ -59,7 +59,7 @@ const item = (n: number): KeptItem =>
       : { kind: 4, channel: bytes(5), header: bytes(n) };
 
 /** What the reading gives the store for the positions from `from` to `to`. */
-const reading = (from: number, to: number): AppPersist["kept"] => {
+const reading = (from: number, to: number): IndexPersist["kept"] => {
   const at = Array.from({ length: to - from }, (_, i) => from + i);
   return {
     from,

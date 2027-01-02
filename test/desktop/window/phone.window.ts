@@ -181,6 +181,27 @@ test("the list has the tiles, the sections and channels, and each waiting or run
   await clean();
 });
 
+test("with channels never read, the list says so in place of the tiles", async () => {
+  await page.load("phone.html", PHONE, { kind: "phone" });
+  await until("#root > *");
+  await page.emit("link:phase", { is: "paired" });
+  await page.emit("link:reading", { is: "unreached" });
+  await until(".pd-cover[data-done]");
+  assert.ok((await shown()).includes("Not connected. Your channels have not been read yet."));
+  assert.equal(await page.eval(`document.querySelectorAll(".phone-tile").length`), 0);
+  await page.emit("link:reading", { is: "reached" });
+  await page.emit("link:reading", { is: "loaded" });
+  await frames(page);
+  assert.equal(
+    await page.eval(`document.querySelectorAll(".phone-tile").length`),
+    0,
+    "a copy with no channel may predate the first",
+  );
+  await page.emit("link:reading", { is: "settled" });
+  await until(".phone-tile");
+  await clean();
+});
+
 test("a running session's mark is the board's arc, which stands still while its bot is offline", async () => {
   await open();
   await tap(".phone-section[aria-expanded]");
@@ -1582,7 +1603,12 @@ test("the sessions screen says it is loading, then that there is none", async ()
   await until("#root > *");
   await page.emit("link:phase", { is: "paired" });
   await page.emit("link:light", "connected");
-  await listed();
+  await page.emit("link:reading", { is: "loaded" });
+  await frames(page);
+  await until(".pd-cover:not([data-done])");
+  // With no channel the cover waits for the relay's answer, as on the Mac.
+  await page.emit("link:reading", { is: "settled" });
+  await until(".pd-cover[data-done]");
   await until('[data-screen="list"] .phone-tile');
   await tap(".phone-tile");
   await on("sessions");
@@ -2692,7 +2718,8 @@ test("each load of the page deletes what an earlier load left of its agent views
   const left = (name: number, position: number, time: number) =>
     agentExchange(request, { name, position, markdown: "Gone.", file: false, time });
   await page.emit("link:reading", arrangement([], { panels: PANELS as Hex }));
-  // The sweep reads the channel's history first.
+  // The sweep waits for the relay's answer, then reads the channel's history first.
+  await page.emit("link:reading", { is: "settled" });
   await waitFor("the Panels channel's history to be asked", async () =>
     ((await calls(page, "page")) as { channel: string }[]).some((one) => one.channel === PANELS),
   );

@@ -4,10 +4,10 @@
  * It holds one `AppLink`, the shared `Link` with what must not cross into
  * the app taken out of its effects: no epoch key, file key or log ever leaves it. Its parts
  * (`app-*.ts`) keep a state each; `AppLink` gives them the link's effects, in one order, and the calls of the app, and keeps the
- * messages held, those not yet opened, the file keys, the channels it could not read, and the profiles and usages told.
+ * messages not yet opened, the file keys, the channels it could not read, and the profiles and usages told.
  */
 
-import { Asks } from "./app-asks.ts";
+import { Asks, lotsOf } from "./app-asks.ts";
 import { Creations } from "./app-creations.ts";
 import { Deletions } from "./app-deletions.ts";
 import { Devices, recovered, recoveryIds, shapedPairing } from "./app-devices.ts";
@@ -28,7 +28,7 @@ import {
   type PushState,
   RECEIVE,
   type SearchAnswer,
-  type SearchScope,
+  type SearchAsk,
   type SendError,
   SIGN,
   type Unopened,
@@ -41,6 +41,7 @@ import { keptOf, StoreWrites } from "./app-store.ts";
 import type { ArrangeAct } from "./arrangement-act.ts";
 import type { Usage } from "./bot-state.ts";
 import { bytesEqual, sized, toHex } from "./bytes.ts";
+import type { CopyItem, CopyPort } from "./copy-port.ts";
 import type { Deletion } from "./deletion.ts";
 import { buildAdd, buildRemove } from "./device-builders.ts";
 import {
@@ -55,9 +56,8 @@ import { refKey } from "./device-reader.ts";
 import { type FieldSlot, fieldSlot } from "./fields.ts";
 import { openBlob, SEAL_OVERHEAD } from "./files.ts";
 import { encodeFrame } from "./frames.ts";
-import { type Held, isOpened } from "./gate.ts";
 import { deviceId } from "./ids.ts";
-import { rowOf, writeItem } from "./items.ts";
+import { ofNoThread, rowOf, writeItem } from "./items.ts";
 import type { ITEM, SubmitKind } from "./kinds.ts";
 import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "./labels.ts";
 import { type Effect, Link } from "./link.ts";
@@ -78,7 +78,7 @@ import type { PushRegistration } from "./push.ts";
 import type { Identity, Out, Stub } from "./reading.ts";
 import type { RecoverOptions } from "./recover.ts";
 import { fail, type Result } from "./result.ts";
-import type { SearchCandidate, SearchFilters } from "./search.ts";
+import { keyOf } from "./thread-records.ts";
 import { plausibleRange } from "./time-range.ts";
 import { Told } from "./told.ts";
 import { Usages } from "./usages.ts";
@@ -102,6 +102,8 @@ export type {
   ProfileAnswer,
   PushState,
   SearchAnswer,
+  SearchAsk,
+  SearchFilters,
   SearchScope,
   SectionShown,
   SendError,
@@ -130,15 +132,7 @@ export { makePairingProof } from "./pairing-string.ts";
 export { checkPersonName } from "./profile-rules.ts";
 export { createRecoveryKey, enterRecoveryKey, showRecoveryKey } from "./recovery.ts";
 export { readEntryCode } from "./symbols.ts";
-export type {
-  AppOutbox,
-  ArrangeAct,
-  FieldSlot,
-  OutboxView,
-  PushRegistration,
-  SearchCandidate,
-  SearchFilters,
-};
+export type { AppOutbox, ArrangeAct, FieldSlot, OutboxView, PushRegistration };
 export { EXPORTER_LABEL, RELAY_EXPORTER_LABEL };
 
 /**
@@ -156,14 +150,16 @@ export class AppLink {
   // Store writes
   #storeWrites: StoreWrites;
 
-  // Messages held, and what was told of them
+  // Messages not opened yet, and what was told of them
   // Delivered unopened, by channel and epoch, in position order: no key of their epoch yet (4.2).
   #waiting = new Map<string, { message: Message; position: number }[]>();
   // The key and size of each file of a body this run opened, by channel and blob: memory alone, rebuilt as the history is read at each launch, and never across the bridge (crypto.md 8).
-  #fileKeys = new Map<string, { key: Bytes; size: number }>();
-  #fetched = new Map<number, Held>(); // the conversation messages the relay gave, by position: from the end of the batch that asked them, or as they arrived; none of a channel in the set
+  #fileKeys = new Map<string, { key: Bytes; size: number; position: number }>();
+  #copy: CopyPort | undefined;
+  #scrubs = new Map<string, Bytes>(); // the channels a deletion was read in, or grew in, in this call: taken out of the copy at its end
+  #fillDue = false; // the start's round ended, and what the copy still lacks is not asked yet
   #comingTold = "false "; // what a page that has heard no `coming` takes: everything
-  #unreadable = new Map<string, Bytes>(); // channel -> its id: the channels whose analysis of the stubs threw since the start; memory only, emptied at the first rest of an incarnation
+  #unreadable = new Map<string, Bytes>(); // channel -> its id: the channels whose analysis of the stubs threw since the start; memory only, emptied when a start set is chosen
   #unreadableTold = ""; // the keys of the list last told as `channels-unreadable`
 
   // Profiles and usages told
@@ -193,6 +189,7 @@ export class AppLink {
 
   // Search
   #search: Search;
+  #released = new Map<string, Bytes>(); // the channels of what a search let go of, whose files' keys are looked at once the screens have what the call tells
 
   // History
   #history: History; // what the screens are told, the floors and pages, the threads' states and the start set
@@ -259,10 +256,11 @@ export class AppLink {
     const onAnswer: PartHost["onAnswer"] = (request, undo) => void this.#asked.set(request, undo);
     const get: PartHost["get"] = (...a) => this.#link.get(...a);
     const submit: PartHost["submit"] = (...a) => this.#sendKept(() => this.#link.submit(...a));
-    const channels: Pick<PartHost, "guard" | "heads" | "readable"> = {
-      guard: (channel, neutral, work) => this.#guard(channel, neutral, work),
-      heads: (channel) => this.#heads(channel),
-      readable: (channel) => this.#readable(channel),
+    const channels = {
+      guard: <T>(channel: Bytes, neutral: T, work: () => T) => this.#guard(channel, neutral, work),
+      heads: (channel: Bytes) => this.#heads(channel),
+      readable: (channel: Bytes) => this.#readable(channel),
+      panels: (channel: Bytes) => toHex(channel) === this.#names.panels,
     };
     this.#keeper = new Keeper({
       platform,
@@ -291,8 +289,10 @@ export class AppLink {
       outbox: this.#outbox,
       names: this.#names,
       keeper: this.#keeper,
-      restore: (channel, release) => this.#history.restore(channel, release),
-      heads: (channel) => this.#heads(channel),
+      restore: (channel, release) => {
+        this.#history.restore(channel, release);
+        this.#search.restore(channel);
+      },
       creations: this.#creations,
       link: this.#link,
       submit,
@@ -306,43 +306,120 @@ export class AppLink {
       note,
       onAnswer,
       advance: () => this.#history.advance(),
-      hold: (position, held) => this.#hold(position, held),
-      none: (position) => this.#history.none(position),
+      gave: (key) => this.#history.gave(key),
+      tells: (view) => this.#history.tells(view),
+      given: (key) => this.#history.given(key),
       refused: (positions) => this.#history.refused(positions),
+      refusedThread: (key, quiet) => this.#history.refusedThread(key, quiet),
+      positionsOf: (key) => this.#link.reading.fetchThread(key),
+      itemsOf: (key) => this.#link.reading.record(key)?.positions.length,
+      heldFor: (position) => this.#link.reading.heldFor(position),
+      listed: (position) => this.#link.reading.listed([position]),
     });
     this.#history = new History({
       platform,
-      self: this.#self,
       reading: this.#link.reading,
-      outbox: this.#outbox,
+      owed: this.#owed,
       asks: this.#asks,
       note,
       ...channels,
-      held: (position) => this.#fetched.get(position),
-      forget: (position) => void this.#fetched.delete(position),
-      reads: (sender, row) => !!(row === "profile" ? this.#profiles : this.#usages).of(sender),
+      copied: (key) => this.#copied(key),
+      alone: (record) => this.#copy !== undefined && !record.talk,
+      waits: () => !this.#copy || this.#link.state === "rest",
+      toFetch: () => this.#toFetch(),
+      reads: (channel, sender, row) =>
+        row === "channel-name"
+          ? this.#names.channel(channel) !== undefined
+          : !!(row === "profile" ? this.#profiles : this.#usages).of(sender),
       readAgain: () => this.#unreadable.clear(),
       atRest: () => this.#atRest(),
+      started: () => {
+        this.#fillDue = true;
+        this.#fill();
+      },
     });
     this.#search = new Search({
+      reading: this.#link.reading,
+      asks: this.#asks,
+      ...channels,
+      copied: (key) =>
+        this.#inCopy(key)?.items.map(({ position, h, body }) => this.#message(h, position, body)),
+      drops: (view) => this.#link.reading.deleted.drops(view.channel, view, view.thread),
+      waits: ({ channel, epoch, position }) =>
+        !!this.#waiting
+          .get(`${idKey(channel)} ${idKey(epoch)}`)
+          ?.some((w) => w.position === position),
+      release: (key) => this.#release(key),
+    });
+    this.#copy = o.copy?.({
       platform,
       reading: this.#link.reading,
-      get,
-      ...channels,
-      panels: () => this.#names.panels,
-      note,
+      device: this.#self,
+      relay: o.relay,
+      done: (key) => this.#history.done(key),
+      owed: this.#owed,
+      needs: ({ position, h }) =>
+        this.#history.given(keyOf(h)) ||
+        this.#asks.holds(position) ||
+        this.#link.reading.wrote(h, this.#owed),
     });
   }
 
+  /** The first call: with a copy, the screens have its conversation from here, before any relay answers (local copy design 6). */
   start(now: number): AppEffect[] {
+    const launched = this.#restored();
     // What the store held is told once, as a change would be: no call has changed it yet.
     for (const channel of this.#outbox.boxes.channels()) {
       this.#outbox.touch(channel);
       this.#deletions.restore(channel);
     }
     this.#creations.restore();
-    return this.#view(this.#link.start(now), now);
+    if (!launched) return this.#view(this.#link.start(now), now);
+    const { outs, held, from } = launched;
+    const told = outs.flatMap((out) => this.#reduce({ do: "deliver", out }));
+    this.#scrubs.clear(); // read before this start: the files hold nothing of them
+    for (const { position, h, body } of held) {
+      // A channel's and the space's newest items are read now; of a thread, its state, and the rest as it is given.
+      if (ofNoThread(h)) {
+        this.#names.see(position, h);
+        const view = body && this.#opened(h, position, body);
+        if (view) this.#notes.push({ do: "deliver", out: view });
+      } else if (body) this.#history.opened(position, h, body.content);
+    }
+    this.#devices.rest();
+    this.#history.launched(from);
+    return [...told, ...this.#view(this.#link.start(now), now)];
   }
+
+  /**
+   * The reading goes on from the copy: what that makes the link do, what the files hold and the saved point; `undefined` when it reads from
+   * the start. A copy is good only beside the signed head it is checked against, and one whose logs are not taken is erased whole (local
+   * copy design 5 and 6). A relay at fault draws nothing and erases nothing.
+   */
+  #restored(): { outs: Out[]; held: readonly CopyItem[]; from: number } | undefined {
+    const { reading } = this.#link;
+    if (!this.#copy || reading.state === "fault") return undefined;
+    const launched = reading.kept.head && this.#copy.launch();
+    if (launched) {
+      const { point, held } = launched;
+      const outs = reading.restore(point, held);
+      if (!outs.some((o) => o.do === "fault" || o.do === "update-needed"))
+        return { outs, held, from: point.position };
+    }
+    if (launched || !reading.kept.head) this.#copy.reset();
+    return undefined;
+  }
+
+  /**
+   * Saves the copy (local copy design 6): at a rest once enough is new or a save is owed, as after the first fill of a device with no
+   * copy, or now when `quitting`, as the app stops or leaves the screen. With no copy yet, only once the start set is answered. The
+   * host calls it after each event, once the store answered its `persist`. Nothing while the outbox's write waits, which goes first.
+   */
+  saveCopy(quitting = false): void {
+    if (this.#outbox.settled)
+      this.#copy?.save(this.#platform.now(), quitting, this.#history.settled);
+  }
+
   opened(conn: number, binding: Bytes, relayBinding: Bytes, now: number): AppEffect[] {
     this.#names.connected();
     this.#keeper.connected();
@@ -623,7 +700,7 @@ export class AppLink {
   /**
    * The file of a blob the relay gave, for a body of `channel` this run opened: the length is the size its body declares plus the tag and the hash is checked before the key is tried. `open-failed`
    * for another length, a hash or a key that fails: the file can no longer be read, which is no fault. `unknown` for a blob no opened body names (a launch
-   * that has not read the history, or a key map an incarnation change cleared): the app may try again.
+   * that has not read the history): the app may try again.
    */
   openFile(
     channel: Bytes,
@@ -645,6 +722,7 @@ export class AppLink {
     for (const g of this.#link.reading.deleted.grown()) {
       const d = { scope: "messages" as const, name: g.name };
       this.#deletions.cover(g.channel);
+      this.#scrubs.set(idKey(g.channel), g.channel);
       this.#notes.push(this.#erased(g.channel, d));
     }
     // A name the outbox dropped is stored before the outbox's write: by the `persist` that ends this list, or by one asked for it.
@@ -654,7 +732,9 @@ export class AppLink {
     const retried = this.#retry(); // a key that came opens what waited before the settings are read and before anything is sent
     const settings = this.#names.settings();
     // Swept at rest alone: a prefix of a pass could drop what the whole pass keeps.
-    if (this.#link.reading.state === "rest" && this.#history.loaded) this.#deletions.sweep();
+    if (this.#link.reading.state === "rest" && this.#history.settled) this.#deletions.sweep();
+    for (const channel of this.#scrubs.values()) this.#copy?.scrub(channel);
+    this.#scrubs.clear();
     if (!tail.length) {
       out.push(
         ...this.#fetch(now),
@@ -666,11 +746,12 @@ export class AppLink {
     return this.#gated(now, [
       ...out,
       ...this.#notes.splice(0),
+      ...this.#search.told(),
       ...retried,
       ...this.#told(),
       ...this.#usageTold(),
       ...this.#names.told(),
-      // the call that answers a `persist` follows at once: a rewind has reset the reading before the link is told
+      // the call that answers a `persist` follows at once
       ...(tail.length ? [] : this.#names.writeTold(settings)),
       ...this.#devices.listing(),
       ...this.#outbox.told((key, item) => this.#sender.state(key, item)),
@@ -688,13 +769,13 @@ export class AppLink {
     return !this.#unreadable.has(key);
   }
 
-  /** The one caller of `reading.headers`: a channel in the set has no stubs, so nothing analyses it again (a source test holds it). */
+  /** The one caller of `reading.stubsOf`: a channel in the set has no stubs, so nothing analyses it again (a source test holds it). */
   #heads(channel: Bytes): readonly Stub[] {
-    return this.#readable(channel) ? this.#link.reading.headers(channel) : [];
+    return this.#readable(channel) ? this.#link.reading.stubsOf(channel) : [];
   }
 
   /**
-   * Runs the analysis `work` of one channel's stubs, which keeps what it finds in locals: a throw puts the channel in the set, the gate forgets it, the link lets go of the messages it held of it, and the call
+   * Runs the analysis `work` of one channel's stubs, which keeps what it finds in locals: a throw puts the channel in the set, the history forgets what waits of it, and the call
    * answers `neutral`, so that one channel's header cannot stop the app from loading or end the connection.
    */
   #guard<T>(channel: Bytes, neutral: T, work: () => T): T {
@@ -704,9 +785,7 @@ export class AppLink {
       const key = idKey(channel);
       if (this.#readableKey(key)) {
         this.#unreadable.set(key, channel);
-        this.#history.forgetChannel(channel); // finds the channel's waiting messages by the headers held: before they go
-        for (const [position, { h }] of this.#fetched)
-          if (bytesEqual(h.channel, channel)) this.#fetched.delete(position);
+        this.#history.forgetChannel(channel);
         // The space waits for its keys by its own rule (its sections and profiles): only a conversation channel lets go.
         if (!this.#link.reading.channel(channel)?.space)
           for (const at of this.#waiting.keys())
@@ -717,19 +796,16 @@ export class AppLink {
   }
 
   /**
-   * The list as the screens get it: each message once its thread is whole (whole-threads design 4), what the threads that wait lack
-   * asked, and `coming` when it changes. A `persist` or a `write` stays last, and no `get` goes with it.
+   * The list as the screens get it: each message once its thread is whole (`History.pass`), the threads that wait for the rest of
+   * theirs asked, and `coming` when it changes. A `persist` or a `write` stays last, and no `get` goes with it.
    */
   #gated(now: number, all: AppEffect[]): AppEffect[] {
     const last = all.at(-1);
     const closing = last?.do === "persist" || last?.do === "write" ? last : undefined;
-    const { effects, lacks, urgent } = this.#history.pass(closing ? all.slice(0, -1) : all);
-    // What a `get` owes in the background of a thread that now waits goes before the rest of it.
-    this.#asks.hasten(urgent);
-    if (lacks.length) {
-      this.#asks.ask(lacks, false);
-      if (!closing) effects.push(...this.#fetch(now));
-    }
+    const { effects, asked } = this.#history.pass(closing ? all.slice(0, -1) : all);
+    for (const channel of this.#released.values()) this.#letGoFiles(channel);
+    this.#released.clear();
+    if (asked && !closing) effects.push(...this.#fetch(now));
     const { started, channels } = this.#history.waiting();
     const coming = `${started} ${channels.map(toHex).join()}`;
     if (coming !== this.#comingTold) {
@@ -746,7 +822,7 @@ export class AppLink {
     return effects;
   }
 
-  /** What a rest settles (design 4.3 point 5): at `loaded`, and at each rest after it, never at the rest of a first pass, whose space, profiles and names are stubs still. */
+  /** What a rest settles (design 4.3 point 5): once the start set is answered, and at each rest after it, never at the rest of a first pass, whose space, profiles and names are stubs still. */
   #atRest(): void {
     // Devices
     this.#devices.rest();
@@ -758,15 +834,10 @@ export class AppLink {
     this.#sender.rest((key) => this.#readableKey(key));
     // Creations
     this.#creations.rest();
-    // Profiles and usages told
-    this.#shown.rested();
-    this.#usageShown.rested();
   }
 
   #reduce(fx: Effect): AppEffect[] {
     if (fx.do === "close") this.#names.unreached(); // the link ended its connection itself: a deadline, a bad frame
-    if (fx.do === "answer" && this.#search.owns(fx.request))
-      return this.#search.answered(fx.request, fx.code);
     if (fx.do === "answer") {
       const undo = this.#asked.get(fx.request);
       if (undo) {
@@ -781,65 +852,49 @@ export class AppLink {
     if (fx.do !== "deliver") return [fx];
     const out = fx.out;
     if (out.do === "incarnation") this.#sender.served(out.incarnation);
-    if (out.do === "incarnation" && out.changed) {
-      // The Reading rewinds and every position comes again (design 4.2, 5).
+    if (out.do === "incarnation" && (out.changed || out.restarted)) {
+      // Another start of the relay: what was sent to the one before is not pending.
       // Sending
       this.#sender.rewind();
       // Creations
       this.#creations.rewind();
-      // Messages held
-      this.#waiting.clear();
-      this.#fileKeys.clear(); // the history is read again and opens each body once more
-      this.#fetched.clear();
-      // History
-      this.#history.rewind();
-      // Asks
-      this.#asks.rewind();
-      // Search
-      this.#search.rewind();
+      // History: what the relay refused
+      this.#history.retry();
       // Keeper
       this.#keeper.rewind();
-      // Profiles and usages told
-      // A bot shown before is checked again once the pass reaches rest, and told `null` only if the new sequence names it nowhere.
-      this.#profiles = new Profiles();
-      this.#usages = new Usages();
-      this.#shown.rewound();
-      this.#usageShown.rewound();
-      // Names, the sidebar's tree and the profile write
-      this.#names.rewind();
     }
     if (["refused", "put-back", "fault", "give-back"].includes(out.do)) this.#names.unreached();
     if (out.do === "rest") {
-      if (this.#history.loaded) this.#atRest();
+      // Local copy design 3: the threads the reading holds in part are asked whole.
+      for (const key of out.fetch ?? [])
+        this.#asks.askThread(key, {
+          quiet: (this.#copy && this.#history.forCopy(key)) || undefined,
+        });
+      if (this.#history.settled) this.#atRest();
       else this.#history.rested();
+      this.#fill();
     }
-    if (out.do === "deletion") return this.#read(out.channel, out.deletion);
-    // A search's message is the search's, never the screens' (design 3.2): routed by its request before `#heard` can take it for a page's.
-    if (out.do === "message" && out.request !== undefined && this.#search.owns(out.request))
-      return this.#search.found(out, out.request);
+    if (out.do === "deletion") {
+      this.#scrubs.set(idKey(out.channel), out.channel);
+      return this.#read(out.channel, out.deletion);
+    }
     return out.do === "message" ? this.#heard(out) : [{ do: "deliver", out }];
   }
 
   /**
-   * A message the reading gave: its views go where its position was asked, held with the batch's until the batch is answered (5.2); with no
-   * batch the link has it at once. The gate says when the screens are told it.
+   * A message the reading gave: its views are kept with the batch that asked it until that is answered (5.2), else told now. The
+   * history says when the screens have them.
    */
   #heard(out: Extract<Out, { do: "message" }>): AppEffect[] {
+    const { position, request } = out;
     // A `get` cut by a dropped connection is asked again whole: a message of it already heard is not heard twice.
-    if (this.#asks.wasHeard(out.position)) return [];
+    if (this.#asks.wasHeard(position, request)) return [];
     const views = this.#take(out);
     const h = out.message.header;
     if (this.#link.reading.channel(h.channel)?.space) return views;
-    const held = { h, opened: views.some(isOpened) };
-    if (this.#asks.hear(out.position, held, views)) return [];
-    this.#hold(out.position, held);
-    this.#history.arrived(h.channel, out.position);
+    if (this.#asks.hear(position, request, h, views)) return [];
+    this.#history.arrived(h);
     return views;
-  }
-
-  /** Keeps a message the screens are told of, but one of a channel that cannot be read. */
-  #hold(position: number, held: Held): void {
-    if (this.#readable(held.h.channel)) this.#fetched.set(position, held);
   }
 
   #take(out: Extract<Out, { do: "message" }>): AppEffect[] {
@@ -859,13 +914,12 @@ export class AppLink {
     }
     if (key) return this.#open(out.message, out.position, key, false);
     const at = `${idKey(h.channel)} ${idKey(h.epoch)}`;
-    this.#waiting.set(at, [
-      ...(this.#waiting.get(at) ?? []),
-      { message: out.message, position: out.position },
-    ]);
+    // One let go and asked again waits once.
+    const others = (this.#waiting.get(at) ?? []).filter((w) => w.position !== out.position);
+    this.#waiting.set(at, [...others, { message: out.message, position: out.position }]);
     // The space and a spare are no conversation: no view of theirs reaches the screen (personal space design 2.3).
     if (this.#link.reading.channel(h.channel)?.space) return [];
-    return [{ do: "deliver", out: this.#message(out.message, out.position, undefined, false) }];
+    return [{ do: "deliver", out: this.#message(h, out.position, undefined) }];
   }
 
   /** Whether a prompt written now is to be asked about when another thread is at work beside it (#682). False only from this device's pending change, or from an arrangement read by a reading that has reached rest in this run with no tree waiting for its key; a dropped connection keeps it. */
@@ -873,28 +927,34 @@ export class AppLink {
     return this.#names.askBeside;
   }
 
-  /** Whether the start set is answered and the rest duties run (design 4.3 point 5): `loaded` tells it once, and again after a relay restart's asking again. */
+  /** Whether the screens have what the start shows (design 4.3 point 5): the start set is answered, or the copy gave it. */
   get loaded(): boolean {
     return this.#history.loaded;
   }
 
   /**
-   * The floor of `channel`, or of its thread `root`: every message of it at or above is held (design 5.2, 5.3), a field message apart, which comes with
-   * its root (thread fields design 6 point 6); the head at the start while no page moved it. The app reads it to choose where a drop goes up to.
-   * With `open`, the floor of the channel read without its `Done` threads (channel view paging design, V1), computed from the headers at each
-   * read and never stored: after the newest loose message the relay has not answered, 0 when every one is answered.
+   * The floor of `channel`, or of its thread `root`: the screens hold every message of it at or above, each thread whole (local copy
+   * design 7). It is the place after the newest message, no field, of the threads not given, 0 with none. A page passes a thread the copy lacks, which
+   * the relay then gives: the floor goes below it, no lower than 1 until it is given. It goes up at a reading from the
+   * start, at a drop, to just above what went, and where a launch from the copy has its start set answered. A live message of a thread
+   * below it does not move it up while that thread is on its way, nor does what came while the app was closed until then. The app reads
+   * it to choose where a drop goes up to. With `open`, of the channel read without its `Done` threads (channel view paging design, V1): of
+   * those with no state alone, since every thread not `Done` is given at the start.
    */
   floor(channel: Bytes, root?: Reference, open?: boolean): number {
     return this.#history.floor(channel, root, open);
   }
 
   /**
-   * Asks the next page of `channel`, or of the thread rooted at `root` (design 5.2, 5.3): the newest 100 of its messages below the floor that
-   * are not held, field messages apart (thread fields design 6 point 6), each with the whole of its thread (whole-threads design 4), in ascending
-   * `get`s. A thread's page asks all that the thread lacks, so it says nothing older is left. Its messages are told together when its last `get` is
-   * answered, then the `page` effect, whose `done` says so. The floor moves down to the page's lowest message then, and to 0 when nothing older is
-   * left. A drop asked while it is in flight is the caller's to avoid. With `open`, a page of the channel read without its `Done` threads
-   * (V1): the newest 100 loose messages not answered. It moves no floor, that one being read from the headers.
+   * Asks the next page of `channel` (local copy design 5 and 7): its newest threads that are not given until their messages, fields apart,
+   * reach 100, each whole. It stops above the first one that left the copy or is of controls alone, where the copy ends (design 11); when
+   * that is the newest, the page ends with the relay's answer. Those the copy can draw fill it and are told at once, and the page ends. One
+   * it should hold and lacks is asked of the relay beside them and told when it is answered. With none the copy can draw, the page is of
+   * those it lacks and ends with the relay's answer, or at once where the relay cannot be waited for and the screens hold something below. The `page` effect comes after what it
+   * told, and its `done` says that nothing older is left and nothing is still to come of a page. A thread's page, with `root`, tells at once
+   * what the copy holds of a thread the screens do not have, and asks the relay for the whole of it, unless nothing of it is lacking. A drop asked
+   * while a page is in flight is the caller's to avoid. With `open`, a page of the channel read without its `Done` threads (V1): of those
+   * with no state.
    */
   page(channel: Bytes, now: number, root?: Reference, open?: boolean): PageAnswer {
     const page = this.#history.page(channel, root, open);
@@ -902,78 +962,66 @@ export class AppLink {
   }
 
   /**
-   * Lets go of what `channel` holds below `upTo` (design 5.4; the space is refused as `page` refuses it) and makes `upTo` its floor, or leaves the
-   * floor where it is when that is higher: the messages leave this link's `#waiting` and file keys and the list of them is given back for the
-   * screens to drop. A thread stays or goes whole (whole-threads design 4). One stays that is open by the stubs, named working or not `done`,
-   * one in `keep` (the roots the screens show running or waiting), one with a message being asked, and one with a message held at or above
-   * `upTo`. A message whose `get` is in flight is not held yet and stays, with its file keys. Asking the pages again delivers them again.
-   * The loose messages at or above the floor of the channel read without its `Done` threads stay too (channel view paging design, V2). With
-   * no `upTo` it takes all else it may, and the floor goes above the newest message, so that the next page starts there.
+   * Lets go of what `channel` holds below `upTo` (design 5.4; the space is refused as `page` refuses it): the messages leave this link's
+   * `#waiting` and file keys, and the list of them is given back for the screens to drop. A thread stays or goes whole. One stays that is
+   * open by its record, named working or not `Done`, one in `keep` (the roots the screens show running or waiting), one being asked, and
+   * one whose newest item is at or above `upTo`. So do those with no state that the channel read without its `Done` threads reached (channel
+   * view paging design, V2). With no `upTo` it takes all else it may. The next pages bring what went again.
    */
   drop(channel: Bytes, upTo?: number, keep: readonly Reference[] = []): Reference[] {
-    const staying = this.#history.staying(channel, upTo, keep);
-    if (!staying) return [];
-    const { to, stays } = staying;
-    const k = idKey(channel);
-    const gone: Reference[] = [];
-    const dropped = new Set<number>();
-    for (const [position, { h }] of this.#fetched) {
-      if (stays.has(position) || !bytesEqual(h.channel, channel)) continue;
-      this.#fetched.delete(position);
-      this.#history.remove(position);
-      dropped.add(position);
-      gone.push({ device: h.sender, name: h.name });
-    }
-    // A message heard into a batch still open is told and held at its end, with its files: its keys stay.
-    const held = [...this.#fetched.values(), ...this.#asks.heard()];
-    const used = new Set<string>();
-    for (const { h } of held)
-      if (bytesEqual(h.channel, channel)) for (const b of h.blobs) used.add(`${k} ${idKey(b)}`);
-    for (const key of this.#fileKeys.keys())
-      if (key.startsWith(`${k} `) && !used.has(key)) this.#fileKeys.delete(key);
+    const dropped = this.#history.drop(channel, upTo, keep);
+    if (!dropped) return [];
+    const { gone, threads } = dropped;
+    this.#copy?.dropped(threads);
+    this.#letGoWaiting(gone);
+    this.#letGoFiles(channel);
+    return [...gone.values()];
+  }
+
+  /** What a search fetched of the thread of the record `key` goes, its texts being read, unless the screens have it or the copy keeps it. */
+  #release(key: string): void {
+    const record = this.#link.reading.record(key);
+    if (!record || this.#history.given(key) || (this.#copy && !record.left)) return;
+    this.#copy?.dropped([key]);
+    this.#letGoWaiting(new Set(record.positions));
+    this.#released.set(idKey(record.channel), record.channel);
+  }
+
+  /** The messages at the positions `gone` wait for no key any more. */
+  #letGoWaiting(gone: Pick<ReadonlySet<number>, "has">): void {
     for (const [at, list] of this.#waiting) {
-      const rest = list.filter((w) => !dropped.has(w.position));
+      const rest = list.filter((w) => !gone.has(w.position));
       if (rest.length) this.#waiting.set(at, rest);
       else this.#waiting.delete(at);
     }
-    this.#history.dropped(channel, to);
-    return gone;
+  }
+
+  /** The keys of the files of `channel` that the screens do not hold go. */
+  #letGoFiles(channel: Bytes): void {
+    const k = idKey(channel);
+    // A message heard into a batch still open is told at its end, with its files: its keys stay.
+    const held = [...this.#history.holds(channel), ...this.#asks.heard()];
+    const used = new Set<string>();
+    for (const h of held)
+      if (bytesEqual(h.channel, channel)) for (const b of h.blobs) used.add(`${k} ${idKey(b)}`);
+    for (const key of this.#fileKeys.keys())
+      if (key.startsWith(`${k} `) && !used.has(key)) this.#fileKeys.delete(key);
   }
 
   /**
-   * The messages a search opens (search design 3.1), newest first: of the conversation channels (never the space or the Panels channel the sections name),
-   * or of one channel (`channel`), or of the thread rooted at `root` in it. `not-ready` before `loaded`, `bad-input` for a channel nobody read, the space or the Panels channel, a
-   * root with no member or a root without its channel.
+   * The next batch of the search `run` (local copy design 8), told as a `found`: of a run not seen before the first, of the threads of its
+   * scope as they are now. The copy is read at once, batch by batch, and nothing is asked of the relay for it. Then, with `older`, the
+   * threads it lacks are asked whole, about one `get` of them at a time, behind what the screens ask: with no connection the batch waits
+   * for one. The screens are told nothing of them, and the link keeps their texts alone, for the next runs, until `searchStop`, or until
+   * a deletion read takes them.
+   * `bad-input`: a channel nobody read, the space, the Panels channel, a root with no thread or with no channel.
    */
-  searchCandidates(
-    scope: SearchScope,
-    filters: SearchFilters,
-    _now: number,
-  ): SearchCandidate[] | "not-ready" | "bad-input" {
+  searchOpen(run: number, ask: SearchAsk, now: number): SearchAnswer {
     if (!this.#history.loaded) return "not-ready";
-    return this.#search.candidates(scope, filters);
+    return this.#search.open(run, ask) ?? { effects: this.#view([], now) };
   }
 
-  /**
-   * How many channels of `scope` a search skipped because they are in the unreadable set: the channels of the scope a search may open, or 0 or 1 for one channel and
-   * for a thread in it. Asked after `searchCandidates`, so that a channel that analysis put in the set counts.
-   */
-  searchUnreadable(scope: SearchScope): number {
-    return this.#search.unreadable(scope);
-  }
-
-  /**
-   * Opens a batch of a search's candidates (design 3.2): 1 to 256 positions, each a stub the reading holds, asked ascending whatever order they come in; each message the
-   * relay gives comes out as a `found` effect with `run`, the end of the batch as the `found` with `done`. One batch of a run at a time (`busy`); a batch of another run replaces
-   * the old run's, whose `get` in flight stays asked and its answers are discarded. A positions list with a stub of any channel the candidates do not list (the space, its spares, the Panels channel, a deleted channel) is `bad-input`, and so is a run number
-   * below the highest seen, or that one once stopped (a stopped run never comes back).
-   */
-  searchOpen(run: number, positions: readonly number[], now: number): SearchAnswer {
-    if (!this.#history.loaded) return "not-ready";
-    return this.#search.open(run, positions) ?? { effects: this.#view([], now) };
-  }
-
-  /** Stops `run` when it is the current one (design 3.5): its waiting batch is dropped, and the answers of the `get` in flight are discarded. */
+  /** The search closes, when `run` is the current one: it ends, a batch asked tells nothing, and the texts of older threads go. */
   searchStop(run: number): void {
     this.#search.stop(run);
   }
@@ -984,21 +1032,14 @@ export class AppLink {
    */
   #fetch(now: number): AppEffect[] {
     const sent: Effect[] = [];
-    let flying = this.#asks.flying + this.#search.flying; // the search's one get in flight takes a slot of the window until its answer, a stopped run's too
-    flying += this.#asks.send(now, false, flying, sent);
-    // The search's one batch goes after every page ask (design 3.5), and before the background's: the line above leaves a page's unsent only for a full window or a link not ready, which stop the search's too.
-    // It goes only when no search get is in flight, a stopped run's included, so a page waits behind one search get at most however fast the runs change.
-    const went = this.#search.send(now, flying, sent);
-    if (went === "refused")
-      return [...sent.flatMap((fx) => this.#reduce(fx)), ...this.#search.end(true)];
-    flying += went;
-    this.#asks.send(now, true, flying, sent);
+    const { flying } = this.#asks;
+    const went = this.#asks.send(now, false, flying, sent);
+    this.#asks.send(now, true, flying + went, sent);
     return sent.flatMap((fx) => this.#reduce(fx));
   }
 
   // The waiting messages whose epoch key is now held, by epoch and in position order; one that does not open under it is dropped. One a batch holds
-  // and has not told yet is told opened with the batch, in place of its unopened view, as that view was told: new, or again for a message the
-  // screens held. A message the screens hold unopened is told again, opened.
+  // and has not told yet is told opened with the batch, in place of its unopened view. A message the screens hold unopened is told again, opened.
   #retry(): AppEffect[] {
     const fx: AppEffect[] = [];
     for (const [at, list] of this.#waiting) {
@@ -1009,10 +1050,7 @@ export class AppLink {
       for (const { message, position } of list) {
         const opened = this.#open(message, position, key, true);
         if (!opened.length) continue;
-        if (this.#asks.reopen(position, opened)) continue;
-        const held = this.#fetched.get(position);
-        if (held) held.opened = true;
-        fx.push(...opened);
+        if (!this.#asks.reopen(position, opened)) fx.push(...opened);
       }
     }
     return fx;
@@ -1020,36 +1058,95 @@ export class AppLink {
 
   // A message opened now for the first time; delivered again only when it reads (`again`).
   #open(message: Message, position: number, key: Bytes, again: boolean): AppEffect[] {
-    const body = openMessage(this.#platform, key, message);
-    // Told before the returns below, which a body that does not open may take: it is waited for no longer.
-    if (!body.ok) this.#names.take(position, message.header, body);
-    if (again && !body.ok) return [];
-    // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
-    const { channel, sender, name, re, thread } = message.header;
-    if (again && this.#link.reading.deleted.hides(channel, { sender, name, re }, thread)) return [];
-    if (body.ok)
-      for (const f of body.value.files) {
-        // The first body to name a blob in a channel keeps it: a later body cannot swap the key under a file shown.
-        const at = `${idKey(message.header.channel)} ${idKey(f.blob)}`;
-        if (!this.#fileKeys.has(at)) this.#fileKeys.set(at, { key: f.fileKey, size: f.size });
-      }
-    const view = this.#message(message, position, body.ok ? body.value : undefined, again);
     const h = message.header;
+    const body = openMessage(this.#platform, key, message);
+    if (!body.ok) {
+      // Told though it does not open: it is waited for no longer.
+      this.#names.take(position, h, body);
+      if (again || this.#link.reading.channel(h.channel)?.space) return [];
+      return [{ do: "deliver", out: this.#message(h, position, undefined) }];
+    }
+    // A message that waited for its key may have been covered by a deletion read since (design 3.6 point 1).
+    if (again && this.#link.reading.hides({ h })) return [];
+    const stub = this.#copy && this.#link.reading.pointStub(position);
+    if (stub) this.#copy?.took(keyOf(h), [{ ...stub, body: body.value }]);
+    const view = this.#opened(h, position, body.value);
+    return view ? [{ do: "deliver", out: view }] : [];
+  }
+
+  /** What an opened body says to the parts that read it, whether the relay or the copy gave it, and its view for the screens: none of the space's. */
+  #opened(h: MessageHeader, position: number, body: MessageBody): MessageView | undefined {
+    for (const f of body.files) {
+      // The first body to name a blob in a channel keeps it, by its place, since the newest thread is opened first: a later body cannot swap the key under a file shown.
+      const at = `${idKey(h.channel)} ${idKey(f.blob)}`;
+      if (position < (this.#fileKeys.get(at)?.position ?? Number.POSITIVE_INFINITY))
+        this.#fileKeys.set(at, { key: f.fileKey, size: f.size, position });
+    }
     const r = this.#link.reading;
     // A profile comes from the person's space alone: a spare is of the same class and is read as a message (design 2.3).
     const home = r.space();
-    if (body.ok && rowOf(h) === "profile" && home && bytesEqual(h.channel, home)) {
-      this.#profiles.take(position, h, body.value.content);
+    if (rowOf(h) === "profile" && home && bytesEqual(h.channel, home)) {
+      this.#profiles.take(position, h, body.content);
       this.#shown.touch(h.sender);
     }
-    if (body.ok) this.#history.opened(position, h, body.value.content);
+    this.#history.opened(position, h, body.content);
     // A usage comes from the person's space alone too (paged-history design 4.8).
-    if (body.ok && rowOf(h) === "usage" && home && bytesEqual(h.channel, home)) {
-      this.#usages.take(position, h, body.value.content);
+    if (rowOf(h) === "usage" && home && bytesEqual(h.channel, home)) {
+      this.#usages.take(position, h, body.content);
       this.#usageShown.touch(h.sender);
     }
-    if (body.ok) this.#names.take(position, h, body);
-    return r.channel(h.channel)?.space ? [] : [{ do: "deliver", out: view }];
+    this.#names.take(position, h, { ok: true, value: body });
+    return r.channel(h.channel)?.space ? undefined : this.#message(h, position, body);
+  }
+
+  /**
+   * What the copy holds of the thread of the record `key`, for the screens, less what the deletions read since hide; `whole` when it lacks
+   * nothing of the record. Of a thread whose steps it lacks the first message says when a step last changed.
+   * `undefined` also when it lacks a message it keeps: one the relay gave by itself, as a thread's state, makes no thread.
+   */
+  #copied(key: string): { views: MessageView[]; whole: boolean } | undefined {
+    const r = this.#link.reading;
+    const held = this.#inCopy(key);
+    const record = r.record(key);
+    if (!held || !record) return undefined;
+    const { items, whole } = held;
+    const views = items.flatMap(({ position, h, body }) => {
+      if (r.hides({ h })) return [];
+      return (body ? this.#opened(h, position, body) : this.#message(h, position, undefined)) ?? [];
+    });
+    const [first, ...rest] = views;
+    if (whole || !first || !record.stepped) return { views, whole };
+    return { views: [{ ...first, stepped: record.stepped }, ...rest], whole };
+  }
+
+  /** The messages the copy holds of the thread of the record `key`, and whether nothing of it is lacking; `undefined` when it lacks one it keeps. */
+  #inCopy(key: string): { items: CopyItem[]; whole: boolean } | undefined {
+    const r = this.#link.reading;
+    const items = this.#copy?.thread(key);
+    const record = r.record(key);
+    if (!items || !record) return undefined;
+    const held = new Set(items.map((x) => x.position));
+    const lacks = record.positions.filter((p) => !held.has(p) && !r.erased(p));
+    return lacks.some((p) => r.copies(p)) ? undefined : { items, whole: lacks.length === 0 };
+  }
+
+  // Whether the own message of a name is in the outbox until it is read back.
+  #owed = (name: Bytes): boolean => this.#outbox.awaits(name);
+
+  /** What the device wants for the copy and was not given, its own messages that wait to be read back with it (local copy design 4). */
+  #toFetch(): readonly number[] {
+    const { reading } = this.#link;
+    return reading.point({ owed: this.#owed, has: (p) => reading.passed(p) })?.toFetch ?? [];
+  }
+
+  /**
+   * The first fill (local copy design 6): what the copy still lacks is asked behind all else, the newest first and with nothing told of it,
+   * once the start's round said which threads are `Done`, so that the old ones leave before. It waits for a rest when the reading has no point.
+   */
+  #fill(): void {
+    if (!this.#fillDue || !this.#copy?.leave(this.#platform.now())) return;
+    this.#fillDue = false;
+    this.#asks.askLots(lotsOf(this.#toFetch().toReversed()), () => this.#copy?.filled(), true);
   }
 
   // A deletion of `scope` made here, and the screens told of it (design 3.1, 3.8).
@@ -1077,17 +1174,12 @@ export class AppLink {
     const covered =
       d.scope === "channel" ? [] : this.#link.reading.deleted.members(channel, d.name);
     const names = new Set(covered.map(refKey));
-    const hit = (h: MessageHeader) =>
+    const hit = (h: Pick<MessageHeader, "channel" | "sender" | "name">) =>
       bytesEqual(h.channel, channel) &&
       (d.scope === "channel" || names.has(refKey({ device: h.sender, name: h.name })));
-    // Its `got` was taken and is covered now: the position stays answered, with no message.
-    for (const [position, { h }] of this.#fetched)
-      if (hit(h)) {
-        this.#fetched.delete(position);
-        this.#history.none(position);
-      }
     this.#history.erase(hit);
     this.#asks.erase(hit);
+    this.#search.erase(channel);
     return { do: "deliver", out: { do: "deletion", channel, scope: d.scope, covered } };
   }
 
@@ -1109,13 +1201,14 @@ export class AppLink {
 
   /**
    * What this device's push registration and the iPhone's entry are made from (iPhone push design 5.2, 6): `undefined` unless
-   * the link is at rest and `loaded`, since before that it holds no name and no registration of its own.
+   * the link is at rest and its start set is answered, which `settled` says at every start: before that it holds
+   * no name and no registration of its own, or those of the copy, which may be old.
    */
   pushState(): PushState | undefined {
     const r = this.#link.reading;
     const space = r.space();
     const generation = generationOf(r.devices);
-    if (!space || !generation || !this.#history.loaded) return undefined;
+    if (!space || !generation || !this.#history.settled) return undefined;
     if (this.#link.state !== "rest" || !r.sendable) return undefined;
     return {
       ...this.#names.push(),
@@ -1146,14 +1239,14 @@ export class AppLink {
   }
 
   /**
-   * Whether the person's space has something on its way on this connection: the reading to rest and `loaded`, or a message of
+   * Whether the person's space has something on its way on this connection: the reading to rest and the start set, or a message of
    * the space submitted and not answered. What waits its turn behind either goes after it; `false` when nothing will.
    */
   spaceMoving(): boolean {
     const state = this.#link.state;
     if (state === "proving" || state === "reading") return true;
     if (state !== "rest") return false;
-    if (!this.#history.loaded) return this.#asks.flying > 0;
+    if (!this.#history.settled) return this.#asks.flying > 0;
     const space = this.#link.reading.space();
     return !!space && this.#sender.busy(space);
   }
@@ -1187,8 +1280,8 @@ export class AppLink {
    */
   #flush(now: number): AppEffect[] {
     const r = this.#link.reading;
-    // Nothing before `loaded`: the read-backs of the start set come first, so that a store gone back sends no copy it could have read back (4.3 point 3).
-    if (!this.#history.loaded || !r.sendable || !this.#outbox.settled) return [];
+    // Nothing before the start set is answered: its read-backs come first, so that a store gone back sends no copy it could have read back (4.3 point 3).
+    if (!this.#history.settled || !r.sendable || !this.#outbox.settled) return [];
     this.#names.write();
     if (!this.#outbox.settled) return [];
     const sent: Effect[] = [];
@@ -1214,9 +1307,8 @@ export class AppLink {
       .map(({ id: bot, value }) => ({ do: "profile", bot, profile: value }));
   }
 
-  // Once per call, each bot whose shown usage changed in it (4.8): a usage that no longer reads or names none is `null`. While a rewind's pass has not reached rest, none is told: a pass reads an older usage before the newer one, and the shown value stands until it has read them all.
+  // Once per call, each bot whose shown usage changed in it (4.8): a usage that no longer reads or names none is `null`.
   #usageTold(): AppEffect[] {
-    if (this.#names.rechecking) return [];
     return this.#usageShown
       .changes(
         (bot) => this.#usages.of(bot),
@@ -1225,13 +1317,8 @@ export class AppLink {
       .map(({ id: bot, value }) => ({ do: "usage", bot, usage: value }));
   }
 
-  #message(
-    message: Message,
-    position: number,
-    body: MessageBody | undefined,
-    again: boolean,
-  ): MessageView {
-    const h = message.header;
+  // The history says whether the screens hold it already (`again`).
+  #message(h: MessageHeader, position: number, body: MessageBody | undefined): MessageView {
     // Thread fields design 7: the pages have no field name of their own, so a field message's view carries its slot and its sender's kind of device.
     const slot = fieldSlot(h);
     const r = this.#link.reading;
@@ -1254,7 +1341,7 @@ export class AppLink {
       blobs: h.blobs,
       files: body?.files.map(({ blob, size, type, name }) => ({ blob, size, type, name })),
       text: body?.content,
-      again,
+      again: false,
       ...(slot && { field: { slot, ...(kind && { senderKind: kind }) } }),
     };
   }

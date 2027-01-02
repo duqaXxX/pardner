@@ -10,6 +10,10 @@ export type LogWord =
   | LinkStoreNote
   | "store-write-failed"
   | "outbox-write-failed"
+  /** The copy's folder was not taken: this connection has none. */
+  | "copy-not-opened"
+  /** The copy of a removed device, or a part of it, is still there. */
+  | "copy-not-erased"
   | "dial-failed"
   | "relay-other-key"
   /** The link ended its own connection: a deadline, a frame it does not take. */

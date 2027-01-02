@@ -9,7 +9,7 @@ import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { arrangementLine } from "../shared/sentences.ts";
 import { host } from "./host.ts";
 import { ChoiceRow, Notes, Pane, YesNoRow } from "./pane.tsx";
-import { arrangementActs, reading, storePref, usePrefs } from "./source.ts";
+import { arrangementActs, reading, storePref, useLink, usePrefs } from "./source.ts";
 
 const APPEARANCES = [
   ["System", "System"],
@@ -39,7 +39,8 @@ function AskBeside() {
   const arrangement = useReadingValue(reading, (state) => state.arrangement);
   const { askBeside, current } = arrangement;
   const problem = useSyncExternalStore(acts.subscribe, acts.problem);
-  const line = arrangementLine(arrangement, "settings");
+  const { light } = useLink();
+  const line = arrangementLine(arrangement, "settings", light);
   return (
     <>
       <YesNoRow

@@ -154,7 +154,7 @@ final class ContextTests: XCTestCase {
             JSON.stringify([
               d.takeFolder(dir + "/other"), d.list(dir), d.exists(dir), d.lstat(dir), d.read(p),
               d.writeAtomic(p, ascii("after")), d.createExclusive(dir + "/n", dir + "/t", ascii("x")),
-              d.writeAt(p, 0, ascii("after")), d.remove(p), d.removeTree(dir + "/keys"), keys.folder.sync(),
+              d.remove(p), d.removeTree(dir + "/keys"), keys.folder.sync(),
               e.available(), e.makeMldsa().is, e.excludeFromBackup(dir).is,
               linkHost.dial({ host: "127.0.0.1", port: 1, exporterLabel: "x", relayExporterLabel: "y" }, {}),
             ]);
@@ -162,7 +162,7 @@ final class ContextTests: XCTestCase {
         }
         let ended: [String: Any] = ["is": "failed", "code": "ENDED"]
         let step = { (step: String) -> [String: Any] in ["is": "failed", "step": step, "code": "ENDED"] }
-        let expected: [Any] = [["is": "not-opened", "code": "ENDED"], ended, false, ended, step("open"), ended, step("write"), step("open"), ended, ended, ended, false, "fault", "fault", ["is": "failed"]]
+        let expected: [Any] = [["is": "not-opened", "code": "ENDED"], ended, false, ended, step("open"), ended, step("write"), ended, ended, ended, false, "fault", "fault", ["is": "failed"]]
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(after.utf8)) as? NSArray, expected as NSArray)
         XCTAssertEqual(try String(contentsOfFile: harness.path("keys/kept"), encoding: .utf8), "before")
         XCTAssertFalse(FileManager.default.fileExists(atPath: harness.path("other")))
@@ -259,8 +259,8 @@ final class ContextTests: XCTestCase {
     func testTheMainHostHoldsWhatTheMainHalfNeeds() throws {
         let (harness, main) = try forked()
         XCTAssertEqual(main.value("mainHost.info") as? [String: String], ["data": harness.dir, "set": "dev", "version": "1.2.3", "build": "7", "deviceName": "iPhone"])
-        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["list", "read", "remove", "removeTree", "writeAtomic"])
-        XCTAssertEqual(main.strings("Object.keys(mainHost).sort()"), ["disk", "forkLink", "info", "monotonic", "onNotifications", "onPresent", "onReadable", "onReturn", "onTap", "page", "system", "timer"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost.disk).sort()"), ["list", "read", "remove", "removeTree", "takeFolder", "writeAtomic"])
+        XCTAssertEqual(main.strings("Object.keys(mainHost).sort()"), ["disk", "forkLink", "info", "monotonic", "onLeave", "onNotifications", "onPresent", "onReadable", "onReturn", "onTap", "page", "system", "timer"])
         XCTAssertEqual(main.strings("Object.keys(mainHost.page).sort()"), ["listen", "renew", "send"])
         // With no view joined there is none to renew.
         main.run("mainHost.page.renew()")
@@ -278,6 +278,22 @@ final class ContextTests: XCTestCase {
         harness.shell.returned()
         main.until("events.length === 3")
         XCTAssertEqual(main.strings("events"), ["return", "readable", "return"])
+    }
+
+    func testTheLeaveReachesTheMainContextAndEndsWhenItSaysSo() throws {
+        let (harness, main) = try forked()
+        let done = Recorder<String>()
+        harness.shell.left { done.append("no listener") }
+        waitUntil("nothing to wait for") { done.all == ["no listener"] }
+        main.run("var over; mainHost.onLeave((done) => { events.push('leave'); over = done; })")
+        harness.shell.left { done.append("saved") }
+        main.until("events.length === 1")
+        XCTAssertEqual(done.all, ["no listener"], "the context has not said so yet")
+        main.run("over()")
+        waitUntil("it is done") { done.all == ["no listener", "saved"] }
+        main.end()
+        harness.shell.left { done.append("ended") }
+        waitUntil("an ended context is not waited for") { done.all.last == "ended" }
     }
 
     func testTheMainHostSaysAPhoneThatCanScan() throws {

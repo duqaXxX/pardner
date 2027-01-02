@@ -1,6 +1,6 @@
 /**
  * The link's files on this Mac (`LinkHost.disk`), with `node:fs`. A write's `protection` and
- * `excludeFromBackup` are the phone's; every whole write is flushed, `durable: false` included.
+ * `excludeFromBackup` are the phone's; a whole write is flushed, `durable: false` included, unless it is `refetchable` too.
  */
 import {
   closeSync,
@@ -22,7 +22,6 @@ import type { Disk } from "../../app/link/host.ts";
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
 import { writeFileAtomic } from "../../src/platform-node/key-file.ts";
 import { writeAll } from "../../src/platform-node/write-all.ts";
-import { type WriteAtFailed, writeAt } from "../../src/platform-node/write-at.ts";
 
 // `O_EXLOCK` of macOS's `open(2)`, as `src/core/lock.ts` takes it: `flock(LOCK_EX | LOCK_NB)` on the
 // descriptor, which the kernel drops when the process dies. Node has no `flock`.
@@ -138,9 +137,10 @@ export function nodeDisk(owner: number | undefined = process.getuid?.()): Disk {
         closeSync(fd);
       }
     },
-    writeAtomic(path, bytes) {
+    writeAtomic(path, bytes, options) {
       try {
-        writeFileAtomic(path, bytes);
+        const flush = options?.durable !== false || !options.refetchable;
+        writeFileAtomic(path, bytes, { flush });
       } catch (error) {
         return error instanceof RenamedOnly ? { is: "not-flushed" } : failed(error);
       }
@@ -171,14 +171,6 @@ export function nodeDisk(owner: number | undefined = process.getuid?.()): Disk {
       }
       unlinkQuietly(temporary);
       return { is: "ok" };
-    },
-    writeAt(path, offset, bytes) {
-      try {
-        return { is: writeAt(path, offset, bytes) };
-      } catch (error) {
-        const { step, cause } = error as WriteAtFailed;
-        return { ...failed(cause), step };
-      }
     },
     remove(path) {
       try {

@@ -47,7 +47,7 @@ The functions of this page:
 - The channel on screen is the one chosen, else the one with the lowest id. A deletion of the chosen one moves the
   choice to the one above; a reconnection does not move it.
 - A launch opens on the [sessions board](desktop-requests.md). A window opened on a channel or a thread, by the menu bar
-  panel or a notification, shows that instead, and with no channel the window says `No channels yet`.
+  panel or a notification, shows that instead, and with no channel the window says so, as below.
 - The channel you last had on screen on this Mac is stored as one id in the settings file of the person in use, and
   each Mac has its own. A launch reads it behind the board: the start cover waits for that channel's first
   page, or for the first page of the one with the lowest id when the pairing no longer holds it or the settings are not
@@ -56,7 +56,8 @@ The functions of this page:
 - A channel's row is 26 points high with 2 points between rows. A section's header is 24 points high with 2 points
   under it. A subsection starts 2 points under what precedes it, and a top-level section 8 points under the one before.
 - With no channel the window says `No channels yet`, with what to do next once the device list is read
-  and no channel is being made.
+  and no channel is being made. While the relay has not said which channels there are, and the copy holds none, it
+  says instead `Not connected. Your channels have not been read yet.` or, once connected again, `Reading your channels…`.
 - The row at the foot shows the person's picture and name, or `Set your name`, and after the name what waits for
   the other persons of the app, if anything. A picture is drawn only when it is a PNG or a JPEG, and every name
   reaches the page as text.
@@ -77,7 +78,7 @@ The functions of this page:
 The dot beside `Pardner` in the top bar takes its word from `link:light`: `Connected`, `Reconnecting…` (also before the first
 event), `Not connected` or `Other relay key`. When the link's process ends and is started again, a paired
 window keeps its frame, with no cover, and the dot at `Reconnecting…`; the channel list empties and the window
-says `No channels yet` until the new connection has read the channels again.
+says `Reading your channels…` until the copy or the new connection gives the channels.
 
 While the app and the relay cannot work together, the tooltip and the label say [why, and which to update](../setup/updating.md#what-a-release-declares),
 after the word and as plain text (`Connected. <sentence>`, `Reconnecting… <sentence>`), and a connected dot turns amber.
@@ -167,9 +168,11 @@ a place of its own.
 ### Details
 
 Once paired, the logo and a spinner cover the whole window until the first page of the channel shown is answered and
-every thread that is not `Done` has arrived, or the start is read and there is no channel, or no read will end. A thread
+every thread that is not `Done` and has a bot in it has arrived, or the start is read and there is no channel, or no read will end. A thread
 the relay refuses to send does not hold the cover: its channel keeps a spinner in place of its counts. A relay that accepts a
-request for the first page or for a thread's messages and never answers it does hold the cover. It fades in 0.2 s and does not come back while
+request for the first page or for a thread's messages and never answers it does hold the cover. The cover does not wait
+for the relay for what the [copy on this Mac](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
+draws, so it can go with no answer. It fades in 0.2 s and does not come back while
 the page lives; a page that is loaded again covers itself again.
 
 ## The Electron app says when the relay answers with another key and offers to pair again

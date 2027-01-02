@@ -125,11 +125,12 @@ function Notice({ message }: { message: Message }) {
   );
 }
 
-const Indented = ({ children }: { children: ReactNode }) => (
+/** What hangs on the text's column. */
+export const Indented = ({ children }: { children: ReactNode }) => (
   <div className="pd-thread-indent">{children}</div>
 );
 
-/** What hangs on the text's column: a step of an open fold also under its guide line. */
+/** A step of an open fold hangs there under its guide line. */
 const Held = ({ step, children }: { step: true | undefined; children: ReactNode }) => (
   <Indented>
     <StepGuide step={step}>{children}</StepGuide>

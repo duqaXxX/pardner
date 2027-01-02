@@ -478,6 +478,18 @@ test("a queued prompt says so, and one whose bot is offline says that", async ()
   assert.deepEqual(await texts(`${messageRow(second)} .pd-note`), ["Queued"]);
 });
 
+test("with no connection one line says that the details of the copy's steps are on the relay", async () => {
+  const talk = session();
+  talk.line("Run the tests", { status: "in_progress" }, { alone: true });
+  const said = ".pd-thread-rows > .pd-thread-indent > .pd-note";
+  await list(page, talk, { light: "unreached" });
+  assert.deepEqual(await texts(said), [
+    "Not connected. The details of the steps are on the relay.",
+  ]);
+  await list(page, talk);
+  assert.deepEqual(await texts(said), []);
+});
+
 // MARK: one row at a time
 
 test("a streamed part renders one row", async () => {

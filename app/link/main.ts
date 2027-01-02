@@ -51,7 +51,7 @@ export function serveLink(host: LinkHost, codec?: Codec, device: Device = "Mac")
         if (message.is === "call") await answer(message);
         else if (message.is === "network-up") pairing.networkUp();
         else {
-          await pairing.stop();
+          await pairing.stop(message.erasing);
           post({ is: "stopped" });
         }
       });

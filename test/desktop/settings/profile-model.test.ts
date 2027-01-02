@@ -109,12 +109,17 @@ test("the field shows the shown name until edited, and an edit stays over a rena
 });
 
 test("the lines the device state gives", () => {
-  assert.equal(notice(standing("Ada", { current: false })), "Reading your profile…");
+  assert.equal(notice(standing("Ada", { current: false }), "connected"), "Reading your profile…");
   assert.equal(
-    notice(standing("Ada", { current: false, behind: true })),
+    notice(standing("Ada", { current: false, behind: true }), "connected"),
     "Your profile from your other devices is still being read.",
   );
-  assert.equal(notice(standing()), undefined);
+  assert.equal(notice(standing(), "connected"), undefined);
+  assert.equal(
+    notice(standing("Ada", { current: false }), "unreached"),
+    "Not connected. Your profile can be changed once connected.",
+  );
+  assert.equal(notice(standing(), "unreached"), undefined, "a profile that is current");
 });
 
 test("the mark shows the chosen picture, then the profile's, and none once removed", async () => {

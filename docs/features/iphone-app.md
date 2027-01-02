@@ -75,6 +75,10 @@ The functions of this page:
 - At a launch the screen takes the app's ground colour, light or dark, and the logo and a spinner
   cover it until the list is read, or until the link
   says no read will end.
+- The phone keeps [an encrypted copy of the recent conversation](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection),
+  as the Mac does, so the list and the conversation are there at a launch and with no connection. It saves once its first load
+  is done, and what is new as you leave the app. Its files cannot be read while the phone is locked.
+  With no connection, and channels the relay never listed, the list says `Not connected. Your channels have not been read yet.`
 
 ## The iPhone app shows a channel and a thread, and writes and stops there
 
@@ -87,15 +91,19 @@ The functions of this page:
 
 - A channel's header has the Electron app's
   [status filter](desktop-conversation.md#the-electron-apps-channel-shows-the-threads-of-the-statuses-you-tick):
-  `Active`, `To verify` and `To publish` are ticked at each launch, and the channel's `Done` threads
-  are not downloaded while `Done` is not ticked, unless the sessions screen or a thread you open from
-  it asks for them. Such a thread does not tick its status for its channel, unlike one opened from
-  the Electron app's board.
+  `Active`, `To verify` and `To publish` are ticked at each launch, and the channel does not load its
+  `Done` threads while `Done` is not ticked, unless the sessions screen or a thread you
+  open from it asks for them. Such a thread does not tick its status for its channel, unlike one opened from the
+  Electron app's board. The phone's [copy](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
+  downloads the `Done` threads of the last 90 days all the same, and a `Done` thread that gets a new message is loaded
+  and stays hidden.
 - A thread draws the Electron app's rows. The finished steps between two texts of a bot are
   [one summary line](replies.md#the-finished-steps-between-two-texts-of-the-bot-are-one-summary-line-read-1-file-ran-1-shell-command-with-the-icons-of-their-kinds-which-a-click-opens-into-a-row-for-each-step),
   and a tap on a step's row opens what
   [a click opens there](replies.md#a-click-on-a-calls-row-opens-what-the-call-was-given-and-what-it-said-closed-until-then),
   under the row. All a failed hook printed opens in a sheet.
+- A step that comes from the phone's copy of the conversation alone, and the line with no connection, are
+  [those of the Electron app's thread](desktop-thread.md#the-electron-apps-thread-column-lists-the-opening-message-and-the-replies-by-day).
 - A tap on the step that launched an agent of one of your own bots shows the
   [agent's view](desktop-thread.md#the-electron-app-shows-an-agents-transcript-in-the-threads-place)
   in the thread's place, following the agent while it runs. `‹` goes back one level, to the agent

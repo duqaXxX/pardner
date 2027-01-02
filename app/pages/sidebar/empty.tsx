@@ -2,11 +2,12 @@
 import { emptyHint } from "./model/tree.ts";
 import "./sidebar.css";
 
-/** `No channels yet`, with what to do next once that is known. */
+/** `No channels yet`, with what to do next once that is known; `unread`, in its place, while the channels were never read. */
 export function EmptyWindow({
   ready,
   hasBot,
   creating,
+  unread,
 }: {
   /** The device list is read. */
   ready: boolean;
@@ -14,7 +15,15 @@ export function EmptyWindow({
   hasBot: boolean;
   /** A channel is being made. */
   creating: boolean;
+  /** `unreadChannelsLine`. */
+  unread?: string | undefined;
 }) {
+  if (unread !== undefined)
+    return (
+      <div className="pd-empty">
+        <p>{unread}</p>
+      </div>
+    );
   const hint = emptyHint({ devicesRead: ready, hasBot, creating });
   return (
     <div className="pd-empty">

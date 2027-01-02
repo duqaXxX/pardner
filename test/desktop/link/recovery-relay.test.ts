@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
+import { encode } from "../../../app/codec.ts";
 import type { DevicesState, Events, Phase, RecoveryStep } from "../../../app/host-interface.ts";
 import { Hub } from "../../../app/link/hub.ts";
 import { openStores } from "../../../app/link/stores.ts";
@@ -20,9 +21,8 @@ import { RelayProcess } from "../../support/scripted-device/relay-process.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { until } from "./driver-rig.ts";
 
-/** The link as its process makes it, with the real connection. */
-function link() {
-  const data = join(tempDirSync("pardner-test-recovery-relay-"), "data");
+/** The link as its process makes it, with the real connection, over `data`: a new folder unless given. */
+function link(data = join(tempDirSync("pardner-test-recovery-relay-"), "data")) {
   const said: ToMain[] = [];
   const hub = new Hub((message) => said.push(message));
   const { pairing, table } = createLink({
@@ -36,6 +36,9 @@ function link() {
   });
   const told = <E extends keyof Events>(event: E) =>
     said.flatMap((m) => (m.is === "event" && m.event === event ? [m.payload as Events[E]] : []));
+  /** Whether the pages were told something of the reading that holds `words`. */
+  const shows = (words: string) =>
+    told("link:reading").some((reading) => encode(reading).includes(words));
   const list = () => told("link:devices").at(-1) as DevicesState;
   const wait = (matches: () => boolean, what: string) =>
     until(matches, 60, () => `${what}: ${JSON.stringify(pairing.core.phase())}`);
@@ -53,7 +56,7 @@ function link() {
     assert.ok(key);
     return formatRecoveryKey(key);
   };
-  return { pairing, table, told, list, wait, phase, step, shownKey };
+  return { data, pairing, table, told, shows, list, wait, phase, step, shownKey };
 }
 
 test("a second Mac recovers with the key, removes the first, takes a new key and ends done", {
@@ -63,6 +66,7 @@ test("a second Mac recovers with the key, removes the first, takes a new key and
   t.mock.method(console, "error", () => {});
   const first = link();
   const second = link();
+  const offline = link(second.data);
   try {
     const target = await relay.open();
     assert.ok(target.secret, "the fresh relay gave no enrolment secret");
@@ -91,6 +95,7 @@ test("a second Mac recovers with the key, removes the first, takes a new key and
         channels.at(-1)?.creating === undefined
       );
     }, "the channel is not created at the relay");
+    await first.wait(() => first.shows("docs"), "the relay does not hold its name");
     await first.pairing.stop();
 
     await second.pairing.launch();
@@ -129,9 +134,18 @@ test("a second Mac recovers with the key, removes the first, takes a new key and
       "the first device is still listed as active",
     );
     assert.equal(second.list().rows.length, 2);
+
+    // The copy is the new keys' own: a launch with the relay down shows what the recovery opened.
+    await second.wait(() => second.shows("docs"), "the recovery opens the past");
+    await second.pairing.stop();
+    await relay.close();
+    await offline.pairing.launch();
+    await offline.wait(() => offline.told("link:relay").at(-1)?.reachable === false, "no dial");
+    assert.ok(offline.shows("docs"), "the channel of the epoch the recovery key opened");
   } finally {
     await first.pairing.stop();
     await second.pairing.stop();
+    await offline.pairing.stop();
     await relay.close();
   }
 });

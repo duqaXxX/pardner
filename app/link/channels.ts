@@ -13,7 +13,6 @@ import type { Queued, RelayConnection } from "./connection.ts";
 import {
   arrangeAct,
   bytesOf,
-  hostCandidate,
   profilePatch,
   referenceOf,
   searchFilters,
@@ -39,7 +38,6 @@ export type ChannelsChannel =
   | "history:page"
   | "history:floor"
   | "history:drop"
-  | "search:candidates"
   | "search:open"
   | "search:stop";
 
@@ -164,22 +162,12 @@ export function createChannels(core: PairingCore): Channels {
         core.connection()?.drop(bytesOf(channel), upTo, keep.map(referenceOf)) as
           | Promise<undefined>
           | undefined,
-      "search:candidates": async ({ scope, from, since }) => {
-        const connection = core.connection();
-        if (!connection) return ENDED;
-        const found = await connection.searchCandidates(
-          searchScope(scope),
-          searchFilters(from, since),
-        );
-        return found.is === "candidates"
-          ? {
-              is: found.is,
-              list: found.list.map(hostCandidate),
-              ...(found.unreadable !== undefined && { unreadable: found.unreadable }),
-            }
-          : found;
-      },
-      "search:open": ({ run, positions }) => core.connection()?.searchOpen(run, positions) ?? ENDED,
+      "search:open": ({ run, query, scope, from, since, older }) =>
+        core.connection()?.searchOpen(run, query, {
+          scope: searchScope(scope),
+          ...searchFilters(from, since),
+          older,
+        }) ?? ENDED,
       "search:stop": ({ run }) =>
         core.connection()?.searchStop(run) as Promise<undefined> | undefined,
     },

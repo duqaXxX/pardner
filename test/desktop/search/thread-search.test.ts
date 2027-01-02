@@ -20,10 +20,7 @@ function make() {
   const host = new FakeHost();
   const reading = fakeReading();
   const waits = new ManualClock();
-  const main = createMainSearch(
-    { host, reading, clock: new ManualClock(), now: () => 1000 },
-    waits,
-  );
+  const main = createMainSearch({ host, reading, now: () => 1000 }, waits);
   const { search, field: top, thread, results } = main;
   const r = () => results.snapshot();
   const s = () => search.snapshot();
@@ -153,8 +150,7 @@ test("the panel's list of the top bar's run is no row's: an opening from it has 
 // Escape and the close button
 
 test("Escape closes the dropdown, then the row, which closes the search and keeps the chip", async () => {
-  const { thread, search, r, host } = make();
-  host.list = { is: "candidates", list: [] };
+  const { thread, search, r } = make();
   thread.open(IN_THREAD);
   thread.field.setText("needle");
   thread.field.returnPressed();

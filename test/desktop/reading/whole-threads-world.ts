@@ -18,7 +18,7 @@ import {
 import { toHex } from "../../../src/protocol/bytes.ts";
 import { type FieldValue, fieldDraft } from "../../../src/protocol/fields.ts";
 import { decodeFrame, type Frame } from "../../../src/protocol/frames.ts";
-import type { AppEffect } from "../../../src/protocol/index.ts";
+import type { AppEffect, AppLinkOptions } from "../../../src/protocol/index.ts";
 import { head } from "../../../src/protocol/items.ts";
 import { spaceNonce } from "../../../src/protocol/member-log.ts";
 import {
@@ -201,9 +201,16 @@ export interface Coming {
   channels: Set<string>;
 }
 
-/** An app on the world's wire: the link, what the relay owes it and the app's fold of what it was told. */
-export function appScreens(w: World, over: { heard?: (s: Screens, fx: AppEffect[]) => void } = {}) {
-  const r = rig(w.s, {}, w.app);
+/** An app on the world's wire: the link, made with `options`, what the relay owes it and the app's fold of what it was told. */
+export function appScreens(
+  w: World,
+  over: {
+    heard?: (s: Screens, fx: AppEffect[]) => void;
+    options?: Partial<AppLinkOptions>;
+    on?: Platform;
+  } = {},
+) {
+  const r = rig(w.s, over.options ?? {}, w.app, over.on);
   r.answering(false);
   const x = {
     rig: r,

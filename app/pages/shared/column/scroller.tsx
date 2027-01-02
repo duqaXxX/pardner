@@ -11,15 +11,27 @@ import { Component, createRef, type MouseEvent, type ReactNode } from "react";
 import type { Hex } from "../reading/ids.ts";
 import { firstMark } from "../rows/found.ts";
 import { atEnd, follows } from "./follow.ts";
-import { REVEAL_INPUTS, type Reveal, type RevealRequest, TOP } from "./reveal.ts";
+import { onReaderInput, onRevealInput } from "./reader-input.ts";
+import { type Reveal, type RevealRequest, TOP } from "./reveal.ts";
 import { holdSelection, keptSelection } from "./selection.ts";
 import "./column.css";
+
+/** The row a request stands at. */
+interface Place {
+  readonly key: string;
+  /** The row is the one asked for, and not the nearest to it. */
+  readonly exact: boolean;
+}
 
 export interface ScrollerProps {
   channel: Hex;
   /** The keys of the rows drawn, oldest first, each its element's `data-row`. */
   keys: readonly string[];
   reveal?: Reveal | undefined;
+  /** Where the message `request` names stands in what is drawn now: none while no row is drawn. */
+  aimed?: (Place & { readonly request: RevealRequest }) | undefined;
+  /** Told when the reader's input ends the hold of a row: the list finds the row of a message no more. */
+  onLetGo?: (() => void) | undefined;
   /**
    * How many of the rows in view are read before a commit, the first of them still drawn after it being held: more than one where the
    * rows above can take a row's key away, as older calls that join a thread's fold do. 1 by default.
@@ -38,8 +50,6 @@ interface Kept {
   /** Puts the selection back. */
   readonly selection?: (() => void) | undefined;
 }
-
-const LISTEN = { capture: true, passive: true } as const;
 
 const end = (list: Element): number => list.scrollHeight - list.clientHeight;
 
@@ -62,15 +72,15 @@ export class Scroller extends Component<ScrollerProps> {
   private lastTop = 0;
   /** The end as the size observer last read it. */
   private lastEnd = 0;
-  /** The key of the row the list holds at its top. */
-  private revealing: string | undefined;
-  /** The row held is a search's hit: the words marked in it come into view too. */
-  private searched = false;
+  /** The request whose row the list holds at its top, and where that row stood when it was last told of. */
+  private revealing: { readonly request: RevealRequest; landed?: Place } | undefined;
   /** A click has just opened something: the end is read again once it is drawn. */
   private opened = false;
   private sizes: ResizeObserver | undefined;
   private unsubscribe: (() => void) | undefined;
   private release: (() => void) | undefined;
+  /** Stops listening for the reader's input, which ends the hold of a row. */
+  private unlisten: (() => void) | undefined;
 
   override componentDidMount() {
     const list = this.list.current as HTMLDivElement;
@@ -112,7 +122,7 @@ export class Scroller extends Component<ScrollerProps> {
     this.sizes?.disconnect();
     this.unsubscribe?.();
     this.release?.();
-    for (const input of REVEAL_INPUTS) removeEventListener(input, this.letGo, LISTEN);
+    this.unlisten?.();
   }
 
   private drawn(): HTMLElement[] {
@@ -174,26 +184,38 @@ export class Scroller extends Component<ScrollerProps> {
     this.lastEnd = end(list);
   }
 
-  /** Starts to hold the row of `request` at the top. One the list does not draw is let be, and its asker is not told. */
+  /** Starts to hold the row of `request` at the top. A row the list does not draw is let be, and its asker is not told; a message's is waited for. */
   private show(request: RevealRequest | undefined) {
-    const row = request && this.row(request.root);
-    if (!request || !row) return;
-    this.revealing = request.root;
-    this.searched = request.words !== undefined;
+    if (!request || (request.root !== undefined && !this.row(request.root))) return;
+    this.revealing = { request };
     this.following = false;
-    for (const input of REVEAL_INPUTS) addEventListener(input, this.letGo, LISTEN);
+    this.unlisten?.();
+    this.unlisten =
+      request.root === undefined ? onReaderInput(this.letGo) : onRevealInput(this.letGo);
     this.toRow();
-    request.landed?.(row);
+  }
+
+  /** Where the row held stands now: a message's, where the list last found it. */
+  private place(): Place | undefined {
+    if (!this.revealing) return undefined;
+    const { request, landed } = this.revealing;
+    if (request.root !== undefined) return { key: request.root, exact: true };
+    const { aimed } = this.props;
+    return aimed?.request === request ? aimed : landed;
   }
 
   private toRow() {
-    if (this.revealing === undefined) return;
+    const place = this.place();
+    const row = place && this.row(place.key);
+    if (!this.revealing || !place || !row) return;
     const list = this.list.current as HTMLDivElement;
-    const row = this.row(this.revealing);
-    if (!row) return;
+    const { request, landed } = this.revealing;
     list.scrollTop += under(row, list);
-    if (this.searched) this.toMark(this.revealing);
+    if (request.words !== undefined) this.toMark(place.key);
     this.lastTop = list.scrollTop;
+    if (landed?.key === place.key && landed.exact === place.exact) return;
+    this.revealing.landed = { key: place.key, exact: place.exact };
+    request.landed?.(row, place.exact);
   }
 
   /**
@@ -215,6 +237,8 @@ export class Scroller extends Component<ScrollerProps> {
   private readonly clicked = ({ target }: MouseEvent) => {
     const button = (target as Element).closest("[data-opens]");
     if (!button) return;
+    // A click may come with no press before it, as VoiceOver's does.
+    if (this.revealing) this.letGo();
     // Opening keeps the reader where they are. A close may leave them at the end with no scroll to say so: the end is read
     // again once drawn, either way.
     if (button.getAttribute("aria-expanded") === "false") this.following = false;
@@ -223,11 +247,13 @@ export class Scroller extends Component<ScrollerProps> {
 
   private readonly letGo = () => {
     const list = this.list.current as HTMLDivElement;
-    for (const input of REVEAL_INPUTS) removeEventListener(input, this.letGo, LISTEN);
+    this.unlisten?.();
+    this.unlisten = undefined;
     this.revealing = undefined;
     this.following = atEnd(list.scrollTop, end(list));
     this.lastTop = list.scrollTop;
     this.lastEnd = end(list);
+    this.props.onLetGo?.();
   };
 
   private readonly scrolled = () => {

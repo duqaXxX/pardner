@@ -133,7 +133,7 @@ export function createMainHalf<W extends MainWindows>(
     drafts.phase({ is: "unpaired" });
     dropped?.();
     await written;
-    await forked?.stop();
+    await forked?.stop(true);
     await exited(forked);
   }
 

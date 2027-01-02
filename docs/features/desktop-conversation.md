@@ -18,6 +18,7 @@ The functions of this page:
 - [The Electron app's channel shows the threads of the statuses you tick](#the-electron-apps-channel-shows-the-threads-of-the-statuses-you-tick)
 - [The Electron app shows the message that started a session as the session's title](#the-electron-app-shows-the-message-that-started-a-session-as-the-sessions-title)
 - [The Electron app opens a channel on its newest message and loads older ones at the top](#the-electron-app-opens-a-channel-on-its-newest-message-and-loads-older-ones-at-the-top)
+- [The Electron app shows the last 90 days of the conversation at once, also with no connection](#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
 - [The Electron app draws a message's Markdown and asks before it opens a link](#the-electron-app-draws-a-messages-markdown-and-asks-before-it-opens-a-link)
 - [The Electron app heads a code block with its language and folds a long one](#the-electron-app-heads-a-code-block-with-its-language-and-folds-a-long-one)
 - [The Electron app marks the message whose thread is open and says what became of a prompt](#the-electron-app-marks-the-message-whose-thread-is-open-and-says-what-became-of-a-prompt)
@@ -113,9 +114,11 @@ The functions of this page:
   (on the board, the `Repositories` page or a thread's own window) or the menu bar panel's `#channel`, tick its status for that channel.
 - The choice is each channel's own and lasts while the app runs, a closed window included; a launch goes back to
   `Active`, `To verify` and `To publish`.
-- While `Done` is not ticked, the app does not download the channel's `Done` threads. Ticking it shows a spinner while
-  the channel is read with them, from its newest message; unticking it lets the `Done` threads go from memory, but the
-  one open in the panel. A search and the sessions board can still download `Done` threads.
+- While `Done` is not ticked, the channel does not load its `Done` threads, though the
+  [copy on this Mac](#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
+  downloads those of the last 90 days. Ticking it shows a spinner while the channel is read with them, from its newest
+  message; unticking it lets the `Done` threads go from memory, but the one open in the panel. A search and the sessions
+  board can still download `Done` threads, and one that gets a new message is loaded and stays hidden.
 - The other statuses work on what is loaded. While the threads loaded are hidden and the list does not fill the column,
   the app loads older pages.
 
@@ -160,20 +163,44 @@ The functions of this page:
   list until its first read ends (30 messages, the channel's first one, five pages, or a page the relay refuses),
   and the list then appears at once. The rows of what is being sent to the channel, and of what was not sent or
   delivered, show under the spinner. A channel read once shows no spinner again, except when you tick `Done` on it. While the link is not loaded,
-  not connected or stopped, the column draws what it holds instead. A restart of the relay during the first
-  read, or an emptied connection, brings the spinner back.
-- A channel you come back to draws what it showed, older messages included, and asks for nothing while the window stays open. After a restart of
-  the relay the channel on screen is read again, and the others when you next show them.
+  not connected or stopped, the column draws what it holds instead. An emptied connection brings
+  the spinner back, and so does a restart of the relay during the first read on a device that has not yet read the
+  relay to its end.
+- A channel you come back to draws what it showed, older messages included, and asks for nothing while the window stays open. A restart of
+  the relay changes nothing of this: what is shown stays, and what was written meanwhile arrives.
 - While the end is in view, the list stays there as messages arrive, an answer grows or the window gets shorter.
   A reader who scrolled up is not moved; scrolling back to the end follows again.
 - While older messages may exist, reaching the top asks for them, with a spinner that a screen reader says as
   `Loading older messages`. The message in view stays where it is as they appear above it. When the first message
   is held the row goes.
-- The app also holds, whole, the old threads that are not `Done`, for their
+- The app also holds, whole, the old threads with a bot in them that are not `Done`, for their
   [status](desktop-thread.md#the-electron-app-gives-a-thread-a-status-active-to-verify-to-publish-or-done), while the channel's
   messages between them and the recent ones are missing. The channel does not draw them in place, so the list has no holes:
   each appears when the pages reach it. Above the row that loads older messages stand only those whose thread
   runs or waits, has an unread reply, is open or has its own window.
+
+## The Electron app shows the last 90 days of the conversation at once, also with no connection
+
+- Test suite: `test/desktop/link/pairing-relay.test.ts`, `test/desktop/link/pairing-launch.test.ts`, `test/desktop/link/connection.test.ts`, `test/desktop/menu-panel/notifier-link.test.ts`, `test/protocol/app-link-copy.test.ts`
+- Probe: n/a: the app does not use the SDK
+- Rests on:
+- By hand: none
+
+### Details
+
+- The app keeps an encrypted copy of the conversation on this Mac. It holds the threads with a message of the last 90
+  days and, whatever their age, those where something still runs or waits and those with a bot in them that are not
+  `Done`. A launch draws from it without waiting for the relay, and what was written since appears as it arrives. If
+  the copy holds no channel yet, the logo stays until the relay answers or cannot be reached.
+- With no connection you can read what the copy holds. A step then shows its title, and its thread says
+  `Not connected. The details of the steps are on the relay.` Scrolling stops where the copy ends, until there is a
+  connection: just above the first thread that is too old for the copy, even if an older thread that is not `Done`
+  comes after it. [The search](desktop-search.md) finds what the copy holds. The sidebar's sections cannot be changed
+  until there is a connection, and it says `Not connected. Your sections can be changed once connected.`
+- What was written while the app was closed raises no notification.
+- The copy is erased when this Mac is removed from your devices, at `Pair again`, at a recovery and when its person is
+  removed from the app. A Mac that was removed and never connects again keeps showing what it had.
+- A device with no copy yet, as at its first launch, reads the whole relay once, and the app can be used meanwhile.
 
 ## The Electron app draws a message's Markdown and asks before it opens a link
 

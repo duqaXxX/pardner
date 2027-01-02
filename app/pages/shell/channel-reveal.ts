@@ -4,7 +4,8 @@
  * just opened draws it only when its reading has it. The reader's input before that gives it up, the scroll that loads an older page too:
  */
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { REVEAL_INPUTS, type Reveal } from "../shared/column/reveal.ts";
+import { onRevealInput } from "../shared/column/reader-input.ts";
+import type { Reveal } from "../shared/column/reveal.ts";
 import { messageAt } from "../shared/reading/derived.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
 import type { ReadingStore } from "../shared/reading/store.ts";
@@ -53,10 +54,6 @@ export function useChannelReveal({
       setWanted(undefined);
       return;
     }
-    const given = () => setWanted(undefined);
-    for (const input of REVEAL_INPUTS) addEventListener(input, given, true);
-    return () => {
-      for (const input of REVEAL_INPUTS) removeEventListener(input, given, true);
-    };
+    return onRevealInput(() => setWanted(undefined));
   }, [wanted, there, reveal, unhide]);
 }

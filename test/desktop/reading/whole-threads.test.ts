@@ -77,6 +77,15 @@ function started(w: World): App {
   return x;
 }
 
+/** Answers every get, but refuses twice the ones that ask `root`: a thread refused once is asked once more. */
+function refusing(x: App, root: Put, now = 2): void {
+  for (let n = 0, refused = 0; x.owed.length; n++) {
+    assert.ok(n < 1000, "the gets end");
+    const holds = x.owed[0]?.positions.some((p) => p.position === root.position);
+    x.answer(0, now, holds && ++refused <= 2 ? 1 : 0, 0);
+  }
+}
+
 /** Ticks for `hours`, each answered: what waits for a timer gets it. */
 function later(x: App): void {
   for (let i = 4; i < 200; i++) {
@@ -212,8 +221,7 @@ test("a thread reopened elsewhere whose ask the relay refuses says it is loading
     const x = started(w);
     assert.equal(x.row(T), undefined, "a Done thread is not downloaded at the start");
     x.live(() => w.state(0, T, "active"));
-    x.answer(0, 2, 1);
-    x.all(2);
+    refusing(x, T);
     assert.equal(x.row(T), undefined, how);
     assert.equal(x.loading(), true, `${how}: the channel says it is loading`);
     if (how === "done") x.live(() => w.state(0, T, "done"), 3);
@@ -278,7 +286,7 @@ test("a deletion by a click that the relay refuses for good: the thread is still
   assert.equal(x.loading(), false);
 });
 
-test("after a relay restart a live message of a thread on the screens waits for what was written while the relay was away", () => {
+test("after a relay restart a live message of a thread on the screens comes after what was written while the relay was away", () => {
   const w = world();
   const T = ask(w, "go");
   done(w, T);
@@ -289,13 +297,12 @@ test("after a relay restart a live message of a thread on the screens waits for 
   start(w, q, T);
   w.s.wire.incarnation = fill(9, 16);
   x.connect(600_000, 0);
+  same(w, x, T); // what was written meanwhile came whole with the read (local copy design 6)
+  assert.notDeepEqual(x.row(T), before);
   x.live(
     () => w.put(0, w.bot, "text", { say: "tell", markdown: "A notice." }, { thread: bare(T) }),
     600_001,
   );
-  // The last whole state, or the whole one: never the notice without the prompt before it.
-  assert.deepEqual(x.row(T), before);
-  assert.equal(x.loading(), true);
   x.all(600_002);
   same(w, x, T);
 });
@@ -347,7 +354,7 @@ test("the histories' reference reads again for a message that may still come, ne
   const title = w.field(0, w.bot, T, { slot: "title", title: "early" });
   const reference = wholeReadings(w);
   const holds = (m: Put) => reference.holds(w.s.wire.items.length, m.position);
-  assert.equal(holds(title), false, "it waits for its root");
+  assert.equal(holds(title), false, "a field alone makes no page: it comes with its thread");
   const root = w.put(0, w.app, "prompt", { text: "go" }, { to: w.bot.id, name: T.name });
   assert.equal(holds(title), true, "the root is there");
   const extra = note(w, root);
@@ -374,15 +381,7 @@ test("a thread the relay refuses at the start stays out, and its channel stays l
   const x = open(w);
   x.connect();
   while (x.owed.length && !x.link.loaded) x.answer();
-  let refused = 0;
-  for (let n = 0; x.owed.length && n < 100; n++) {
-    const holds = x.owed[0]?.positions.some((p) => p.position === T.position);
-    if (holds && !refused) {
-      refused++;
-      x.answer(0, 2, 1, 0);
-    } else x.answer(0, 2);
-  }
-  assert.equal(refused, 1, "the ask of the thread was refused");
+  refusing(x, T);
   assert.equal(x.row(T), undefined);
   assert.equal(x.loading(0), true);
 });
@@ -395,13 +394,7 @@ test("a refused thread is asked again when a title of it arrives, and until then
   const x = open(w);
   x.connect();
   while (x.owed.length && !x.link.loaded) x.answer();
-  for (let n = 0, refused = false; x.owed.length && n < 100; n++) {
-    const holds = x.owed[0]?.positions.some((p) => p.position === T.position);
-    if (holds && !refused) {
-      refused = true;
-      x.answer(0, 2, 1, 0);
-    } else x.answer(0, 2);
-  }
+  refusing(x, T);
   assert.equal(x.loading(0), true);
   x.live(() => w.field(0, w.bot, T, { slot: "title", title: "a title" }), 3);
   assert.equal(x.loading(0), true, "asked again: still on its way");

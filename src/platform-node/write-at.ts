@@ -1,4 +1,4 @@
-/** The write that a store of appended records rests on, on `node:fs`: the app's (`Disk.writeAt`) and the bot's. */
+/** The write that the bot's store of appended records rests on, on `node:fs`. */
 import { closeSync, constants, fstatSync, fsyncSync, ftruncateSync, openSync } from "node:fs";
 import { writeAll } from "./write-all.ts";
 

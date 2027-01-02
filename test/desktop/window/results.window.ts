@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Fixtures } from "../fake-host.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
-import { A, ALICE, B, cand, done, found, nameOf, say, stopped, unread } from "../search/rig.ts";
+import { A, ALICE, type Ask, B, batch, hit, nameOf, runsOf } from "../search/rig.ts";
 import { computed, focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
@@ -20,16 +20,9 @@ before(async () => {
 });
 after(() => page.close());
 
-/** Thirty candidates of channel A: more cards than the list shows at once. */
+/** How many messages of channel A a run finds: more cards than the list shows at once. */
 const COUNT = 30;
-const SEARCH: Fixtures = {
-  searchCandidates: {
-    is: "candidates",
-    list: Array.from({ length: COUNT }, (_, at) => cand(COUNT - at, { channel: A })),
-  },
-  searchOpen: { is: "asked" },
-  searchStop: undefined,
-};
+const SEARCH: Fixtures = { searchOpen: { is: "asked" }, searchStop: undefined };
 /** The person's own app, which the device list names (`devices()` of the shell's helpers). */
 const OWN = "02".repeat(32);
 const FIELD = "input[role=combobox]";
@@ -40,13 +33,8 @@ const BACK = ".pd-results-back";
 /** The channel changes of this page's link: `ready` makes it with the page. */
 let event: ReturnType<typeof linkEvents>;
 
-async function ready(
-  width = 1440,
-  height = 900,
-  devices?: Parameters<typeof paired>[1],
-  fixtures: Fixtures = SEARCH,
-) {
-  await open(page, fixtures);
+async function ready(width = 1440, height = 900, devices?: Parameters<typeof paired>[1]) {
+  await open(page, SEARCH);
   await page.resize(width, height);
   await paired(page, devices);
   event = linkEvents();
@@ -65,47 +53,37 @@ async function ready(
 }
 
 const find = () => page.emit("window:find", undefined);
-const lists = async () =>
-  (await calls(page, "searchCandidates")) as {
-    scope: { is: string };
-    from: string[];
-    since?: number;
-  }[];
-const opens = async () =>
-  (await calls(page, "searchOpen")) as { run: number; positions: number[] }[];
+const opens = async () => (await calls(page, "searchOpen")) as Ask[];
+const lists = async () => runsOf(await opens());
 
 interface Answer {
   /** The run does not end. */
   end?: boolean;
-  /** How many of the messages the link could not open. */
+  /** The run finds nothing. */
+  empty?: boolean;
+  /** How many of the messages the link could not open, and how many channels it could not read. */
   unread?: number;
+  unreadable?: number;
   /** Each message runs on for several lines: the cards wrap to two lines in the least window. */
   wrap?: boolean;
 }
 
 const LONG = "a longer sentence with several words ".repeat(8);
 
-/** Tells the batch the last run asked for: each message holds `words`, except the first `unread`, and the run ends. */
+/** Tells the batch the last run asked for: what it found, each message holding `words`, and the run's end. */
 async function answer(words: string, over: Answer = {}) {
-  const { run, positions } = (await opens()).at(-1) as { run: number; positions: number[] };
-  await tell(
-    page,
-    ...positions.map(
-      (p, at) =>
-        ({
-          is: "found",
-          value:
-            at < (over.unread ?? 0)
-              ? unread(run, p)
-              : found(run, p, say(`${words} ${over.wrap ? LONG : ""}number ${p}`)),
-        }) as const,
-    ),
-    ...(over.end === false ? [] : [{ is: "found", value: done(run) } as const]),
+  const { run } = (await opens()).at(-1) as Ask;
+  const { unread: unsearched = 0, unreadable = 0 } = over;
+  const snippet = (p: number) => `${words} ${over.wrap ? LONG : ""}number ${p}`;
+  const hits = Array.from({ length: over.empty ? 0 : COUNT - unsearched }, (_, at) =>
+    hit(COUNT - at, { snippet: snippet(COUNT - at) }),
   );
+  const going = over.end === false && ({ left: "older", total: 2 } as const);
+  await tell(page, { is: "found", value: batch(run, hits, { unsearched, unreadable, ...going }) });
 }
 
 /** Types `text`, lets its run answer with messages that hold `words`, and presses Return: the list is on screen. */
-async function list(text = "alpha", words = text, over: Answer & { empty?: boolean } = {}) {
+async function list(text = "alpha", words = text, over: Answer = {}) {
   await find();
   await focusOn(page, await barInput(page));
   // Read before the text: on a slow runner the run starts, 250 ms after the last key, before `type` has answered.
@@ -135,7 +113,8 @@ async function channelList(query = "alpha", words = query) {
     `Search in #dev for: ${query}`,
   );
   await page.click(".pd-search-row:nth-of-type(2)");
-  // The messages the run of everywhere opened are in the cache: the channel's run needs no batch of its own.
+  await waitFor("the channel's run", async () => (await lists()).length === 2);
+  await answer(words);
   await page.until(`document.querySelectorAll(".pd-result").length > 0`);
 }
 
@@ -224,18 +203,20 @@ test("Return replaces the messages and the composer with the cards of the run, n
     assert.equal(await page.style(control, "app-region"), "no-drag", control);
 });
 
-test("while the run goes the list says so with a bar of the share opened, then how many it found and how many it could not search", async () => {
+test("while the run goes the list says so with a bar of the share searched, then how many it found and how many it could not search", async () => {
   await ready();
   await list("alpha", "alpha", { end: false });
   assert.equal(await text(".pd-results-status p"), "Searching older messages…");
+  const older = (await opens()).map((ask) => ask.older);
+  assert.deepEqual(older, [false, true], "the older threads are looked in once the list is asked");
   assert.equal(await count('.pd-results-status [role="progressbar"]'), 1);
   const share = await page.eval<number>(
     `Number(document.querySelector('[role="progressbar"]').getAttribute("aria-valuenow"))`,
   );
-  assert.ok(share >= 0 && share <= 100, "a share of the candidates");
+  assert.equal(share, 50, "the share of the messages searched");
   assert.equal(await count(".pd-result"), COUNT, "the cards fill while the run goes");
-  const { run } = (await opens()).at(-1) as { run: number };
-  await tell(page, { is: "found", value: done(run) });
+  const { run } = (await opens()).at(-1) as Ask;
+  await tell(page, { is: "found", value: batch(run) });
   await page.until(
     `document.querySelector(".pd-results-status").textContent.startsWith("Searched")`,
   );
@@ -251,41 +232,20 @@ test("while the run goes the list says so with a bar of the share opened, then h
 });
 
 test("a channel the link could not read is counted beside the messages it could not search, also when no message is listed", async () => {
-  const withList = (
-    found: Extract<Fixtures["searchCandidates"], { is: "candidates" }>,
-  ): Fixtures => ({
-    ...SEARCH,
-    searchCandidates: found,
-  });
   const statusLines = () =>
     page.eval<string[]>(
       `[...document.querySelectorAll(".pd-results-status p")].map((p) => p.textContent)`,
     );
-  await ready(
-    1440,
-    900,
-    undefined,
-    withList({
-      ...(SEARCH.searchCandidates as { is: "candidates"; list: never[] }),
-      unreadable: 2,
-    }),
-  );
-  await list("alpha", "alpha", { unread: 3 });
+  await ready();
+  await list("alpha", "alpha", { unread: 3, unreadable: 2 });
   assert.deepEqual(await statusLines(), [
     `Searched all messages · ${COUNT - 3} results`,
     "3 messages could not be searched",
     "2 channels could not be searched",
   ]);
-  // No candidate at all: the run has no batch, and the line is still said.
-  await ready(1440, 900, undefined, withList({ is: "candidates", list: [], unreadable: 1 }));
-  await find();
-  await focusOn(page, await barInput(page));
-  await page.type("zzz");
-  await page.until(
-    `document.querySelector(".pd-search-status")?.textContent.startsWith("No message")`,
-  );
-  await page.press("Return");
-  await page.until(`document.querySelector(".pd-results") !== null`);
+  // Nothing to search in: the line is still said.
+  await ready();
+  await list("zzz", "zzz", { empty: true, unreadable: 1 });
   assert.deepEqual(await statusLines(), [
     "Searched all messages · 0 results",
     "1 channel could not be searched",
@@ -295,14 +255,14 @@ test("a channel the link could not read is counted beside the messages it could 
 
 test("a run that finds nothing says so, and one the history stopped says to search again", async () => {
   await ready();
-  await list("zzz", "beta", { empty: true });
+  await list("zzz", "zzz", { empty: true });
   assert.equal(await count(".pd-result"), 0);
   assert.equal(await text(".pd-results-empty"), "No message says “zzz” everywhere.");
   assert.equal(await text(".pd-results-status p"), "Searched all messages · 0 results");
   await ready();
   await list("alpha", "alpha", { end: false });
-  const { run } = (await opens()).at(-1) as { run: number };
-  await tell(page, { is: "found", value: stopped(run) });
+  const readAgain = { do: "incarnation", changed: true };
+  await tell(page, { is: "delivered", views: [readAgain] });
   await page.until(
     `document.querySelector(".pd-results-status")?.textContent.startsWith("The search stopped")`,
   );
@@ -516,7 +476,7 @@ test("a click on a card leaves the list behind `← Results`, which brings back 
   await list();
   await pick(DATE, "Last 7 days");
   await waitFor("the run of the week", async () => (await lists()).length === 2);
-  // The cache holds the texts: the run of the week matches them at once.
+  await answer("alpha");
   await page.until(`document.querySelectorAll(".pd-result").length === ${COUNT}`);
   await scrollTo(700);
   const was = await top();
@@ -675,6 +635,8 @@ test("a new list starts at its top, not where the last one was left", async () =
   // The owner refines the search from the field and shows its list again: the messages that run holds include the one the old list was left at.
   await page.click(FIELD);
   await page.type(" n");
+  await waitFor("the run of the new text", async () => (await lists()).length === 2);
+  await answer("alpha n");
   await page.until(`document.querySelectorAll(".pd-search-row[data-result]").length > 0`);
   await page.press("Return");
   await page.until(`document.querySelector(".pd-results") !== null`);
@@ -689,6 +651,7 @@ test("a new filter under the list starts the new list at its top", async () => {
   assert.ok((await top()).scrolled > 0, "the list is scrolled");
   await pick(FROM, "You");
   await waitFor("the run of the person's devices", async () => (await lists()).length === 2);
+  await answer("alpha");
   await page.until(`document.querySelectorAll(".pd-result").length === ${COUNT}`);
   assert.deepEqual(await top(), { card: COUNT, scrolled: 0 });
 });
@@ -701,6 +664,7 @@ test("a refinement typed under the list starts the new list at its top", async (
   await page.click(FIELD);
   await page.type(" n");
   await waitFor("the second run", async () => (await lists()).length === 2);
+  await answer("alpha");
   await page.until(`document.querySelectorAll(".pd-result").length === ${COUNT}`);
   assert.deepEqual(await top(), { card: COUNT, scrolled: 0 });
 });

@@ -9,7 +9,7 @@ import { messageAt } from "../../../app/pages/shared/reading/derived.ts";
 import { columnRows, createOpening, drawnRows } from "../../../app/pages/shell/search/opening.ts";
 import { writeItem } from "../../../src/protocol/items.ts";
 import { open, type Screens, session, settle, shownStates, text } from "./channel-view-rig.ts";
-import { type Put, type World, world } from "./whole-threads-world.ts";
+import { bare, type Put, type World, world } from "./whole-threads-world.ts";
 
 const STATE = JSON.parse(
   writeItem("channel", {
@@ -240,24 +240,25 @@ test("a channel with older texts still to ask keeps its rows across a relay rest
   assert.ok(a.rows(0, false).length >= before.length);
 });
 
-/** A channel read with `Done` ticked, its relay then restarted with nothing answered. */
+/** A channel shown with `Done` ticked before the link is `loaded`: what the start set asks, a thread that runs, is not answered. */
 async function ticked() {
   const w = world();
   const dones: number[] = [];
   for (let i = 0; i < 40; i++) dones.push(session(w, 0, 10, "done").position);
-  session(w, 0);
+  w.put(0, w.app, "prompt", { text: "do" }, { to: w.bot.id });
   text(w, 0);
   session(w, 1);
-  const a = await started(w);
+  const a = open(w, { manual: true });
+  a.x.connect();
+  await settle();
   await a.show(0, true);
-  await a.restart(91, 2);
   assert.equal(a.history().loaded, false);
   return { w, a, held: () => heldOf(a, dones) };
 }
 
 const UNTICKS: [string, (s: Awaited<ReturnType<typeof ticked>>) => Promise<void>][] = [
   ["loaded", async () => {}],
-  ["a second restart, loaded", (s) => s.a.restart(92, 700_000)],
+  ["a relay restart, loaded", (s) => s.a.restart(92, 700_000)],
   ["the channel left, loaded", (s) => s.a.show(1)],
   [
     "the board, loaded, the board left",
@@ -272,21 +273,23 @@ for (const [name, then] of UNTICKS)
     const s = await ticked();
     await s.a.show(0, false);
     await then(s);
+    assert.equal(s.a.history().loaded, false);
+    assert.equal(s.a.drops.length, 0, "no drop before `loaded`");
     await s.a.finish(1_300_002);
     await s.a.show(0, false);
+    await s.a.finish(1_300_003); // the rig answers no get by itself
+    assert.equal(s.a.drops.length, 1);
     assert.equal(s.held(), 0);
     assert.equal(s.a.rows(0, false).length, 2);
   });
 
 test("an untick taken back before the link is loaded drops nothing [V2]", async () => {
   const s = await ticked();
-  const before = s.a.rows(0, true);
   await s.a.show(0, false);
   await s.a.show(0, true);
   await s.a.finish();
   assert.equal(s.a.drops.length, 0);
-  // The reading with `Done` asks a page at least after a restart (V3): rows are added, none goes.
-  assert.ok(before.every((p) => s.a.rows(0, true).includes(p)));
+  assert.ok(s.held() > 0, "the reading with `Done` is read at `loaded`");
   assert.ok(s.a.history().opened.has(s.a.viewId(0, true)));
 });
 
@@ -369,7 +372,7 @@ async function opened(a: Screens, position: number): Promise<RevealRequest[]> {
     onInput: () => () => {},
     reveal: { to: (request) => void requests.push(request), cancel: () => {} },
     thread: {
-      load: async () => false,
+      load: async () => {},
       way: () => undefined,
       open: () => undefined,
       cancel: () => {},
@@ -444,4 +447,62 @@ test("a thread set `Active` again on another Mac is drawn, and a return asks no 
   await a.show(0);
   assert.equal(a.step.asked, 0);
   assert.ok(a.rows(0, false).includes(dones[3] as number));
+});
+
+/** Channel 0 with `texts` texts between people after an older thread: a session set `Done`, or a text. Its later answer is another device's. */
+async function older(texts: number, done: boolean) {
+  const w = world();
+  const old = done ? session(w, 0, 2, "done") : text(w, 0);
+  for (let i = 0; i < texts; i++) text(w, 0);
+  const a = open(w, { manual: true });
+  await a.start();
+  const thread = { thread: bare(old) };
+  const answered = () =>
+    void a.x.live(() =>
+      done
+        ? w.put(0, w.app, "prompt", { text: "again" }, { to: w.bot.id, ...thread })
+        : w.put(0, w.app, "text", { markdown: "an answer" }, thread),
+    );
+  return { w, a, answered };
+}
+
+for (const done of [true, false])
+  test(`the first page is drawn with an older thread answered meanwhile, \`Done\` ${done ? "ticked" : "hidden"} [V1]`, async () => {
+    const { a, answered } = await older(300, done);
+    await a.show(0, done);
+    assert.ok(a.x.owed.length > 0, "the page is asked");
+    answered();
+    a.x.answer(0);
+    await settle();
+    assert.equal(a.rows(0, done).length, 100, "the older thread is still on its way");
+    await a.finish();
+    assert.ok(a.rows(0, done).length >= 100);
+  });
+
+test("the rows stay drawn while an older thread answered meanwhile is on its way: with the next page in flight, and after it", async () => {
+  const { a, answered } = await older(400, false);
+  await a.show(0);
+  await a.finish();
+  const rows = [a.rows(0, false).length];
+  a.pages.scrolledToTop({ channel: a.c(0) });
+  await settle();
+  answered();
+  a.x.answer(0);
+  await settle();
+  rows.push(a.rows(0, false).length);
+  await a.finish();
+  rows.push(a.rows(0, false).length);
+  assert.deepEqual(rows.slice(0, 2), [100, 200]);
+  assert.ok((rows[2] as number) >= 200);
+});
+
+test("a channel read to its first message says so with an older thread answered meanwhile", async () => {
+  const { a, answered } = await older(300, false);
+  const loading = a.pages.loadChannel(a.c(0), () => false);
+  await settle();
+  answered();
+  a.x.answer(0);
+  await settle();
+  for (let i = 0; i < 4; i++) await a.finish();
+  assert.equal(await loading, true);
 });

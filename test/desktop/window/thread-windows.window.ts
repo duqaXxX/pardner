@@ -103,12 +103,12 @@ test("a detached thread is told to the main window and spared by a drop of its c
   assert.deepEqual(live.first.keep, [refOf(T1)]);
 });
 
-test("a second ask raises the thread's window, which is told and pulls the row it was asked with", () => {
+test("a second ask raises the thread's window, which is told and pulls the message it was asked with", () => {
   assert.deepEqual(live.again, {
     made: false,
     windows: 1,
     raised: 1,
-    pulled: [{ kind: "thread", channel: ID, thread: T1, row: "l12", unfold: "l13" }],
+    pulled: [{ kind: "thread", channel: ID, thread: T1, position: 12 }],
     set: [T1],
   });
 });

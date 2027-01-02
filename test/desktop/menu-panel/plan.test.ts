@@ -53,7 +53,7 @@ function told(
     raised: new Set((known.raised ?? []).map(keyOf)),
     again: new Set((known.again ?? []).map(keyOf)),
     checks: NOTHING_SEEN,
-    stated: true,
+    current: true,
   }).changes;
 }
 
@@ -420,7 +420,7 @@ test("a thread that cannot be read leaves the others of the pass told", () => {
     raised: new Set<string>(),
     again: new Set<string>(),
     checks: NOTHING_SEEN,
-    stated: true,
+    current: true,
   };
   assert.deepEqual(changes(old, now, known).failed, {
     error: new Error("a thread that cannot be read"),

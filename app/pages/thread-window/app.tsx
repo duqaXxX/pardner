@@ -20,10 +20,11 @@ import { createExchange } from "../panels/exchange/exchange.ts";
 import { ANSWERS_UNMADE, namedChannel } from "../panels/exchange/panels-channel.ts";
 import { ViewerCard } from "../panels/viewer/card.tsx";
 import { createViewer } from "../panels/viewer/model.ts";
+import { onReaderInput } from "../shared/column/reader-input.ts";
 import type { RevealTarget } from "../shared/column/reveal.ts";
 import { DeletionAlerts } from "../shared/deletion/alerts.tsx";
 import { createDeletions } from "../shared/deletion/deletions.ts";
-import type { History } from "../shared/reading/history.ts";
+import { type History, threadHeld } from "../shared/reading/history.ts";
 import { type Hex, refOfKey } from "../shared/reading/ids.ts";
 import { channelName, shownBot, shownTitle } from "../shared/reading/naming.ts";
 import type { ReadingState } from "../shared/reading/reading.ts";
@@ -32,15 +33,14 @@ import type { Thread as Held } from "../shared/reading/thread.ts";
 import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { NotDeleted, useNotDeleted } from "../shared/rows/not-deleted.ts";
 import { usePresence } from "../shared/use-presence.ts";
-import { onReaderInput } from "../shell/opening.ts";
 import { realClock } from "../shell/search/clock.ts";
-import { markRow } from "../shell/search/opening.ts";
+import { createMark, type Mark } from "../shell/search/opening.ts";
 import { openThread } from "../shell/state.ts";
 import { type Away, ThreadPanel } from "../thread/panel.tsx";
 import { ReadsDrawn, useThreadWiring } from "../thread/wiring.tsx";
 import { Grip } from "./grip.tsx";
 import { markOf, statusOf, workingOf } from "./mark.ts";
-import type { Subject, ThreadShell, WantedRow } from "./state.ts";
+import type { Subject, ThreadShell, Wanted } from "./state.ts";
 import { useTabDrop } from "./tab-drop.ts";
 import "./thread-window.css";
 
@@ -68,45 +68,40 @@ function loaded(reading: ReadingStore, given: AbortSignal): Promise<void> {
 }
 
 /**
- * The list's target for the row the window was asked for: handed over once the thread is loaded whole, since the list lets go a row it
- * does not draw, and marked when it lands, if it holds the hit. The reader's wheel, key or press before then gives it up.
+ * The list's target for the message the window was asked for. It is handed over once the thread is held, and marked when it lands, if it
+ * is the hit. The reader's wheel, key or press before then gives it up.
  */
-function useWantedRow(
+function useWanted(
   { reading }: ThreadShell,
   { channel, thread }: Subject,
-  wanted: WantedRow | undefined,
+  wanted: Wanted | undefined,
 ) {
   const [target, setTarget] = useState<RevealTarget>();
-  const unmark = useRef<() => void>(undefined);
-  useEffect(() => () => unmark.current?.(), []);
+  const marked = useRef<Mark>(undefined);
+  useEffect(() => () => marked.current?.off(), []);
   useEffect(() => {
     if (!wanted) return;
     const given = new AbortController();
     const unlisten = onReaderInput(() => given.abort());
-    const { n, row, unfold, exact, words } = wanted;
+    const { n, position, exact, words } = wanted;
     // Before the next one is handed over, so that two rows are never marked.
-    unmark.current?.();
+    marked.current?.off();
     void (async () => {
       await loaded(reading, given.signal);
       const root = refOfKey(thread);
       if (given.signal.aborted || !root) return;
-      // A page that cannot be read still leaves the rows held, which may have the row.
-      await (reading.pages as History).loadThread(channel, root);
+      await threadHeld(reading, channel, root);
       if (given.signal.aborted) return;
       unlisten();
+      const mark = createMark(realClock);
+      marked.current = mark;
       setTarget({
         n,
         request: {
           channel,
-          root: unfold ?? row,
-          ...(unfold !== undefined && { unfold }),
+          message: position,
           ...(words !== undefined && { words }),
-          ...(exact && {
-            landed: (found) => {
-              unmark.current?.();
-              unmark.current = markRow(found, realClock);
-            },
-          }),
+          ...(exact && { landed: mark.landed }),
         },
       });
     })();
@@ -179,7 +174,7 @@ function Thread({ shell, subject }: { shell: ThreadShell; subject: Subject }) {
     return () => removeEventListener("pagehide", stop);
   }, [composers, channel, thread, panels, viewer, words]);
   const viewed = useSyncExternalStore(viewer.subscribe, viewer.get);
-  const { target, take } = useWantedRow(shell, subject, wanted);
+  const { target, take } = useWanted(shell, subject, wanted);
   const open = useReadingValue(reading, (read) =>
     openThread(read, { channel, root: thread }, channel),
   );

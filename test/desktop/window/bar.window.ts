@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Fixtures } from "../fake-host.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
-import { A, B, cand, done, found, say } from "../search/rig.ts";
+import { A, type Ask, B, batch, hit, runsOf } from "../search/rig.ts";
 import { attribute, computed, focused, focusOn, hover, tabTo } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { testPages } from "./pages.ts";
@@ -36,15 +36,9 @@ const box = (selector: string) =>
   page.eval<Box>(`document.querySelector(${literal(selector)}).getBoundingClientRect().toJSON()`);
 const colour = (token: string) => computed(page, "color", `var(--color-${token})`);
 
-/** What the link answers the search's calls with: two candidates of channel A, whose texts the test tells with `found`. */
-const SEARCH: Fixtures = {
-  searchCandidates: {
-    is: "candidates",
-    list: [cand(1, { channel: A }), cand(2, { channel: A })],
-  },
-  searchOpen: { is: "asked" },
-  searchStop: undefined,
-};
+/** What the link answers the search's calls with: what a run finds the test tells with `found`. */
+const SEARCH: Fixtures = { searchOpen: { is: "asked" }, searchStop: undefined };
+const runs = async () => runsOf((await calls(page, "searchOpen")) as Ask[]);
 
 /** The page, paired, with its start cover gone: the window can be used. */
 async function ready(theme = "light", width = 1440, height = 900) {
@@ -211,19 +205,17 @@ const closed = () => waitFor("the dropdown to close", async () => !(await isOpen
 /** ⌘F: the Edit menu's Find…, which the main process tells the page. */
 const find = () => page.emit("window:find", undefined);
 
-/** Types a text, waits for the run that follows its 250 ms wait, and tells it two messages and its end: the dropdown shows their rows. */
+/** Types a text, waits for the run that follows its 250 ms wait, and tells it two messages: the dropdown shows their rows. */
 async function search(text: string, first = "alpha one", second = "beta alpha two") {
   await find();
   await focusOn(page, await barInput(page));
   await page.type(text);
   await waitFor("the run's batch", async () => (await calls(page, "searchOpen")).length > 0);
   const { run } = (await calls(page, "searchOpen")).at(-1) as { run: number };
-  await tell(
-    page,
-    { is: "found", value: found(run, 1, say(first)) },
-    { is: "found", value: found(run, 2, say(second)) },
-    { is: "found", value: done(run) },
-  );
+  await tell(page, {
+    is: "found",
+    value: batch(run, [hit(2, { snippet: second }), hit(1, { snippet: first })]),
+  });
   await page.until(`document.querySelectorAll(".pd-search-row[data-result]").length === 2`);
   return run;
 }
@@ -334,15 +326,12 @@ test("the dropdown lists the scopes, the newest matches with the word marked and
       return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".pd-search-row")?.hasAttribute("data-all"); })()`),
     true,
   );
-  const was = (await calls(page, "searchCandidates")).length;
+  const was = (await runs()).length;
   await page.click(".pd-search-row:nth-of-type(2)");
   await closed();
   // A click on the channel's scope row asks the full list of that scope: the run starts again, in the channel.
-  await waitFor(
-    "the channel's run",
-    async () => (await calls(page, "searchCandidates")).length > was,
-  );
-  assert.deepEqual((await calls(page, "searchCandidates")).at(-1), {
+  await waitFor("the channel's run", async () => (await runs()).length > was);
+  assert.deepEqual((await runs()).at(-1), {
     scope: { is: "channel", channel: A },
     from: [],
   });
@@ -378,7 +367,7 @@ test("Return on a selected scope row searches that scope, on a result row takes 
   const returned = async (downs: number) => {
     await ready();
     await search("alpha");
-    const was = (await calls(page, "searchCandidates")).length;
+    const was = (await runs()).length;
     for (let n = 0; n < downs; n++) await page.press("Down");
     await page.press("Return");
     await closed();
@@ -387,7 +376,7 @@ test("Return on a selected scope row searches that scope, on a result row takes 
       "alpha",
       "the field keeps its text",
     );
-    return (await calls(page, "searchCandidates")).slice(was);
+    return (await runs()).slice(was);
   };
   assert.deepEqual(await returned(0), [], "nothing selected: the run on screen is the list's");
   assert.deepEqual(await returned(2), [{ scope: { is: "channel", channel: A }, from: [] }]);
@@ -498,12 +487,7 @@ test("the dropdown says that the search goes on, then that no message says the w
   await page.until(`document.querySelector(".pd-search-status") !== null`);
   assert.equal(await page.text(".pd-search-status"), "Searching…");
   const { run } = (await calls(page, "searchOpen")).at(-1) as { run: number };
-  await tell(
-    page,
-    { is: "found", value: found(run, 1, say("alpha")) },
-    { is: "found", value: found(run, 2, say("beta")) },
-    { is: "found", value: done(run) },
-  );
+  await tell(page, { is: "found", value: batch(run) });
   await page.until(
     `document.querySelector(".pd-search-status").textContent.startsWith("No message")`,
   );
@@ -607,11 +591,7 @@ test("a press on the field's magnifier within the 250 ms wait does not keep the 
   await pressMagnifier();
   await waitFor("the run's batch", async () => (await calls(page, "searchOpen")).length > 0);
   const { run } = (await calls(page, "searchOpen")).at(-1) as { run: number };
-  await tell(
-    page,
-    { is: "found", value: found(run, 1, say("alpha one")) },
-    { is: "found", value: done(run) },
-  );
+  await tell(page, { is: "found", value: batch(run, [hit(1, { snippet: "alpha one" })]) });
   await page.until(`document.querySelector(${literal(DROP)}) !== null`);
   assert.equal(await focused(page), await barInput(page));
 });

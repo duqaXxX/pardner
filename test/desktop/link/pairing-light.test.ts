@@ -226,7 +226,7 @@ test("the presence goes back to unknown at each dial and at a stop, not at a rea
   assert.equal(r.last("link:present"), null);
 });
 
-test("the relay's state: unreached until a dial reaches it, or the relay answers", async () => {
+test("the relay's state: unreached until a dial reaches it, whatever the copy tells meanwhile", async () => {
   const r = await paired();
   await lights(r, dialing, unreached(true));
   assert.deepEqual(r.last("link:relay"), { reachable: false, relay: relayShown });
@@ -234,9 +234,11 @@ test("the relay's state: unreached until a dial reaches it, or the relay answers
   assert.equal(r.last("link:relay")?.reachable, false, "a dial in flight says nothing");
   await lights(r, reached);
   assert.equal(r.last("link:relay")?.reachable, true);
-  await lights(r, unreached(), delivered({ do: "incarnation" }));
-  assert.equal(r.last("link:relay")?.reachable, true);
-  await lights(r, unreached(), devices());
+  // A page and a launch are told from the copy with no relay there (local copy design 7).
+  const message = { do: "message", position: 0, channel: fill(1) };
+  await lights(r, unreached(), delivered(message), devices());
+  assert.equal(r.last("link:relay")?.reachable, false);
+  await lights(r, dialing, reached, delivered({ do: "incarnation" }));
   assert.equal(r.last("link:relay")?.reachable, true);
 });
 

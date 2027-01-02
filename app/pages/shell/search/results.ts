@@ -95,13 +95,23 @@ export function createResults(
   let snap: { version: number; of: object; value: ResultsSnapshot } | undefined;
   const { subscribe, tell } = listenerSet();
 
+  /** The full list on screen looks in the older threads too, whatever run is under it: the one that showed it, or one a filter or a refinement started (local copy design 8). */
+  const reach = (): void => {
+    const { isListed, isListedInPanel } = snapshot();
+    if (isListed || isListedInPanel) search.goOn();
+  };
+
   const changed = (): void => {
     version++;
+    reach();
     tell();
   };
 
   // The search opening, closing or starting again changes what is listed: its readers are told too. The store ends with the search it reads.
-  search.subscribe(tell);
+  search.subscribe(() => {
+    reach();
+    tell();
+  });
 
   function snapshot(): ResultsSnapshot {
     const now = search.snapshot();

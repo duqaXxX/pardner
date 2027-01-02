@@ -244,7 +244,7 @@ test("a read of the list that did not hold this device is said, with what reads 
 
 test("a dead end says the page's words or the link's advice", () => {
   assert.deepEqual(lines(rig({ is: "removed" }).screen()), [
-    "Another device of yours removed this Mac. Nothing on it has been erased yet. Pair again erases this Mac's device keys and starts from the first screen.",
+    "Another device of yours removed this Mac. Pardner erases the copy of the conversation it kept here. Pair again erases this Mac's device keys and starts from the first screen.",
   ]);
   assert.deepEqual(lines(rig({ is: "keys-missing" }).screen()), [
     "Pardner remembers a pairing, but the device keys that belong to it are gone, as after a restore from a backup. Pair again makes this Mac a new device; remove the old entry from another device of yours.",

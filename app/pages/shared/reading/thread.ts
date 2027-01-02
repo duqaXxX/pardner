@@ -120,6 +120,8 @@ export interface WorkLine {
   readonly closed?: true;
   /** The time of the edit that closed the line: the bot's build time, which the file window compares a file's change with. */
   readonly ended?: number;
+  /** Drawn from the copy alone, which keeps no change of it: its status is the one it started with. */
+  readonly alone?: true;
 }
 
 /** One entry of a thread, in position order. */
@@ -196,7 +198,7 @@ export interface Thread {
   readonly replied: ReadonlyMap<string, OwnerAnswer>;
   /** By request: a removed device's decision, which leaves it open and counts once the bot says it was answered. */
   readonly removedReplies: ReadonlyMap<string, RemovedAnswer>;
-  /** The time of the newest message of the session's bot: the sessions board's order. */
+  /** The time of the newest message of the session's bot, or of its last change of a step as the copy has it: the sessions board's order. */
   readonly lastReply?: number;
   /**
    * The bot's time of the newest of the session's words the thread shows: a turn's closing message, or a `say` text, which is how what is
@@ -419,6 +421,8 @@ export class ThreadDraft {
     this.#set("bot", bot);
     // A removal reads every channel again, so this is the one place it is set.
     this.#set("gone", (bot !== undefined && ctx.goneBots.has(bot)) || undefined);
+    // From the copy no change of a step is folded: the opening message says when the last one was.
+    if (root.stepped !== undefined) this.#newest("lastReply", root.stepped);
   }
 
   /** Whether the session's bot says it works on the thread aside, which the channel reads from the bot's state. */
@@ -571,6 +575,7 @@ export class ThreadDraft {
           ...(prompt && { prompt }),
           fields: body.fields,
           ...(isClosed(body.fields.status) && { ended: m.time }),
+          ...(m.alone && { alone: true }),
         });
         break;
       }
@@ -1078,10 +1083,14 @@ export const promptNamed = (thread: Thread, re: Ref | undefined): Ref | undefine
 export const promptOf = (thread: Thread, answer: AnswerGroup): Ref | undefined =>
   answer.prompt ?? promptNamed(thread, answer.ref);
 
-/** How `line` stands: open until a change ends it, whatever its turn did (messages design 6). A removed bot ends none. */
+/**
+ * How `line` stands: open until a change ends it, whatever its turn did (messages design 6). A removed bot ends none, and a step drawn
+ * from the copy alone says no state.
+ */
 export function lineState(thread: Thread, line: WorkLine): LineState {
   const { status, startedAt } = line.fields;
-  if (line.closed || (status !== "pending" && status !== "in_progress")) return { is: "written" };
+  if (line.alone || line.closed || (status !== "pending" && status !== "in_progress"))
+    return { is: "written" };
   if (thread.gone) return { is: "interrupted" };
   return status === "pending"
     ? { is: "waiting" }

@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { ConfigError } from "../../core/port.ts";
 import { writeWhole } from "../../platform-node/key-file.ts";
 import { WriteAtFailed } from "../../platform-node/write-at.ts";
-import type { AppPersist, StoredHead } from "../../protocol/app-link-types.ts";
-import { isStoredHead } from "../../protocol/app-store.ts";
+import type { StoredHead } from "../../protocol/app-link-types.ts";
+import { type IndexPersist, isStoredHead } from "../../protocol/app-store.ts";
 import type { Decision } from "../../protocol/bot-reader.ts";
 import { ascii, bytesEqual, isBytes, isCount, noBytes } from "../../protocol/bytes.ts";
 import type { Fed } from "../../protocol/deleted.ts";
@@ -86,8 +86,8 @@ export interface Lists {
 
 /** What an edit adds to the appended files, in the same write as the rest of it: each at most once in an edit. */
 export interface Appending {
-  /** What the reading keeps, with the records the store may not have (`StoreWrites`). */
-  append(kept: AppPersist["kept"]): void;
+  /** What the reading keeps, with the records the store may not have (`IndexWrites`). */
+  append(kept: IndexPersist["kept"]): void;
   /** The decisions of `BotReader.changes`, taken out of it once the edit is accepted. */
   decide(changes: Map<string, Decision>): void;
 }
@@ -443,7 +443,7 @@ export class Store {
     const draft = structuredClone(this.saved);
     const { ids, items, decided } = this.#files;
     try {
-      let kept: AppPersist["kept"] | undefined;
+      let kept: IndexPersist["kept"] | undefined;
       let changes: Map<string, Decision> | undefined;
       const appending: Appending = {
         append: (k) => {

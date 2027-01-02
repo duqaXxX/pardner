@@ -20,6 +20,7 @@ import type {
 } from "../../../app/link/connection.ts";
 import type { LinkHost } from "../../../app/link/host.ts";
 import { Hub } from "../../../app/link/hub.ts";
+import type { LogWord } from "../../../app/link/log.ts";
 import { createPairing, type LinkEnvironment } from "../../../app/link/pairing.ts";
 import type { PairingStage, PairingState } from "../../../app/link/pairing-store.ts";
 import { openStores } from "../../../app/link/stores.ts";
@@ -83,6 +84,9 @@ export class FakeConnection {
   started = false;
   stopped = false;
   networkUps = 0;
+  copySaves = 0;
+  /** `leaveCopy` was called: nothing more of the copy is written. */
+  copyLeft = false;
   /** The token hashes `invite` was given, `undefined` for a stop. */
   readonly invites: (Uint8Array | undefined)[] = [];
   readonly retyped: { secret: Uint8Array; signed: Uint8Array }[] = [];
@@ -137,9 +141,16 @@ export class FakeConnection {
     this.stopped = true;
     await this.stopGate;
     this.options.store.close();
+    this.options.copy?.close();
   }
   networkUp() {
     this.networkUps++;
+  }
+  async saveCopy() {
+    this.copySaves++;
+  }
+  leaveCopy() {
+    this.copyLeft = true;
   }
   enrol(value: { secret: Uint8Array; signed: Uint8Array }) {
     this.retyped.push(value);
@@ -149,11 +160,19 @@ export class FakeConnection {
   invite(hashed: Uint8Array | undefined) {
     this.invites.push(hashed);
   }
-  submit(kind: number, signed: Uint8Array, sig: Uint8Array) {
+  async submit(
+    kind: number,
+    signed: Uint8Array,
+    sig: Uint8Array,
+    heard?: (answer: Submitted) => void,
+  ) {
     this.submitted++;
     this.sent.push({ kind, signed, sig });
     this.onSubmit?.();
-    return Promise.resolve(this.submitAnswers.shift() ?? this.submitAnswer);
+    const answer = this.submitAnswers.shift() ?? this.submitAnswer;
+    await Promise.resolve(); // the relay's answer comes in a later turn
+    heard?.(answer);
+    return answer;
   }
   pushState() {
     return Promise.resolve(this.push);
@@ -280,7 +299,9 @@ export function rig(o: RigOptions = {}) {
   const atStart: RelayEvent[] = [];
   const failing: { connect?: Error } = {};
   const hub = new Hub((message) => said.push(message));
-  const host = { ...testHost(addon), ...QUIET, ...o.host };
+  const words: LogWord[] = [];
+  const log = (word: LogWord) => void words.push(word);
+  const host = { ...testHost(addon), log, ...QUIET, ...o.host };
   const pushFolder = join(dirname(data), "group", "io.example.app", "push");
   const env: LinkEnvironment = {
     host,
@@ -318,6 +339,8 @@ export function rig(o: RigOptions = {}) {
     links,
     atStart,
     failing,
+    /** What the link logged. */
+    words,
     told,
     last,
     phase: () => core.phase(),

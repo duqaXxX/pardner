@@ -10,7 +10,7 @@ import { useReadingValue } from "../shared/reading/use-reading.ts";
 import { arrangementLine } from "../shared/sentences.ts";
 import { host } from "./host.ts";
 import { Notes, Pane, YesNoRow } from "./pane.tsx";
-import { arrangementActs, reading, storePref, usePrefs } from "./source.ts";
+import { arrangementActs, reading, storePref, useLink, usePrefs } from "./source.ts";
 
 /** The line under `Notifications` when the last delivery met a refusal. */
 const REFUSAL = "macOS does not allow notifications from Pardner: System Settings, Notifications.";
@@ -34,6 +34,7 @@ export function NotificationsPane() {
   const refused = useRefused();
   const arrangement = useReadingValue(reading, (state) => state.arrangement);
   const problem = useSyncExternalStore(acts.subscribe, acts.problem);
+  const { light } = useLink();
   const shown = prefs && followedNotify(prefs, arrangement);
   // The shared rows change only once the arrangement is read; the kinds are off while Notifications is No.
   const unread = !arrangement.current;
@@ -78,7 +79,7 @@ export function NotificationsPane() {
         disabled={off}
         onChoose={(notifyUpdates) => storePref({ notifyUpdates })}
       />
-      <Notes line={arrangementLine(arrangement, "settings")} problem={problem} />
+      <Notes line={arrangementLine(arrangement, "settings", light)} problem={problem} />
     </Pane>
   );
 }

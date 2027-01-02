@@ -100,9 +100,11 @@ test("the link's driver follows a relay, submits to it, and reads on after a res
       restarted: async () => {
         await app.wait(isDo("dialing"), mark, 30);
         const again = await app.wait(delivered("incarnation"), mark, 60);
-        assert.equal(viewOf(app.events[again], "incarnation")?.changed, true);
+        // The app goes on from where it stopped (local copy design 6): what it loaded stands, so no second `loaded`.
+        const said = viewOf(app.events[again], "incarnation");
+        assert.deepEqual([said?.changed, said?.restarted], [false, true]);
         mark = await app.wait(delivered("rest"), again, 60);
-        await app.wait(isDo("loaded"), again, 60);
+        assert.equal(app.events.slice(again).some(isDo("loaded")), false);
       },
       removed: async () => {
         const refused = await app.wait(delivered("refused"), mark, 30);

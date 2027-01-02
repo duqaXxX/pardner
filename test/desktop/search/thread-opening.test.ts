@@ -1,15 +1,20 @@
 /**
- * The opening of a result that lies in a thread (#110, W3c; U4 cr3, the token after the await, and the first design 2.5): the thread is loaded whole, and only then, if the person is still
- * where the opening started, it opens in the side column at the row of the hit, which is marked when it lands; a typed word's thread opens in the conversation at its block. The history, the
- * thread's way and the shell's side column are stand-ins that the test drives: the real ones are in `thread-place.test.ts` and the window tests. Synthetic content.
+ * The opening of a result that lies in a thread (#110, W3c; U4 cr3, the token after the await, and the first design 2.5): the thread is held, and only then, if the person is still
+ * where the opening started, it opens in the side column at the message of the hit, whose row is marked when it lands; a typed word's thread opens in the conversation at its block. The history,
+ * the thread's way and the shell's side column are stand-ins that the test drives: the real ones are in `thread-place.test.ts`, `copy-then-whole.test.ts` and the window tests. Synthetic content.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { RevealedRow, RevealRequest } from "../../../app/pages/shared/column/reveal.ts";
+import {
+  type RevealedRow,
+  type RevealRequest,
+  TOP,
+} from "../../../app/pages/shared/column/reveal.ts";
 import type { Hex, Ref } from "../../../app/pages/shared/reading/ids.ts";
 import { createMainSearch } from "../../../app/pages/shell/search/main.ts";
 import type { Scope } from "../../../app/pages/shell/search/model.ts";
 import {
+  createMark,
   createOpening,
   type Drawn,
   MARK_CLASS,
@@ -17,7 +22,7 @@ import {
   type OpeningDeps,
 } from "../../../app/pages/shell/search/opening.ts";
 import type { Opening } from "../../../app/pages/shell/search/results.ts";
-import type { ThreadWay } from "../../../app/pages/shell/search/thread-place.ts";
+import type { ThreadWay } from "../../../app/pages/shell/search/thread-way.ts";
 import { A, ALICE, B, FakeHost, fakeReading, ManualClock, nameOf, settle } from "./rig.ts";
 
 const ROOT: Ref = { device: ALICE, name: nameOf(1) };
@@ -65,12 +70,11 @@ function make(stand: Partial<OpeningDeps> = {}) {
     listed: false,
     inputs: new Set<() => void>(),
     /** What the thread's way is once it is read. */
-    way: { is: "session", place: { row: "m5", exact: true } } as ThreadWay | undefined,
+    way: { is: "session" } as ThreadWay | undefined,
     /** The loads of the history, and what each waits for. */
     loads: [] as { channel: Hex; root: Ref }[],
     hold: false,
     held: [] as (() => void)[],
-    loaded: true,
     /** What was asked of the side column: the thread opened and the request it was given. */
     opened: [] as { channel: Hex; key: string; request: RevealRequest | undefined }[],
     cancelledInColumn: [] as RevealRequest[],
@@ -105,7 +109,6 @@ function make(stand: Partial<OpeningDeps> = {}) {
       load: async (channel, root) => {
         world.loads.push({ channel, root });
         if (world.hold) await new Promise<void>((resolve) => world.held.push(resolve));
-        return world.loaded;
       },
       way: () => world.way,
       open: (channel, key, request) => void world.opened.push({ channel, key, request }),
@@ -125,21 +128,21 @@ function make(stand: Partial<OpeningDeps> = {}) {
   return { world, clock, controller, release, input };
 }
 
-const land = (request: RevealRequest | undefined) => {
+const land = (request: RevealRequest | undefined, exact = true) => {
   const el = new Row();
-  request?.landed?.(el);
+  request?.landed?.(el, exact);
   return el;
 };
 
-test("a result of a thread loads the thread whole, opens it in the side column with the row's request, and marks the row that lands", async () => {
+test("a result of a thread waits until it is held, opens it in the side column at the hit's message, and marks the row that lands", async () => {
   const { world, clock, controller } = make();
   await controller.run(opening(5));
   assert.deepEqual(world.loads, [{ channel: A, root: ROOT }]);
   assert.equal(world.opened.length, 1);
   const [opened] = world.opened;
   assert.deepEqual(
-    { channel: opened?.channel, key: opened?.key, root: opened?.request?.root },
-    { channel: A, key: KEY, root: "m5" },
+    { channel: opened?.channel, key: opened?.key, message: opened?.request?.message },
+    { channel: A, key: KEY, message: 5 },
   );
   assert.equal(opened?.request?.channel, A);
   assert.deepEqual(world.requests, [], "the conversation is asked nothing");
@@ -222,36 +225,95 @@ test("a newer opening ends the thread's, which then opens nothing", async () => 
   assert.deepEqual(world.opened, []);
 });
 
-test("a thread that draws no row for the hit, or only a row near it, opens with no mark; one with no row at all opens with no request", async () => {
-  const near = make();
-  near.world.way = { is: "session", place: { row: "m3", exact: false } };
-  await near.controller.run(opening(5));
-  assert.equal(near.world.opened[0]?.request?.root, "m3");
-  assert.equal(land(near.world.opened[0]?.request).marked, false);
-  assert.equal(near.clock.sleeping, 0);
-  const none = make();
-  none.world.way = { is: "session", place: undefined };
-  await none.controller.run(opening(5));
-  assert.equal(none.world.opened.length, 1, "the thread opens, at its end");
-  assert.equal(none.world.opened[0]?.request, undefined);
-  assert.equal(none.world.inputs.size, 0);
+test("a row near the hit is not marked, and the hit's own is when it comes in its place", async () => {
+  const { world, clock, controller } = make();
+  await controller.run(opening(5));
+  const request = world.opened[0]?.request;
+  assert.equal(land(request, false).marked, false);
+  assert.equal(clock.sleeping, 0);
+  assert.equal(world.inputs.size, 0, "the list listens for the reader from here on");
+  assert.equal(land(request).marked, true);
 });
 
-test("a thread the reading holds nothing of after the load opens nothing, also when the load was stuck", async () => {
+test("the mark goes to the row that takes the marked one's place, and is shown once", async () => {
+  const { world, clock, controller } = make();
+  await controller.run(opening(5));
+  const request = world.opened[0]?.request;
+  const copied = land(request);
+  const whole = land(request);
+  assert.deepEqual([copied.marked, whole.marked], [false, true]);
+  clock.fire();
+  assert.equal(whole.marked, false);
+  assert.equal(land(request).marked, false, "a row that comes after the mark's time is not marked");
+});
+
+test("a mark of a thread's own window, which no opening ends, is shown once too, and none after it is taken off", () => {
+  const clock = new ManualClock();
+  const mark = createMark(clock);
+  const [near, hit, later, last] = [new Row(), new Row(), new Row(), new Row()];
+  mark.landed(near, false);
+  mark.landed(hit, true);
+  assert.deepEqual([near.marked, hit.marked], [false, true]);
+  clock.fire();
+  mark.landed(later, true);
+  assert.deepEqual([hit.marked, later.marked], [false, false]);
+  const other = createMark(clock);
+  other.landed(hit, true);
+  other.off();
+  other.landed(last, true);
+  assert.deepEqual([hit.marked, last.marked], [false, false]);
+});
+
+test("a row that lands after the search closed or another result was opened is not marked", async () => {
+  const closed = make();
+  await closed.controller.run(opening(5));
+  const marked = land(closed.world.opened[0]?.request);
+  closed.world.open = false;
+  closed.controller.refresh();
+  assert.equal(marked.marked, false, "closing the search takes the mark off");
+  assert.equal(land(closed.world.opened[0]?.request).marked, false);
+  const newer = make();
+  await newer.controller.run(opening(5));
+  newer.world.latest = 2;
+  await newer.controller.run(opening(6, 2));
+  assert.equal(land(newer.world.opened[0]?.request).marked, false);
+  assert.equal(land(newer.world.opened[1]?.request).marked, true, "the newer one's is");
+});
+
+test("a title's result opens the thread from its start, with no mark", async () => {
+  const { world, controller } = make({});
+  const titled = opening(5);
+  const places: unknown[] = [];
+  const rig = make({
+    thread: {
+      load: async () => {},
+      way: () => ({ is: "session" }),
+      open: (_channel, _key, request, place) => {
+        places.push({ root: request.root, words: request.words, place });
+        return true;
+      },
+      cancel: () => {},
+    },
+  });
+  const title = { ...titled, result: { ...titled.result, title: true as const } };
+  await rig.controller.run(title);
+  await rig.controller.run(titled);
+  const place = { position: titled.result.position, exact: true, words: titled.query };
+  assert.deepEqual(places, [
+    { root: TOP, words: undefined, place: { position: 0, exact: false } },
+    { root: undefined, words: titled.query, place },
+  ]);
+  await controller.run(title);
+  assert.equal(land(world.opened[0]?.request).marked, false);
+});
+
+test("a thread the reading holds nothing of after the load opens nothing", async () => {
   const { world, controller } = make();
   world.way = undefined;
-  world.loaded = false;
   await controller.run(opening(5));
   assert.deepEqual(world.opened, []);
   assert.deepEqual(world.requests, []);
   assert.equal(world.inputs.size, 0, "the run listens to nothing any more");
-});
-
-test("a thread held after a load that got stuck still opens, at the rows held", async () => {
-  const { world, controller } = make();
-  world.loaded = false;
-  await controller.run(opening(5));
-  assert.equal(world.opened.length, 1);
 });
 
 test("a typed word's thread opens in the conversation, at its block, marked", async () => {
@@ -330,7 +392,7 @@ test("the same result opened again opens the thread again, with a request of its
 function wired() {
   const host = new FakeHost();
   const search = createMainSearch(
-    { host, reading: fakeReading(), clock: new ManualClock(), now: () => 1000 },
+    { host, reading: fakeReading(), now: () => 1000 },
     new ManualClock(),
   );
   const { results } = search;
@@ -371,22 +433,16 @@ test("the row that holds the hit is asked with the words searched, so that its s
   const { world, controller } = make();
   await controller.run(opening(5));
   assert.equal(world.opened[0]?.request?.words, "alpha");
-  // A nearest row that is not the hit: nothing of it opens.
-  const near = make();
-  near.world.way = { is: "session", place: { row: "m3", exact: false } };
-  await near.controller.run(opening(5));
-  assert.equal(near.world.opened.length, 1);
-  assert.equal(near.world.opened[0]?.request?.words, undefined);
 });
 
 test("a long query is passed to a thread's window cut to what its contract takes", async () => {
   const taken: (string | undefined)[] = [];
   const rig = make({
     thread: {
-      load: async () => true,
-      way: () => ({ is: "session", place: { row: "m3", exact: true } }),
+      load: async () => {},
+      way: () => ({ is: "session" }),
       open: (_channel, _key, _request, at) => {
-        taken.push(at?.words);
+        taken.push(at.words);
         return true;
       },
       cancel: () => {},
@@ -396,21 +452,22 @@ test("a long query is passed to a thread's window cut to what its contract takes
   assert.deepEqual(taken, ["a".repeat(200)]);
 });
 
-test("a thread with a window of its own takes the row the result holds, and the opening ends there (#115)", async () => {
+test("a thread with a window of its own takes the position of the hit, and the opening ends there (#115)", async () => {
   const taken: unknown[] = [];
-  const place = { row: "m3", unfold: "m5", exact: true };
   const rig = make({
     thread: {
-      load: async () => true,
-      way: () => ({ is: "session", place }),
+      load: async () => {},
+      way: () => ({ is: "session" }),
       open: (channel, key, request, at) => {
-        taken.push({ channel, key, root: request?.root, at });
+        taken.push({ channel, key, message: request.message, at });
         return true;
       },
       cancel: () => {},
     },
   });
   await rig.controller.run(opening(5));
-  assert.deepEqual(taken, [{ channel: A, key: KEY, root: "m5", at: { ...place, words: "alpha" } }]);
+  assert.deepEqual(taken, [
+    { channel: A, key: KEY, message: 5, at: { position: 5, exact: true, words: "alpha" } },
+  ]);
   assert.equal(rig.world.inputs.size, 0, "nothing waits for the reader's input");
 });

@@ -226,46 +226,6 @@ final class DiskTests: XCTestCase {
         XCTAssertEqual(mode(harness.path("empty")), 0o700)
     }
 
-    func testWriteAtCutsTheFileAtTheEndOfItsBytes() throws {
-        XCTAssertEqual(link.value("disk.writeAt(p('r'), 0, ascii('0123456789'))") as? [String: String], ["is": "ok"])
-        XCTAssertEqual(mode(harness.path("r")), 0o600)
-        XCTAssertEqual(link.string("disk.writeAt(p('r'), 2, ascii('..ab..').subarray(2, 4)).is"), "ok")
-        XCTAssertEqual(contents(harness.path("r")), "01ab")
-        XCTAssertEqual(link.value("disk.writeAt(p('r'), 5, ascii('z'))") as? [String: String], ["is": "past-end"])
-        XCTAssertEqual(contents(harness.path("r")), "01ab")
-        XCTAssertEqual(link.string("disk.writeAt(p('r'), 4, ascii('cd')).is"), "ok")
-        XCTAssertEqual(contents(harness.path("r")), "01abcd")
-        XCTAssertEqual(link.string("disk.writeAt(p('r'), 1, new Uint8Array(0)).is"), "ok")
-        XCTAssertEqual(contents(harness.path("r")), "0")
-        symlink(harness.path("r"), harness.path("l"))
-        XCTAssertEqual(link.value("disk.writeAt(p('l'), 0, ascii('z'))") as? [String: String], ["is": "failed", "step": "open", "code": "ELOOP"])
-        for offset in ["-1", "0.5", "NaN"] {
-            XCTAssertEqual(link.string("thrown(() => disk.writeAt(p('r'), \(offset), ascii('z')))"), "Error", offset)
-        }
-    }
-
-    /// As `#append` of `app/link/link-store.ts`: the cut and its flush only for a file that is longer
-    /// than the new end.
-    func testWriteAtFlushesAgainOnlyWhenItCuts() throws {
-        let flushed = Recorder<Bool>()
-        let harness = try Harness(flush: { _ in
-            flushed.append(true)
-            return 0
-        })
-        let link = harness.context()
-        link.run("var at = (offset, text) => linkHost.disk.writeAt(dir + '/r', offset, ascii(text)).is")
-        let flushes = { (call: String) -> Int in
-            let before = flushed.all.count
-            XCTAssertEqual(link.string(call), "ok", call)
-            return flushed.all.count - before
-        }
-        XCTAssertEqual(flushes("at(0, '0123')"), 1, "a new file")
-        XCTAssertEqual(flushes("at(4, '45')"), 1, "an append")
-        XCTAssertEqual(flushes("at(2, 'abcd')"), 1, "over the tail, to the same end")
-        XCTAssertEqual(flushes("at(1, 'x')"), 2, "a cut")
-        XCTAssertEqual(contents(harness.path("r")), "0x")
-    }
-
     func testRemoveAndRemoveTree() throws {
         FileManager.default.createFile(atPath: harness.path("f"), contents: Data())
         XCTAssertEqual(link.value("[disk.remove(p('f')).is, disk.remove(p('f')).is]") as? [String], ["ok", "absent"])

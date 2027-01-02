@@ -384,7 +384,7 @@ test("the two scripts pair, read, reconnect, sleep, restart and erase on a phone
 
     assert.deepEqual(
       [...phone.disk].sort(),
-      "createExclusive exists list lstat read release remove removeTree sync takeFolder writeAt writeAtomic".split(
+      "createExclusive exists list lstat read release remove removeTree sync takeFolder writeAtomic".split(
         " ",
       ),
     );

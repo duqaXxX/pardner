@@ -23,11 +23,10 @@ import {
   takeNames,
 } from "../../../app/pages/shared/reading/reading.ts";
 import { offlineBot } from "../../../app/pages/shared/rows/sender.ts";
-import { filled, hexOf } from "../reading/fixtures.ts";
+import { filled, hexOf, LIGHTS } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
 import { ALICE_ID, BOT_ID, Talk } from "./data.ts";
 
-const LIGHTS = ["reconnecting", "unreached", "ended", "other-key"] as const;
 const away: Presence = { light: "connected", present: [] };
 
 /** The offline line's bot for the prompt `ref` of the thread `root`. */

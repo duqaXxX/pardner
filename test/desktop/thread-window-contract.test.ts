@@ -23,28 +23,31 @@ const may = (request: Channel, argument: unknown) =>
   senderMayCall("thread", null, request, argument);
 const open = (content: unknown) => REQUESTS["window:open"].arg.is({ content });
 
-test("a thread's window is opened with its channel and thread, and a row and its fold where a search result names them", () => {
+test("a thread's window is opened with its channel and thread, and the position of a message of it where a search result or a task names one", () => {
   assert.equal(open(THREAD), true);
-  assert.equal(open({ ...THREAD, row: "l12" }), true);
-  assert.equal(open({ ...THREAD, row: "l12", unfold: "l12" }), true);
-  assert.equal(open({ ...THREAD, row: "l12", exact: true }), true);
-  assert.equal(open({ ...THREAD, row: "r".repeat(200), unfold: "u".repeat(200) }), true);
-  assert.equal(open({ ...THREAD, row: "l12", exact: true, words: "found" }), true);
-  assert.equal(open({ ...THREAD, row: "l12", words: "w".repeat(200) }), true);
+  assert.equal(open({ ...THREAD, position: 12 }), true);
+  assert.equal(open({ ...THREAD, position: 0 }), true, "the top");
+  assert.equal(open({ ...THREAD, position: 2 ** 40 }), true);
+  assert.equal(open({ ...THREAD, position: 12, exact: true }), true);
+  assert.equal(open({ ...THREAD, position: 12, exact: true, words: "found" }), true);
+  assert.equal(open({ ...THREAD, position: 12, words: "w".repeat(200) }), true);
   for (const bad of [
     { kind: "thread", channel: ID },
     { kind: "thread", thread: KEY },
     { ...THREAD, channel: ID.slice(2) },
     { ...THREAD, thread: "" },
     { ...THREAD, thread: "t".repeat(201) },
-    { ...THREAD, row: "" },
-    { ...THREAD, row: "r".repeat(201) },
-    { ...THREAD, unfold: "u".repeat(201) },
+    { ...THREAD, position: -1 },
+    { ...THREAD, position: 1.5 },
+    { ...THREAD, position: "12" },
+    { ...THREAD, position: 2 ** 40 + 1 },
+    { ...THREAD, row: "l12" },
+    { ...THREAD, unfold: "l12" },
     { ...THREAD, words: "" },
     { ...THREAD, words: "w".repeat(201) },
     { ...THREAD, words: 3 },
     { ...THREAD, inChannel: true },
-    { ...THREAD, row: "l12", exact: "yes" },
+    { ...THREAD, position: 12, exact: "yes" },
   ])
     assert.equal(open(bad), false, JSON.stringify(bad));
   assert.deepEqual(bindingOf(THREAD), { channel: ID, thread: KEY }, "its own thread");

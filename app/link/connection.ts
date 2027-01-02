@@ -7,6 +7,7 @@
  * `write` is unanswered, and nothing a listener calls from inside an event runs before its end.
  */
 import { RenamedOnly } from "../../src/platform-js/key-files.ts";
+import { AppCopy } from "../../src/protocol/app-copy.ts";
 import { bytesEqual, concat } from "../../src/protocol/bytes.ts";
 import type { SignedEntry } from "../../src/protocol/device-builders.ts";
 import type { DeviceKeys } from "../../src/protocol/device-log.ts";
@@ -26,9 +27,7 @@ import {
   type PushRegistration,
   type PushState,
   type SearchAnswer,
-  type SearchCandidate,
-  type SearchFilters,
-  type SearchScope,
+  type SearchAsk,
   type SendError,
   type View,
 } from "../../src/protocol/index.ts";
@@ -39,9 +38,13 @@ import type { Draft } from "../../src/protocol/outbox.ts";
 import type { Bytes, Platform } from "../../src/protocol/platform.ts";
 import type { Identity } from "../../src/protocol/reading.ts";
 import type { RecoverOptions } from "../../src/protocol/recover.ts";
+import type { Found } from "../host-interface.ts";
+import { fold } from "../pages/shared/match.ts";
+import type { CopyStore } from "./copy-store.ts";
 import type { DialEvents, LinkHost, RelaySocket } from "./host.ts";
 import { type LinkIdentity, LinkStore, LinkStoreMismatch } from "./link-store.ts";
 import type { LogWord } from "./log.ts";
+import { hitOf } from "./search-hit.ts";
 import type { StoreHost } from "./store-disk.ts";
 
 /** What a connection asks of the machine. */
@@ -79,7 +82,8 @@ export type RelayEvent =
   | { do: "delivered"; views: View[] }
   | { do: "dropped"; channel: Bytes; gone: Reference[] }
   | { do: "faulted"; sentence: string }
-  | Exclude<AppEffect, { do: Performed | "blob" | "answer" }>;
+  | Found
+  | Exclude<AppEffect, { do: Performed | "blob" | "answer" | "found" }>;
 
 /** The relay's result code, or why there is none: send it again, nothing was sent, not an item, or the connection is over. */
 export type Submitted = number | "unanswered" | "busy" | "invalid" | "ended";
@@ -98,10 +102,6 @@ export type Created = { is: "created" | "not-saved"; channel: Bytes } | Refused<
 /** `gone`: the file can no longer be read. `ended`: nothing was learned about it, so asking again is right. */
 export type Fetched = { is: "file"; bytes: Bytes } | { is: "gone" } | Ended;
 export type Paged = { is: "asked"; page: number } | Refused<Extract<PageAnswer, string>>;
-/** `unreadable`: how many channels of the scope the link could not read and a search skipped; left out when none. */
-export type Candidates =
-  | { is: "candidates"; list: SearchCandidate[]; unreadable?: number }
-  | Refused<"not-ready" | "bad-input">;
 export type SearchOpened = { is: "asked" } | Refused<Extract<SearchAnswer, string>>;
 /** What a recovery reads of the log (recovery design 2.6): every epoch, the keys the log named and the current one. */
 export interface RecoveryReading {
@@ -132,6 +132,8 @@ export interface RelayOptions {
   endpoint: RelayEndpoint;
   /** The link's store for these keys and this relay (`openLinkStore`): claimed here, closed when the connection ends. */
   store: LinkStore;
+  /** The folder of the device's copy (local copy design 5), closed when the connection ends; with none the link keeps no copy. */
+  copy?: CopyStore | undefined;
   /** Told of each event; nothing more once `stop` was called. */
   on: (event: RelayEvent) => void;
   /** The first device's entry 0 and the relay's secret: handed to the link, which drops them at the first `served`, and not kept here. */
@@ -187,6 +189,8 @@ export class RelayConnection {
   #host: ConnectionHost;
   #endpoint: RelayEndpoint;
   #store: LinkStore;
+  #copy: CopyStore | undefined;
+  #copyLeft = false; // the copy is about to be erased: nothing more of it is written
   #on: (event: RelayEvent) => void;
   #queue: Task[] = [];
   #draining = false;
@@ -207,18 +211,21 @@ export class RelayConnection {
   #failed = false; // a call threw since this drain began
   #disarm: (() => void) | undefined; // set while the timer is armed
   #unwatch: (() => void) | undefined;
+  #query = ""; // what the search that goes looks for
   #last = 0; // the time the link was last given: it is never given an earlier one
 
   /**
    * Claims `store` and makes the link from what it holds; a store of other keys or another relay, one
    * already claimed or one that cannot be read throws, as an `enrol` or a `recover` of the wrong shape
-   * does. A store this throws for stays its owner's to close.
+   * does. A store and a copy this throws for stay their owner's to close.
    */
   constructor(o: RelayOptions) {
     const { host } = o;
     this.#host = host;
     this.#endpoint = o.endpoint;
     this.#store = o.store;
+    const disk = o.copy;
+    this.#copy = disk;
     this.#on = o.on;
     const { signing, receiving } = o.keys;
     this.self = deviceId(o.platform, o.keys);
@@ -240,6 +247,7 @@ export class RelayConnection {
         receiving,
         ...(stored && { stored }),
         ...(outbox && { outbox }),
+        ...(disk && { copy: (of) => new AppCopy({ ...of, disk }) }),
         ...(o.enrol && { enrol: o.enrol }),
         ...(o.ownName !== undefined && { ownName: o.ownName }),
         ...(o.version !== undefined && { version: o.version }),
@@ -283,7 +291,7 @@ export class RelayConnection {
     this.#drain();
   }
 
-  /** Ends the connection and the dialling, and gives the store back; resolves when that is done. */
+  /** Saves the copy unless it was left, ends the connection and the dialling, and gives the stores back; resolves when that is done. */
   stop(): Promise<void> {
     this.#stopped = true;
     if (!this.#started) this.#end();
@@ -291,7 +299,8 @@ export class RelayConnection {
     return new Promise((resolve) => {
       this.#ending.push(resolve);
       this.#push(() => {
-        this.#final = true; // whatever `stop` throws
+        this.#final = true; // whatever the two throw
+        this.#saveCopy(true);
         this.#perform(this.#link.stop(this.#time()));
       });
     });
@@ -302,16 +311,38 @@ export class RelayConnection {
     this.#push(() => this.#perform(this.#link.networkUp(this.#time())));
   }
 
-  /** Sends one item at rest and says what came of it. */
+  /** Saves the copy now, as the app leaves the screen; resolves when that is done. */
+  saveCopy(): Promise<void> {
+    return this.#call<void>(undefined, (answer) => {
+      this.#saveCopy(true);
+      answer();
+    });
+  }
+
+  /** The owner is about to erase the copy: from now on nothing of it is saved, at the stop either. */
+  leaveCopy(): void {
+    this.#copyLeft = true;
+  }
+
+  /** What of the copy is due after an event, whose writes the store has answered by then (local copy design 6); all of it when `quitting`. */
+  #saveCopy(quitting = false): void {
+    if (this.#copy && !this.#copyLeft) this.#link.saveCopy(quitting);
+  }
+
+  /** Sends one item at rest and says what came of it: the relay's answer to `heard` too, in its own turn, before the copy is saved after it. */
   submit(
     kind: Exclude<SubmitKind, typeof ITEM.deletion>,
     signed: Bytes,
     sig: Bytes,
+    heard?: (answer: Submitted) => void,
   ): Promise<Submitted> {
     return this.#call<Submitted>("ended", (answer) => {
       const sent = this.#link.submit(kind, signed, sig, this.#time());
       if (typeof sent === "string") return answer(sent);
-      this.#pending.set(sent.request, answer);
+      this.#pending.set(sent.request, (code) => {
+        heard?.(code);
+        answer(code);
+      });
       this.#perform(sent.effects);
     });
   }
@@ -523,27 +554,18 @@ export class RelayConnection {
     });
   }
 
-  /** The messages a search would open, newest first, and how many channels of its scope it skipped because the link could not read them. */
-  searchCandidates(scope: SearchScope, filters: SearchFilters): Promise<Candidates> {
-    return this.#call<Candidates>({ is: "ended" }, (answer) => {
-      const list = this.#link.searchCandidates(scope, filters, this.#time());
-      if (typeof list === "string") return answer({ is: "refused", why: list });
-      const unreadable = this.#link.searchUnreadable(scope); // after the list: a channel it put in the set counts
-      answer({ is: "candidates", list, ...(unreadable > 0 && { unreadable }) });
-    });
-  }
-
-  /** Opens a batch of `positions` for the search `run`: its messages and its end come as `found` events. */
-  searchOpen(run: number, positions: number[]): Promise<SearchOpened> {
+  /** Asks the next batch of the search `run` for `query`: what it found comes as a `found` event. */
+  searchOpen(run: number, query: string, ask: SearchAsk): Promise<SearchOpened> {
     return this.#call<SearchOpened>({ is: "ended" }, (answer) => {
-      const opened = this.#link.searchOpen(run, positions, this.#time());
+      const opened = this.#link.searchOpen(run, ask, this.#time());
       if (typeof opened === "string") return answer({ is: "refused", why: opened });
+      this.#query = query;
       this.#perform(opened.effects);
       answer({ is: "asked" });
     });
   }
 
-  /** Stops the search `run` when it is the current one; its waiting batch is dropped. */
+  /** The search closes, when `run` is the current one: nothing more of it is told. */
   searchStop(run: number): Promise<void> {
     return this.#call<void>(undefined, (answer) => {
       this.#link.searchStop(run);
@@ -604,7 +626,10 @@ export class RelayConnection {
       if (!task) break;
       try {
         task.run();
-        if (!this.#final) this.#withdraw();
+        if (!this.#final) {
+          this.#withdraw();
+          this.#saveCopy();
+        }
       } catch (error) {
         this.#withdrawn(false); // the event threw: the connection is dropped, or ends
         if (error instanceof Fault) this.#fault(error.message);
@@ -644,9 +669,10 @@ export class RelayConnection {
     for (const get of this.#fetches.values()) get.answer({ is: "ended" });
     this.#fetches.clear();
     // Closed before the claim is given back, so no claim lands on a store about to close; the
-    // folder's lock goes now, and the owner may erase the store at once.
+    // folder's lock goes now, and the owner may erase the store at once, as the copy's.
     this.#store.close();
     this.#store.release();
+    this.#copy?.close();
     for (const task of this.#queue.splice(0)) task.drop?.();
     for (const done of this.#ending.splice(0)) done();
   }
@@ -766,6 +792,13 @@ export class RelayConnection {
         }
         this.#pending.get(fx.request)?.(fx.code);
         this.#pending.delete(fx.request);
+        break;
+      }
+      case "found": {
+        const needle = fold(this.#query);
+        const { views, ...told } = fx;
+        const hits = views.flatMap((view) => hitOf(view, this.#query, needle) ?? []);
+        this.#tell({ ...told, hits });
         break;
       }
       default:

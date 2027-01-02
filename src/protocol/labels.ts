@@ -43,6 +43,9 @@ const TEXT = {
   "entry-record": "hashed: an entry's token, as the relay holds it",
   "entry-box": "sealed: what an entry's box holds",
   "entry-code": "hashed: the code of an entry",
+  "thread-record": "hashed: one step of a thread's running hash, which a device keeps to itself",
+  "copy-key": "HPKE info: the key of a device's copy sealed to its own key",
+  "copy-file": "HKDF info: the key of one file of a device's copy",
 } as const;
 
 export type LabelName = keyof typeof TEXT;

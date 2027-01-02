@@ -21,6 +21,7 @@ const goodToLink: ToLink[] = [
   { is: "call", id: 7, channel: "channels:alone", window: 12, argument: { channel: ID } },
   { is: "network-up" },
   { is: "stop" },
+  { is: "stop", erasing: true },
 ];
 const goodToMain: ToMain[] = [
   { is: "ready" },
@@ -64,6 +65,7 @@ test("what is no message is refused: a value of another kind, a class, a prototy
     { is: "Stop" },
     { is: ["stop"] },
     { is: "stop", extra: 1 },
+    { is: "stop", erasing: 1 },
     { is: "stop", constructor: Symbol("x") },
     JSON.parse('{"is":"stop","__proto__":{"is":"stop"}}'),
     new Map([["is", "stop"]]),

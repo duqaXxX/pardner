@@ -191,10 +191,10 @@ struct Disk {
         return bytes
     }
 
-    private static func write(_ fd: Int32, _ bytes: UnsafeRawBufferPointer, at offset: off_t) throws {
+    private static func write(_ fd: Int32, _ bytes: UnsafeRawBufferPointer) throws {
         var done = 0
         while done < bytes.count {
-            let wrote = pwrite(fd, bytes.baseAddress! + done, bytes.count - done, offset + off_t(done))
+            let wrote = pwrite(fd, bytes.baseAddress! + done, bytes.count - done, off_t(done))
             if wrote < 0 && Darwin.errno == EINTR { continue }
             if wrote < 0 { throw DiskError.last }
             if wrote == 0 { throw DiskError(errno: EIO) } // no progress
@@ -231,7 +231,7 @@ struct Disk {
                 values.isExcludedFromBackup = true
                 do { try url.setResourceValues(values) } catch { throw Self.posix(error) }
             }
-            try Self.write(fd, bytes, at: 0)
+            try Self.write(fd, bytes)
             if durable { try flushed(fd) }
             if rename(temporary, path) != 0 { throw DiskError.last }
         } catch {
@@ -259,7 +259,7 @@ struct Disk {
         defer { if !placed { unlink(temporary) } }
         do {
             defer { close(fd) }
-            try Self.write(fd, bytes, at: 0)
+            try Self.write(fd, bytes)
             try flushed(fd)
         } catch {
             throw CreateFailure.write(error as! DiskError)
@@ -270,37 +270,6 @@ struct Disk {
         }
         if Darwin.errno == EEXIST { return false }
         throw CreateFailure.place(.last)
-    }
-
-    enum WriteAtFailure: Error {
-        case open(DiskError), write(DiskError)
-    }
-
-    /// `bytes` at `offset`, flushed; a file longer than their end is then cut to it and flushed again,
-    /// as `#append` of `app/link/link-store.ts` does. `false`, and nothing written, for a file shorter
-    /// than `offset`.
-    func writeAt(_ path: String, _ offset: Int, _ bytes: UnsafeRawBufferPointer) throws -> Bool {
-        do { try Self.check(path) } catch { throw WriteAtFailure.open(error as! DiskError) }
-        let fd = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw WriteAtFailure.open(.last) }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0 else { throw WriteAtFailure.open(.last) }
-        if info.st_size < offset { return false }
-        do {
-            try Self.write(fd, bytes, at: off_t(offset))
-            try flushed(fd)
-            let end = off_t(offset + bytes.count)
-            var written = stat()
-            if fstat(fd, &written) != 0 { throw DiskError.last }
-            if written.st_size > end {
-                if ftruncate(fd, end) != 0 { throw DiskError.last }
-                try flushed(fd)
-            }
-        } catch {
-            throw WriteAtFailure.write(error as! DiskError)
-        }
-        return true
     }
 
     /// `false` when there was none.

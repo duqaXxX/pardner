@@ -148,7 +148,7 @@ export function SessionsBoard({
 }: BoardProps) {
   const sources = { reading: store, link: states.link, marks, folds };
   const board = useBoard(sources, presence, onScreen);
-  const { reading, sections, blank, filling, counting, asking, done } = useListing(
+  const { reading, sections, blank, unread, filling, counting, asking, done } = useListing(
     sources,
     board,
     online,
@@ -231,7 +231,7 @@ export function SessionsBoard({
 
   if (blank) {
     return (
-      <BoardBlank state={blank}>
+      <BoardBlank state={blank} unread={unread}>
         <p>{NONE_NOTE}</p>
         {first !== undefined && (
           <button type="button" className="pd-board-go" onClick={() => onShow(first)}>

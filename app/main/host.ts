@@ -41,7 +41,10 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
     /** The camera can scan a QR code (`qr:scan`). */
     readonly scans?: boolean;
   };
-  readonly disk: Pick<Disk, "read" | "writeAtomic" | "remove" | "list" | "removeTree">;
+  readonly disk: Pick<
+    Disk,
+    "read" | "writeAtomic" | "remove" | "list" | "removeTree" | "takeFolder"
+  >;
   /**
    * A new link context. A message is the codec's text of it and the arrays of bytes beside that
    * text, which `post` copies before it returns. `exit` comes at most once, never after `kill`.
@@ -81,6 +84,8 @@ export interface MainHost extends Pick<LinkHost, "monotonic" | "timer"> {
   onNotifications(listener: (told: AppNotifications) => void): void;
   /** The app is `.active` again after `.background` (design M7). */
   onReturn(listener: () => void): void;
+  /** The app is in `.background`, where iOS soon suspends it: `done` once what had to be written is (local copy design 6). */
+  onLeave(listener: (done: () => void) => void): void;
   /** Protected data is readable, or the app became `.active` (design M10). */
   onReadable(listener: () => void): void;
 }

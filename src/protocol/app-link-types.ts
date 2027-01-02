@@ -4,6 +4,7 @@
  */
 import type { AppOutbox, OutboxView, PendingRow } from "./app-outbox.ts";
 import type { Usage } from "./bot-state.ts";
+import type { CopyLink, CopyPort } from "./copy-port.ts";
 import type { Fed } from "./deleted.ts";
 import type { Deletion } from "./deletion.ts";
 import type { SignedEntry } from "./device-builders.ts";
@@ -19,12 +20,28 @@ import type { Bytes } from "./platform.ts";
 import type { Profile } from "./profile.ts";
 import type { PushRegistration } from "./push.ts";
 import type { Out, Stub } from "./reading.ts";
-import type { Records } from "./records.ts";
 import type { PlatformError } from "./result.ts";
 
 /** The platform's names for the device's two keys: the app's key store holds them under these. */
 export const SIGN = "device.sign";
 export const RECEIVE = "device.receive";
+
+/**
+ * The files of a person's copy on the device (local copy design 5), by name. A throw says that it cannot be done now,
+ * and nothing about the file.
+ */
+export interface CopyDisk {
+  /** The names of all its files, what a write that never ended left included. */
+  list(): string[];
+  /** The bytes of the file; `undefined` when there is none. */
+  read(name: string): Bytes | undefined;
+  /** The file whole, in place of any other: a failure leaves the one before. */
+  write(name: string, bytes: Bytes): void;
+  /** No such file is no failure. */
+  remove(name: string): void;
+  /** Every file, the key's first and on the disk before the rest (design 9): a throw says that not all of them are gone. */
+  erase(): void;
+}
 
 /** `get`s in flight at once: each is a request with the 30 s patience, and the relay answers them one after another (design 4.2). */
 export const GET_WINDOW = 4;
@@ -36,11 +53,8 @@ export interface StoredHead {
   mark: Bytes;
 }
 
-/** What a store gives back at launch (design 3.1): every field as the last confirmed write left it. The reading takes the records over and goes on with them. */
+/** What a store gives back at launch (design 3.1): every field as the last confirmed write left it. */
 export interface Stored {
-  ids: Records;
-  /** What was read at each position from 0, shorter than `ids` where the store lost records (`Kept.items`). */
-  items: Records;
   head?: StoredHead | undefined;
   putBack: boolean;
   /** The names covered outside the relay's sequence (deletion design 3.2), given back as they were stored. */
@@ -50,16 +64,11 @@ export interface Stored {
 }
 
 /**
- * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with only
- * the records of the ids after the `from` the store last confirmed, those of the items after `itemsFrom` likewise, and the whole list of `fed` names, which a deletion of a
- * channel shortens; `incarnation` or `fault` when that is what is asked.
+ * A store write (design 3.3): `kept` on every write, since `Link` counts it stored after any, with the whole list of `fed` names, which a
+ * deletion of a channel shortens; `incarnation` or `fault` when that is what is asked.
  */
 export interface AppPersist {
   kept: {
-    from: number;
-    ids: Bytes;
-    itemsFrom: number;
-    items: Bytes;
     head: StoredHead | undefined;
     putBack: boolean;
     fed: Fed[];
@@ -98,6 +107,10 @@ export interface MessageView extends ItemHead {
   again: boolean;
   /** A field message's slot, read from its header (thread fields design 7), and the kind of its sender's device at the epoch's heads; absent for any other message. */
   field?: { slot: FieldSlot; senderKind?: "app" | "bot" | undefined } | undefined;
+  /** A step drawn from the copy alone, whose changes are on the relay: it is drawn with its title and no state, until it is told again without this (local copy design 7). */
+  alone?: true | undefined;
+  /** On the first message of a thread: the time of the bot's last change of a step, which the copy does not keep and which moves the time of the last reply (local copy design 4 and 7). */
+  stepped?: number | undefined;
 }
 
 /**
@@ -219,14 +232,22 @@ export type AppEffect =
   | { do: "store-failed" }
   /** The key store did not answer for a key a rest needed: the work is asked again, and the host logs a word. */
   | { do: "key-store-failed" }
-  /** The start set is answered and the rest duties have run (design 4.3 point 5): what the screens show at the start is complete. */
+  /**
+   * The start set is answered and the rest duties have run (design 4.3 point 5): what the screens show at the start is complete. A start from
+   * the copy tells it at once, and again where its first pass ends, ahead of what that brings (local copy design 6).
+   */
   /** `heads` is each channel's newest header, by its hex id, now; `passed`, where the pass that led here ended. */
   | { do: "loaded"; heads: ReadonlyMap<string, number>; passed: ReadonlyMap<string, number> }
+  /**
+   * The start set is answered, each ask of it granted or refused, after the `loaded` of every start: what a start from the copy lacked and the
+   * relay gives is on the screens, and what the link says of this device is the relay's word from here (`AppLink.pushState`).
+   */
+  | { do: "settled" }
   /** What the screens do not have yet (whole-threads design 4): `all` until the start has ended, and the channels in which a message waits for the rest of its thread. Told when it changes. */
   | { do: "coming"; all: boolean; channels: readonly Bytes[] }
-  // Every thread's state is read and every thread not `done` is on the screens: once after `loaded`, unless the relay refused one of the asks.
+  // Every thread's state is read and every thread not `done` is on the screens: once after `loaded`, unless the relay refused one of the asks. A start from the copy tells it there too, when the copy has them all.
   | { do: "states" }
-  /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). A page a relay restart cuts is told ended with `done: false` and no floor moved. */
+  /** A page `page` asked by `AppLink.page` is answered, after its messages: `done` when nothing older is left to ask in that channel (or, with `root`, thread). */
   | { do: "page"; page: number; channel: Bytes; root?: Reference; open?: true; done: boolean }
   | FoundEffect
   | { do: "outbox"; channel: Bytes; items: OutboxView[] }
@@ -277,6 +298,8 @@ export interface AppLinkOptions {
   enrol?: LinkOptions["enrol"];
   /** The app outbox as the last confirmed write left it (new channel design 4). */
   outbox?: AppOutbox;
+  /** Makes the device's copy, which a start goes on from and a thread is given from before the relay is asked for it (local copy design 6 and 7); with none, all is read again and every thread is asked. */
+  copy?: (of: CopyLink) => CopyPort;
   /** The name this Mac knows for itself, its computer name (names design 4.3): this device's name when it is the first device, or no `typedName` was given, and the space holds none of its own. */
   ownName?: string;
   /** The name typed at this device's setup or join (names design 4.2, 4.3): the person's name on the person's first device, this device's name on any other. */
@@ -294,27 +317,43 @@ export interface Unopened {
   last?: number;
 }
 
-/**
- * What a search tells the screens of its run (search design 3.2): a message opened (`text` is its body as the sender wrote it), one that could not be
- * (`no-key`: this device holds no key of its epoch; `unopened`: the body does not open under the key held), the end of the batch (`unsearched`: the
- * positions a refusal left unheard), or the run stopped by a changed incarnation. Told as heard, in the order of the `deliver` effects. The found of a prompt
- * with no thread and a `to` carries that `to` as `bot`, read from the signed header the reading checked: the one source of a thread's bot for a page that
- * has not read the thread.
- */
-export type FoundEffect =
-  | { do: "found"; run: number; position: number; text: string; bot?: Bytes }
-  | { do: "found"; run: number; position: number; unread: "no-key" | "unopened"; bot?: Bytes }
-  | { do: "found"; run: number; done: true; unsearched?: number }
-  | { do: "found"; run: number; stopped: true };
-
-/** What `AppLink.searchOpen` answers: `not-ready` before `loaded`, `bad-input` for a batch that is empty, over 256 or holds a position that is no stub, `busy` while the run's last batch is not over. */
-export type SearchAnswer = "not-ready" | "bad-input" | "busy" | { effects: AppEffect[] };
-
-/** Where a search looks (search design 3.1): everywhere with neither field, one channel, or the thread rooted at `root` in `channel`. */
+/** Where a search looks: everywhere with neither field, one channel, or the thread rooted at `root` in `channel`. */
 export interface SearchScope {
   channel?: Bytes;
   root?: Reference;
 }
+
+/** What a run keeps: messages of the devices `from` (none named, of any) and of header time `since` or later. */
+export interface SearchFilters {
+  from?: readonly Uint8Array[];
+  since?: number;
+}
+
+/** What a run of the search looks for (local copy design 8), and whether its next batch may be `older`, of the threads the relay alone gives. */
+export interface SearchAsk extends SearchFilters {
+  scope: SearchScope;
+  older: boolean;
+}
+
+/**
+ * What a search tells of its run as a batch ends. `views` are the texts to look in, each with its body: a thread's title only when it is the
+ * newest by the bot its root names. The rest is of the whole run so far: how many items of its threads were `searched` of how many, how
+ * many messages could not be (no key, a body that does not open, a thread the relay refused), how many channels could not be read, and where
+ * the next batch is; with none the run is at its end.
+ */
+export interface FoundEffect {
+  do: "found";
+  run: number;
+  views: MessageView[];
+  searched: number;
+  total: number;
+  unsearched: number;
+  unreadable: number;
+  left?: "copy" | "older";
+}
+
+/** What `AppLink.searchOpen` answers: `not-ready` before `loaded`, `bad-input` for a scope no search takes, `busy` while the run's last batch is not over. */
+export type SearchAnswer = "not-ready" | "bad-input" | "busy" | { effects: AppEffect[] };
 
 /** What `AppLink.page` answers: `not-ready` before `loaded`, `busy` while a page of that channel or thread is in flight, `bad-input` for a channel not read, the space, or a root the channel holds none of. */
 export type PageAnswer =
@@ -331,7 +370,7 @@ export interface PartHost {
   submit(...a: Parameters<Link["submit"]>): ReturnType<Link["submit"]> | undefined;
   /** Runs one channel's analysis of its stubs: a throw puts the channel out of reach (`readable`) and answers `neutral`. */
   guard<T>(channel: Bytes, neutral: T, work: () => T): T;
-  /** The headers of `channel`, in position order; a rewind gives a new list. */
+  /** The headers held of `channel` (`Reading.stubsOf`), in position order. */
   heads(channel: Bytes): readonly Stub[];
   /** Whether `channel` is still read: the guard gave up on no analysis of it. */
   readable(channel: Bytes): boolean;

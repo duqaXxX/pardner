@@ -9,7 +9,7 @@ import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { delivered as deliver, row as viewOf } from "../reading/history-rig.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
-import { A, ALICE, B, cand, done, found, nameOf } from "../search/rig.ts";
+import { A, ALICE, type Ask, B, batch, hit, nameOf, runsOf } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
@@ -49,14 +49,7 @@ const views = () => [
     content: {},
   }),
 ];
-const SEARCH: Fixtures = {
-  searchCandidates: {
-    is: "candidates",
-    list: REPLIES.toReversed().map((p) => cand(p, { channel: A, row: "prompt", thread: ROOT })),
-  },
-  searchOpen: { is: "asked" },
-  searchStop: undefined,
-};
+const SEARCH: Fixtures = { searchOpen: { is: "asked" }, searchStop: undefined };
 
 const THREAD = '#pd-panel [data-side="thread"]';
 const MAGNIFIER = `${THREAD} [aria-label="Search in this thread"]`;
@@ -113,9 +106,8 @@ const text = (selector: string) =>
   page.eval<string>(`document.querySelector(${literal(selector)})?.textContent ?? ""`);
 const count = (selector: string) =>
   page.eval<number>(`document.querySelectorAll(${literal(selector)}).length`);
-const lists = async () => (await calls(page, "searchCandidates")) as { scope: { is: string } }[];
-const opens = async () =>
-  (await calls(page, "searchOpen")) as { run: number; positions: number[] }[];
+const opens = async () => (await calls(page, "searchOpen")) as Ask[];
+const lists = async () => runsOf(await opens());
 const stops = async () => (await calls(page, "searchStop")).length;
 
 /** Opens the field row with the magnifier and waits for the keyboard to be in its input. */
@@ -129,24 +121,19 @@ let told = 0;
 
 /** Tells the batch the last run asked for: each message holds `words`, and the run ends. */
 async function answer(finish = true) {
-  const { run, positions } = (await opens()).at(-1) as { run: number; positions: number[] };
+  const { run } = (await opens()).at(-1) as Ask;
   told = (await opens()).length;
-  await tell(
-    page,
-    ...positions.map(
-      (p) =>
-        ({
-          is: "found",
-          value: found(run, p, JSON.stringify({ text: `alpha beta gamma reply ${p}` })),
-        }) as const,
-    ),
-    ...(finish ? [{ is: "found", value: done(run) } as const] : []),
+  const hits = REPLIES.toReversed().map((p) =>
+    hit(p, { row: "prompt", thread: ROOT_KEY, snippet: `alpha beta gamma reply ${p}` }),
   );
+  await tell(page, {
+    is: "found",
+    value: batch(run, hits, finish ? {} : { left: "older", total: 2 }),
+  });
 }
 
 /**
- * Types in the focused field and lets the link answer what the run asks, until the dropdown holds matches. A run after the first finds the texts in the cache and asks nothing,
- * so what is waited for is the matches.
+ * Types in the focused field and lets the link answer what the run asks, until the dropdown holds matches.
  */
 async function ask(words = "alpha", drop = DROP, finish = true) {
   await page.type(words);

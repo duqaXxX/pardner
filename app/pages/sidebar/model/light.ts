@@ -23,6 +23,13 @@ export const lightColour = (light: Light, warned: boolean): string => {
   return `--color-side-light-${warned && tone === "on" ? "wait" : tone}`;
 };
 
+/**
+ * Whether the dot draws the light as off: not connected. The first read of a connection is `reconnecting` and not off, but after a dial
+ * that failed the light stays off until that read ends. `detailsAway` asks for `connected` instead: a step drawn from the copy has no
+ * details before that.
+ */
+export const isOff = (light: Light): boolean => LIGHTS[light].tone === "off";
+
 /** Whether the bar offers Pair again: another key answers and no dial has reached the relay since, which is the link's own guard. */
 export const asksPairAgain = (light: Light, reachable: boolean): boolean =>
   light === "other-key" && !reachable;

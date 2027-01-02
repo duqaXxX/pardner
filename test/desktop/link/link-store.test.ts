@@ -1,12 +1,9 @@
 /**
  * The link's store (P1 design 2.3): what a write leaves, what a load gives back, and the cases where
- * it starts again or refuses, two crash
- * cases among them. No relay: the writes are the shapes `AppLink` hands over.
+ * it starts again or refuses. No relay: the writes are the shapes `AppLink` hands over.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs, {
-  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -16,14 +13,12 @@ import fs, {
   rmSync,
   statSync,
   symlinkSync,
-  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, mock, test } from "node:test";
-import { pathToFileURL } from "node:url";
 import {
   type LinkIdentity,
   LinkStore,
@@ -38,7 +33,6 @@ import { concat } from "../../../src/protocol/bytes.ts";
 import type { AppOutbox, AppPersist } from "../../../src/protocol/index.ts";
 import { head } from "../../../src/protocol/items.ts";
 import { testHost } from "../../support/link-host.ts";
-import { idList, itemList, itemRecords } from "../../support/records.ts";
 
 const bytes = (n: number, length: number) => new Uint8Array(length).fill(n);
 const id = (n: number) => bytes(n, 32);
@@ -80,34 +74,18 @@ function open(place: string, who = identity, notes: LinkStoreNote[] = []): LinkS
 /** The state a new process loads from `place`. */
 function reload(place: string, who = identity) {
   for (const store of stores.splice(0)) store.close();
-  const loaded = open(place, who).load();
-  return (
-    loaded && {
-      ...loaded,
-      ids: idList(loaded.ids),
-      items: itemList(loaded.items ?? itemRecords([])),
-    }
-  );
+  return open(place, who).load();
 }
 function reloadOutbox(place: string, who = identity) {
   for (const store of stores.splice(0)) store.close();
   return open(place, who).loadOutbox();
 }
 
-const kept = (
-  from: number,
-  ids: Uint8Array[],
-  n?: number,
-  more: Partial<AppPersist["kept"]> = {},
-): AppPersist["kept"] => ({
-  from,
-  ids: concat(ids),
+const kept = (n?: number, more: Partial<AppPersist["kept"]> = {}): AppPersist["kept"] => ({
   head: n === undefined ? undefined : { n, chain: bytes(9, 32), mark: bytes(8, 32) },
   putBack: false,
   // As a write of a link that has none: no list is sent, and the stored one stays.
   fed: undefined as unknown as AppPersist["kept"]["fed"],
-  itemsFrom: 0,
-  items: undefined as unknown as AppPersist["kept"]["items"],
   ...more,
 });
 const write = (store: LinkStore, k: AppPersist["kept"], more: Omit<AppPersist, "kept"> = {}) =>
@@ -121,6 +99,9 @@ const edit = (place: string, name: string, change: (o: Record<string, unknown>) 
   change(o);
   writeFileSync(path(place, name), JSON.stringify(o));
 };
+/** The link's files in `place`, the lock's apart. */
+const files = (place: string) =>
+  readdirSync(place).filter((name) => /^(link|outbox)[-.]/.test(name));
 const mode = (file: string) => statSync(file).mode & 0o777;
 
 /** `body` with every `fsync` of a folder failing, as the flush after a rename can. */
@@ -139,19 +120,52 @@ function withoutFolderSync(body: () => void) {
   }
 }
 
-test("the bytes of link-ids and link-items are fixed: an app reads the files another version wrote", () => {
+/** What an app that kept an index of every item wrote in `place`: its count in `link.json`, and its two files. */
+function indexed(place: string) {
+  edit(place, "link.json", (o) => Object.assign(o, { count: 2, items: 1 }));
+  writeFileSync(path(place, "link-ids"), concat([id(1), id(2)]));
+  writeFileSync(path(place, "link-items"), bytes(4, 65));
+}
+
+test("the store of an app that kept an index is read without it, and its two files go at the load", () => {
   const place = folder();
-  const items = itemRecords([{ kind: 4, channel: id(6), header: id(7) }, { kind: 1 }]).since(0);
-  write(open(place), kept(0, [id(1), id(2)], undefined, { items }));
+  write(open(place), kept(2, { putBack: true, fed: [fed(1, 1)] }), { incarnation: bytes(5, 16) });
+  indexed(place);
+  assert.deepEqual(reload(place), {
+    head: { n: 2, chain: bytes(9, 32), mark: bytes(8, 32) },
+    putBack: true,
+    fault: false,
+    fed: [fed(1, 1)],
+    incarnation: bytes(5, 16),
+  });
+  assert.deepEqual(files(place), ["link.json"]);
+  write(stores[0] as LinkStore, kept(3));
+  assert.deepEqual(files(place), ["link.json"]);
   assert.deepEqual(
-    new Uint8Array(readFileSync(path(place, "link-ids"))),
-    concat([bytes(1, 32), bytes(2, 32)]),
+    ["count", "items"].filter((name) => name in json(place, "link.json")),
+    [],
   );
-  assert.deepEqual(
-    new Uint8Array(readFileSync(path(place, "link-items"))),
-    concat([bytes(4, 1), bytes(6, 32), bytes(7, 32), bytes(1, 1), bytes(0, 64)]),
-    "the kind, the channel, the header's digest, zeros for what is absent",
-  );
+  assert.equal(reload(place)?.head?.n, 3);
+});
+
+test("the index's files go with a store that is not read, one of them alone too, and one that cannot be removed stops nothing", () => {
+  const place = folder();
+  write(open(place), kept(1));
+  indexed(place);
+  rmSync(path(place, "link-ids"));
+  assert.equal(reload(place, other), undefined);
+  assert.deepEqual(files(place), ["link.json"]);
+  mkdirSync(path(place, "link-items")); // no file, which `remove` refuses
+  assert.equal(reload(place)?.head?.n, 1);
+});
+
+test("erase removes the files of an index no load has removed", () => {
+  const place = folder();
+  write(open(place), kept(1));
+  indexed(place);
+  for (const store of stores.splice(0)) store.close();
+  LinkStore.erase(testHost(), place, () => {});
+  assert.deepEqual(readdirSync(place), []);
 });
 
 test("no store is a fresh device", () => {
@@ -161,71 +175,17 @@ test("no store is a fresh device", () => {
 test("what is written is given back", () => {
   const place = folder();
   const store = open(place);
-  write(store, kept(0, []), { incarnation: bytes(5, 16) });
-  write(store, kept(0, [id(1), id(2), id(3)], 3));
-  write(store, kept(3, [id(4)], 4));
+  write(store, kept(), { incarnation: bytes(5, 16) });
+  write(store, kept(3));
+  write(store, kept(4));
   assert.deepEqual(reload(place), {
-    ids: [id(1), id(2), id(3), id(4)],
-    items: [],
     head: { n: 4, chain: bytes(9, 32), mark: bytes(8, 32) },
     putBack: false,
     fault: false,
     fed: [],
     incarnation: bytes(5, 16),
   });
-  for (const name of ["link.json", "link-ids"]) assert.equal(mode(path(place, name)), 0o600, name);
-});
-
-const item = (kind: number, channel?: number, header?: number) => ({
-  kind,
-  ...(channel !== undefined && { channel: id(channel) }),
-  ...(header !== undefined && { header: id(header) }),
-});
-const items = (itemsFrom: number, list: ReturnType<typeof item>[]) => ({
-  itemsFrom,
-  items: itemRecords(list).since(0),
-});
-
-test("what was read at each position is given back, appended as the ids are", () => {
-  const place = folder();
-  const store = open(place);
-  write(store, kept(0, [id(1), id(2)], 2, items(0, [item(1), item(4, 5, 6)])));
-  write(store, kept(2, [id(3)], 3, items(2, [item(3, 5)])));
-  write(store, kept(3, [], 3)); // a write with no items leaves the stored ones
-  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6), item(3, 5)]);
-  assert.equal(statSync(path(place, "link-items")).size, 3 * 65);
-  assert.equal(mode(path(place, "link-items")), 0o600);
-});
-
-test("a link.json with no count of the items does not read: a fresh device", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1), id(2)], 2));
-  edit(place, "link.json", (o) => {
-    delete o.items;
-  });
-  assert.equal(reload(place), undefined);
-});
-
-test("an item of another shape is a mismatch, and a short items file gives the whole records it holds", () => {
-  const place = folder();
-  const store = open(place);
-  const good = items(0, [item(1), item(4, 5, 6)]).items;
-  for (const [what, bad] of [
-    ["a kind of 0", items(0, [item(1), { kind: 0 }]).items],
-    ["half an item", good.subarray(0, 65 + 10)],
-    ["values", [item(1)]],
-  ] as const)
-    mismatch(
-      () => write(store, kept(0, [id(1)], 1, { itemsFrom: 0, items: bad as Uint8Array })),
-      what,
-    );
-  write(store, kept(0, [id(1), id(2)], 2, items(0, [item(1), item(4, 5, 6)])));
-  truncateSync(path(place, "link-items"), 65 + 10);
-  const loaded = reload(place);
-  assert.deepEqual(loaded?.items, [item(1)]);
-  assert.deepEqual(loaded?.ids, [id(1), id(2)], "the ids stay");
-  write(stores[0] as LinkStore, kept(2, [], 2, items(1, [item(4, 5, 6)])));
-  assert.deepEqual(reload(place)?.items, [item(1), item(4, 5, 6)]);
+  assert.equal(mode(path(place, "link.json")), 0o600);
 });
 
 const fed = (channel: number, name: number) => ({
@@ -237,22 +197,22 @@ const fed = (channel: number, name: number) => ({
 test("the names covered outside the sequence are kept whole", () => {
   const place = folder();
   let store = open(place);
-  write(store, kept(0, [id(1)], 1, { fed: [fed(1, 1), fed(2, 2)] }));
-  write(store, kept(1, [], 1)); // a write with no list leaves the stored one
+  write(store, kept(1, { fed: [fed(1, 1), fed(2, 2)] }));
+  write(store, kept(1)); // a write with no list leaves the stored one
   assert.deepEqual(reload(place)?.fed, [fed(1, 1), fed(2, 2)]);
   store = stores[0] as LinkStore;
-  write(store, kept(1, [], 1, { fed: [fed(2, 2)] })); // a channel's deletion shortened it
+  write(store, kept(1, { fed: [fed(2, 2)] })); // a channel's deletion shortened it
   assert.deepEqual(reload(place)?.fed, [fed(2, 2)]);
-  write(stores[0] as LinkStore, kept(1, [], 1, { fed: [] }));
+  write(stores[0] as LinkStore, kept(1, { fed: [] }));
   assert.deepEqual(reload(place)?.fed, []);
 });
 
 test("a fed name of another shape is a mismatch, and a stored one that does not read is a fresh device", () => {
   const place = folder();
   const store = open(place);
-  mismatch(() => write(store, kept(0, [id(1)], 1, { fed: [{ ...fed(1, 1), name: bytes(1, 5) }] })));
-  mismatch(() => write(store, kept(0, [id(1)], 1, { fed: "x" as never })));
-  write(store, kept(0, [id(1)], 1, { fed: [fed(1, 1)] }));
+  mismatch(() => write(store, kept(1, { fed: [{ ...fed(1, 1), name: bytes(1, 5) }] })));
+  mismatch(() => write(store, kept(1, { fed: "x" as never })));
+  write(store, kept(1, { fed: [fed(1, 1)] }));
   edit(place, "link.json", (o) => {
     o.fed = [{ channel: "zz" }];
   });
@@ -262,8 +222,8 @@ test("a fed name of another shape is a mismatch, and a stored one that does not 
 test("a put-back and a fault are kept", () => {
   const place = folder();
   const store = open(place);
-  write(store, kept(0, [id(1)], 1, { putBack: true }));
-  write(store, kept(1, [], 1), { fault: true });
+  write(store, kept(1, { putBack: true }));
+  write(store, kept(1), { fault: true });
   const loaded = reload(place);
   assert.equal(loaded?.putBack, true, "a put-back is never taken back by a later write");
   assert.equal(loaded?.fault, true);
@@ -271,88 +231,39 @@ test("a put-back and a fault are kept", () => {
 
 test("another pairing's store is not read", () => {
   const place = folder();
-  write(open(place), kept(0, [id(1)], 1));
+  write(open(place), kept(1));
   assert.equal(reload(place, other), undefined);
   for (const field of ["signing", "receiving"] as const) {
     assert.equal(reload(place, { ...identity, [field]: bytes(7, 65) }), undefined, field);
   }
-  assert.deepEqual(reload(place)?.ids, [id(1)], "and its own is still read");
-});
-
-test("bytes a crash left past the count are ignored, then written over", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1), id(2)], 2));
-  appendFileSync(path(place, "link-ids"), bytes(0xee, 40)); // a write whose link.json never came
-  assert.equal(reload(place)?.ids.length, 2);
-  write(stores[0] as LinkStore, kept(2, [id(3)], 3));
-  assert.deepEqual(reload(place)?.ids, [id(1), id(2), id(3)]);
-  assert.equal(statSync(path(place, "link-ids")).size, 3 * 32);
-});
-
-test("a short ids file gives the ids it holds and keeps the rest", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1), id(2), id(3)], 3, { putBack: true }));
-  truncateSync(path(place, "link-ids"), 32 + 10); // one whole id and part of the next
-  for (const store of stores.splice(0)) store.close();
-  const notes: LinkStoreNote[] = [];
-  const store = open(place, identity, notes);
-  const loaded = store.load();
-  assert.ok(loaded);
-  assert.deepEqual(idList(loaded.ids), [id(1)]);
-  assert.equal(loaded.putBack, true);
-  assert.deepEqual(notes, ["link-ids-short"]);
-  // The link writes from the count it was given: one.
-  write(store, kept(1, [id(2)], 2));
-  mismatch(() => write(store, kept(3, [], 3)), "a write from past the stored count");
-});
-
-test("an ids file that is gone gives no id and keeps the rest", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1)], 1));
-  rmSync(path(place, "link-ids"));
-  const loaded = reload(place);
-  assert.deepEqual(loaded?.ids, []);
-  assert.equal(loaded?.head?.n, 1);
-});
-
-test("a cut past the file's end is refused", () => {
-  const place = folder();
-  const store = open(place);
-  write(store, kept(0, [id(1), id(2)], 2));
-  truncateSync(path(place, "link-ids"), 32); // shortened under the running store
-  assert.throws(() => write(store, kept(2, [id(3)], 3)), StoreError, "zeros would read as ids");
-  assert.equal(statSync(path(place, "link-ids")).size, 32, "nothing written");
+  assert.equal(reload(place)?.head?.n, 1, "and its own is still read");
 });
 
 test("a failed write leaves the last one written", () => {
   const place = folder();
   const store = open(place);
-  write(store, kept(0, [id(1)], 1));
+  write(store, kept(1));
   chmodSync(place, 0o500);
-  assert.throws(() => write(store, kept(1, [id(2)], 2), { fault: true }), StoreError);
+  assert.throws(() => write(store, kept(2), { fault: true }), StoreError);
   chmodSync(place, 0o700);
   const loaded = reload(place);
   assert.equal(loaded?.fault, false);
   assert.equal(loaded?.head?.n, 1);
-  assert.deepEqual(loaded?.ids, [id(1)]);
 });
 
 test("a store that does not read is a fresh device, which is noted and written over", () => {
   const place = folder();
-  write(open(place), kept(0, [id(1)], 1));
+  write(open(place), kept(1));
   for (const store of stores.splice(0)) store.close();
   const good = readFileSync(path(place, "link.json"), "utf8");
   const damaged: [string, (o: Record<string, unknown>) => void][] = [
     ["another version", (o) => Object.assign(o, { version: 2 })],
-    ["a count that is no number", (o) => Object.assign(o, { count: "1" })],
-    ["a negative count", (o) => Object.assign(o, { count: -1 })],
-    ["a count with a fraction", (o) => Object.assign(o, { count: 0.5 })],
-    ["an items count past what the file could hold", (o) => Object.assign(o, { items: 2 ** 47 })],
     ["a flag that is no boolean", (o) => Object.assign(o, { putBack: 0 })],
     ["no incarnation field", (o) => delete o.incarnation],
     ["a short incarnation", (o) => Object.assign(o, { incarnation: "00" })],
     ["no head field", (o) => delete o.head],
     ["a head with no chain", (o) => Object.assign(o, { head: { n: 1 } })],
+    ["a head at no whole number", (o) => Object.assign(o.head as object, { n: 0.5 })],
     ["a fed that is no list", (o) => Object.assign(o, { fed: {} })],
     ["a key in upper case", (o) => Object.assign(o, { signing: "0A".repeat(65) })],
   ];
@@ -371,8 +282,8 @@ test("a store that does not read is a fresh device, which is noted and written o
   }
   const store = open(place);
   assert.equal(store.load(), undefined);
-  write(store, kept(0, [id(2)], 1));
-  assert.deepEqual(reload(place)?.ids, [id(2)]);
+  write(store, kept(1));
+  assert.equal(reload(place)?.head?.n, 1);
 });
 
 test("a second store on the same folder is busy, and the lock goes with the store", () => {
@@ -417,18 +328,6 @@ test("the folder is excluded from backup before its first file, and a failed exc
   open(refused); // the refusal held no lock
 });
 
-test("a count no file can hold is a store that does not read", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1)], 1));
-  // Past a whole number itself, and past one times the 32 bytes of an id.
-  for (const count of [2 ** 58, 2 ** 52]) {
-    edit(place, "link.json", (o) => {
-      o.count = count;
-    });
-    assert.equal(reload(place), undefined, String(count));
-  }
-});
-
 test("a write of another shape is a mismatch, and nothing is written", () => {
   const place = folder();
   const store = open(place);
@@ -436,13 +335,10 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
     undefined,
     null,
     { incarnation: bytes(1, 16) },
-    { kept: { ...kept(0, []), ids: "x" } },
-    { kept: { ...kept(0, []), ids: [id(1)] } },
-    { kept: { ...kept(0, []), putBack: 1 } },
-    { kept: { ...kept(0, []), head: { n: 1, chain: bytes(9, 31), mark: bytes(8, 32) } } },
-    { kept: { ...kept(0, []), head: { n: -1, chain: bytes(9, 32), mark: bytes(8, 32) } } },
-    { kept: kept(0, [bytes(1, 31)]) },
-    { kept: kept(0, []), incarnation: bytes(1, 15) },
+    { kept: { ...kept(), putBack: 1 } },
+    { kept: { ...kept(), head: { n: 1, chain: bytes(9, 31), mark: bytes(8, 32) } } },
+    { kept: { ...kept(), head: { n: -1, chain: bytes(9, 32), mark: bytes(8, 32) } } },
+    { kept: kept(), incarnation: bytes(1, 15) },
   ];
   for (const what of wrong) {
     mismatch(() => store.write(what as AppPersist), JSON.stringify(what));
@@ -450,42 +346,9 @@ test("a write of another shape is a mismatch, and nothing is written", () => {
   assert.deepEqual(readdirSync(place), []);
 });
 
-test("a write of ids that fails leaves the ids already stored", () => {
-  const place = folder();
-  const store = open(place);
-  const all = Array.from({ length: 12 }, (_, i) => id(i + 1));
-  write(store, kept(0, all, 12));
-  const real = fs.writeSync;
-  const full = mock.method(fs, "writeSync", () => {
-    throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
-  });
-  syncBuiltinESMExports();
-  try {
-    // The writer's own ids from 10 on, as a replay writes them again.
-    assert.throws(() => write(store, kept(10, [id(90), id(91)], 12)), StoreError);
-  } finally {
-    full.mock.restore();
-    syncBuiltinESMExports();
-  }
-  assert.equal(fs.writeSync, real);
-  assert.deepEqual(reload(place)?.ids, all);
-});
-
-test("an ids file that cannot be read now throws and cuts nothing", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1), id(2)], 2));
-  chmodSync(path(place, "link-ids"), 0o000);
-  try {
-    // Started again, the next write would cut both ids.
-    assert.throws(() => reload(place), StoreError);
-  } finally {
-    chmodSync(path(place, "link-ids"), 0o600);
-  }
-});
-
 test("a link.json that is a symbolic link is not followed, and no error names a path", () => {
   const place = folder();
-  write(open(place), kept(0, [id(1)], 1));
+  write(open(place), kept(1));
   for (const store of stores.splice(0)) store.close();
   const elsewhere = join(place, "..", "elsewhere.json");
   writeFileSync(elsewhere, readFileSync(path(place, "link.json")));
@@ -495,13 +358,6 @@ test("a link.json that is a symbolic link is not followed, and no error names a 
     () => open(place).load(),
     (error: Error) => error instanceof StoreError && !error.message.includes(place),
   );
-});
-
-test("a count that is no whole number is a mismatch", () => {
-  const store = open(folder());
-  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 2.5, -1, 1e300]) {
-    mismatch(() => write(store, kept(bad, [])), String(bad));
-  }
 });
 
 test("one connection at a time claims the store", () => {
@@ -521,7 +377,7 @@ test("a closed store takes no claim, and no load or write", () => {
   for (const call of [
     () => store.load(),
     () => store.loadOutbox(),
-    () => write(store, kept(0, [id(1)], 1)),
+    () => write(store, kept(1)),
     () => store.writeOutbox(outbox()),
   ]) {
     assert.throws(call, StoreError);
@@ -730,7 +586,7 @@ test("a failed outbox write leaves the last one written", () => {
 test("erase removes the outbox with the link, and keeps the folder", () => {
   const place = folder();
   const store = open(place);
-  write(store, kept(0, [id(1)], 1));
+  write(store, kept(1));
   store.writeOutbox(outbox());
   assert.throws(
     () => LinkStore.erase(testHost(), place, () => {}),
@@ -758,52 +614,16 @@ test("erase leaves no temporary file, and a folder that is absent is no failure"
   assert.deepEqual(readdirSync(place), []);
 });
 
-// Two crash cases (P1 design reference, L2).
-
-test("a process killed between the append of link-ids and the rename of link.json: cut at the stored count", () => {
-  const place = folder();
-  write(open(place), kept(0, [id(1), id(2)], 2));
-  for (const store of stores.splice(0)) store.close();
-  const moduleOf = (...path: string[]) =>
-    JSON.stringify(pathToFileURL(join(import.meta.dirname, "..", "..", "..", ...path)).href);
-  // The child dies where `link.json` would be renamed: after the append, with nothing cleaned up.
-  const script = `
-    import fs from "node:fs";
-    import { syncBuiltinESMExports } from "node:module";
-    const { LinkStore } = await import(${moduleOf("app", "link", "link-store.ts")});
-    const { nodeServices } = await import(${moduleOf("desktop", "link-node", "host.ts")});
-    const b = (n, length) => new Uint8Array(length).fill(n);
-    const identity = { signing: b(1, 65), receiving: b(2, 65), relay: b(3, 65) };
-    const store = new LinkStore(nodeServices(), process.argv[1], identity, () => {});
-    store.load();
-    fs.renameSync = () => process.kill(process.pid, "SIGKILL");
-    syncBuiltinESMExports();
-    store.write({ kept: { from: 2, ids: b(3, 32), putBack: false } });
-  `;
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, place], {
-    timeout: 300_000,
-    encoding: "utf8",
-  });
-  assert.equal(child.signal, "SIGKILL", child.stderr);
-  assert.equal(statSync(path(place, "link-ids")).size, 3 * 32, "the id was appended");
-  assert.equal(json(place, "link.json").count, 2, "and link.json never renamed");
-  assert.deepEqual(reload(place)?.ids, [id(1), id(2)]);
-  write(stores[0] as LinkStore, kept(2, [id(4)], 3));
-  assert.deepEqual(reload(place)?.ids, [id(1), id(2), id(4)]);
-  assert.equal(statSync(path(place, "link-ids")).size, 3 * 32);
-});
-
 test("a write that throws RenamedOnly took effect: the next one starts from it", () => {
   const place = folder();
   const store = open(place);
-  write(store, kept(0, [id(1)], 1));
+  write(store, kept(1));
   withoutFolderSync(() => {
-    assert.throws(() => write(store, kept(1, [id(2)], 2), { fault: true }), RenamedOnly);
+    assert.throws(() => write(store, kept(2), { fault: true }), RenamedOnly);
   });
-  // From 2: a mismatch if the store still held the count of 1.
-  write(store, kept(2, [id(3)]));
+  // With no head of its own: it keeps the last one written.
+  write(store, kept());
   const loaded = reload(place);
-  assert.deepEqual(loaded?.ids, [id(1), id(2), id(3)]);
   assert.equal(loaded?.head?.n, 2, "the renamed write's head stays");
   assert.equal(loaded?.fault, true);
   withoutFolderSync(() => {

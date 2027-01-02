@@ -10,14 +10,17 @@ import { refKey } from "./device-reader.ts";
 import type { Effect, Link, Persist } from "./link.ts";
 import type { Bytes } from "./platform.ts";
 import { type Kept, newKept, type Reading } from "./reading.ts";
-import { ID_SIZE, ITEM_SIZE } from "./records.ts";
+import { ID_SIZE } from "./records.ts";
 
-/** What a store gave back as the reading keeps it: the head names its relay by the pinned id `relay`, which a store does not repeat. */
-export const keptOf = (relay: Bytes, s: Omit<Stored, "fault" | "incarnation"> | undefined): Kept =>
+/** What a store gave back as the reading keeps it: the head names its relay by the pinned id `relay`, which a store does not repeat. The bot's gives its index too. */
+export const keptOf = (
+  relay: Bytes,
+  s: (Omit<Stored, "fault" | "incarnation"> & Partial<Pick<Kept, "ids" | "items">>) | undefined,
+): Kept =>
   newKept(
     s && {
-      ids: s.ids,
-      items: s.items,
+      ...(s.ids && { ids: s.ids }),
+      ...(s.items && { items: s.items }),
       head: s.head && {
         head: { relay, n: s.head.n, chain: s.head.chain },
         mark: s.head.mark,
@@ -47,8 +50,6 @@ export interface StoreLink {
 export class StoreWrites {
   #store: StoreLink["store"];
   #reading: StoreLink["reading"];
-  #saved: number; // the ids the store confirmed
-  #savedItems: number; // the items the store confirmed, which may be fewer than the ids
   #held: AppPersist | undefined;
   // The fed names a write the store confirmed holds, and whether a `store` was asked since: the outbox's write waits until every name it
   // dropped is stored (stub headers design 2.5).
@@ -59,10 +60,7 @@ export class StoreWrites {
     this.#store = o.store;
     this.#reading = o.reading;
     // What the reading keeps is what the store gave at launch.
-    const kept = o.reading.kept;
-    this.#saved = kept.ids.length;
-    this.#savedItems = kept.items.length;
-    this.#fedStored = new Set(kept.fed.map(fedKey));
+    this.#fedStored = new Set(o.reading.kept.fed.map(fedKey));
   }
 
   /** What the store writes for the link's `persist`, held until `persisted` answers it. */
@@ -70,10 +68,6 @@ export class StoreWrites {
     const k = this.#reading.kept;
     const what: AppPersist = {
       kept: {
-        from: this.#saved,
-        ids: k.ids.since(this.#saved),
-        itemsFrom: this.#savedItems,
-        items: k.items.since(this.#savedItems),
         head: k.head && storedHead(k.head),
         putBack: k.putBack,
         fed: k.fed.slice(),
@@ -90,8 +84,6 @@ export class StoreWrites {
     const held = this.#held;
     this.#held = undefined;
     if (ok && held) {
-      this.#saved = held.kept.from + held.kept.ids.length / ID_SIZE;
-      this.#savedItems = held.kept.itemsFrom + held.kept.items.length / ITEM_SIZE;
       this.#fedStored = new Set(held.kept.fed.map(fedKey));
       this.#storing = false;
     } else if (held) this.#storing = true; // no `store` until a write holds them: the next rest's `persist` is emitted again
@@ -109,6 +101,46 @@ export class StoreWrites {
       if (closing.length) this.#storing = true;
       else this.#fedStored = new Set(this.#reading.kept.fed.map(fedKey)); // the store holds them already
     }
+  }
+}
+
+/**
+ * A write of the bot's store, which keeps the index of every item read: `kept` holds too the records of the ids after the `from` the store
+ * last confirmed, and those of the items after `itemsFrom`, which may be fewer.
+ */
+export interface IndexPersist extends AppPersist {
+  kept: AppPersist["kept"] & { from: number; ids: Bytes; itemsFrom: number; items: Bytes };
+}
+
+/** The store writes of the bot, with its index. */
+export class IndexWrites extends StoreWrites {
+  #kept: Kept;
+  #saved: readonly [ids: number, items: number]; // what the store confirmed of each
+  #out: readonly [ids: number, items: number] | undefined; // and will have, with the write it has not answered
+
+  constructor(o: StoreLink) {
+    super(o);
+    this.#kept = o.reading.kept;
+    this.#saved = this.#counts();
+  }
+
+  #counts() {
+    return [this.#kept.ids.length, this.#kept.items.length] as const;
+  }
+
+  override write(w: Persist): IndexPersist {
+    const { kept, ...what } = super.write(w);
+    const [from, itemsFrom] = this.#saved;
+    const { ids, items } = this.#kept;
+    this.#out = this.#counts();
+    const index = { from, ids: ids.since(from), itemsFrom, items: items.since(itemsFrom) };
+    return { ...what, kept: { ...index, ...kept } };
+  }
+
+  override persisted(ok: boolean): void {
+    if (ok && this.#out) this.#saved = this.#out;
+    this.#out = undefined;
+    super.persisted(ok);
   }
 }
 

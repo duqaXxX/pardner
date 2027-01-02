@@ -8,44 +8,53 @@ import { test } from "node:test";
 import { inspect } from "node:util";
 import { createNodePlatform } from "../../src/platform-node/platform.ts";
 import { turnEnd } from "../../src/protocol/bot-reader.ts";
-import { head, readItem, rowOf, searchText, writeItem } from "../../src/protocol/items.ts";
+import {
+  head,
+  markOf,
+  readItem,
+  rowOf,
+  searched,
+  searchedFields,
+  searchText,
+  writeItem,
+} from "../../src/protocol/items.ts";
 import { fields, maybe, type Shape, searchable, text } from "../../src/protocol/shape.ts";
 import { type Row, type RowName, TABLE, TYPE } from "../../src/protocol/table.ts";
 import { runVectors, tableVectors } from "../../src/protocol/vectors.ts";
 
 const names = Object.keys(TABLE) as RowName[];
 
-/** Each row as `type topic by to re thread closes place counts`: a topic's number is fixed for good, so a change here is a change of the wire. */
+/** Each row as `type topic by to re thread closes place counts mark`: a topic's number is fixed for good, so a change here is a change of the wire. */
 const COLUMNS: Record<RowName, string> = {
-  prompt: "1 0 app to none may - conversation each",
-  text: "1 0 any - turn may - conversation each",
-  closing: "1 0 bot - own may closes conversation first",
-  piece: "1 1 bot - own may - conversation each",
-  line: "1 2 bot - own may - conversation each",
-  "line-change": "1 3 bot - own may may conversation each",
-  change: "1 4 any - own may - conversation each",
-  request: "2 0 bot - own may - conversation each",
-  decision: "2 5 app to to may - conversation first",
-  outcome: "2 6 bot - own may closes conversation first",
-  started: "3 7 bot - any may - conversation first",
-  "not-run": "3 8 bot - named may closes conversation first",
-  ended: "3 9 bot - own may closes conversation first",
-  control: "3 10 app to none may - conversation each",
-  "control-answer": "3 11 bot - own may closes conversation first",
-  "work-done": "3 12 bot - none may - conversation each",
-  title: "3 13 bot - none must - conversation thread",
-  settings: "3 14 bot - none must - conversation thread",
-  work: "3 15 bot - none must - conversation thread",
-  next: "3 16 bot - none must - conversation thread",
-  note: "3 17 app - none must - conversation thread",
-  state: "3 18 app - none must - conversation thread",
-  channel: "3 19 bot - none no - conversation bot",
-  "channel-name": "3 20 app - none no - conversation channel",
-  usage: "3 21 bot - none no - space bot",
-  profile: "3 22 bot - none no - space bot",
-  person: "3 23 app - none no - space space",
-  sidebar: "3 24 app - none no - space space",
-  device: "3 25 app - none no - space device",
+  prompt: "1 0 app to none may - conversation each copy",
+  text: "1 0 any - turn may - conversation each copy",
+  closing: "1 0 bot - own may closes conversation first copy",
+  piece: "1 1 bot - own may - conversation each relay",
+  line: "1 2 bot - own may - conversation each relay",
+  "line-change": "1 3 bot - own may may conversation each relay",
+  change: "1 4 any - own may - conversation each copy",
+  request: "2 0 bot - own may - conversation each copy",
+  decision: "2 5 app to to may - conversation first copy",
+  outcome: "2 6 bot - own may closes conversation first copy",
+  started: "3 7 bot - any may - conversation first copy",
+  "not-run": "3 8 bot - named may closes conversation first copy",
+  ended: "3 9 bot - own may closes conversation first copy",
+  control: "3 10 app to none may - conversation each relay",
+  "control-answer": "3 11 bot - own may closes conversation first relay",
+  "work-done": "3 12 bot - none may - conversation each copy",
+  title: "3 13 bot - none must - conversation thread copy",
+  settings: "3 14 bot - none must - conversation thread copy",
+  work: "3 15 bot - none must - conversation thread copy",
+  next: "3 16 bot - none must - conversation thread copy",
+  note: "3 17 app - none must - conversation thread copy",
+  state: "3 18 app - none must - conversation thread copy",
+  channel: "3 19 bot - none no - conversation bot newest",
+  "channel-name": "3 20 app - none no - conversation channel newest",
+  usage: "3 21 bot - none no - space bot newest",
+  profile: "3 22 bot - none no - space bot newest",
+  person: "3 23 app - none no - space space newest",
+  sidebar: "3 24 app - none no - space space newest",
+  device: "3 25 app - none no - space device newest",
 };
 
 /** The fields of each row, in the order a writer emits them. */
@@ -96,6 +105,7 @@ const columns = (row: Row): string =>
     row.closes === true ? "closes" : row.closes === "may" ? "may" : "-",
     row.place,
     row.counts,
+    row.mark,
   ].join(" ");
 
 test("the rows are those of the design, each with its numbers and its columns", () => {
@@ -104,6 +114,14 @@ test("the rows are those of the design, each with its numbers and its columns", 
   for (const name of names) assert.equal(columns(TABLE[name]), COLUMNS[name], name);
   const topics = names.map((name) => TABLE[name].topic).filter((topic) => topic !== 0);
   assert.equal(new Set(topics).size, topics.length, "a number names one thing");
+});
+
+test("what has a `to` an app alone writes, so a thread's first item never names its own bot", () => {
+  const rows = Object.values(TABLE) as Row[];
+  assert.deepEqual(
+    rows.filter((row) => row.to && row.by !== "app"),
+    [],
+  );
 });
 
 test("each row holds these fields", () => {
@@ -130,6 +148,16 @@ test("a header finds its row back", () => {
     { type: 1, topic: 13, closes: false, to: false },
   ])
     assert.equal(rowOf(h), undefined, inspect(h));
+});
+
+test("a header's mark is its row's, and a row this version does not know is kept as `copy`", () => {
+  for (const name of names)
+    assert.equal(markOf({ ...head(name), to: TABLE[name].to }), TABLE[name].mark);
+  for (const h of [
+    { type: 4, topic: 0, closes: false },
+    { type: 3, topic: 200, closes: false },
+  ])
+    assert.equal(markOf(h), "copy", inspect(h));
 });
 
 /** A value of `name` with every field present, as its shapes sample it. */
@@ -327,6 +355,9 @@ test("a search reads the marked fields alone", () => {
   assert.equal(searchText("line", line), "Read a.ts");
   assert.equal(searchText("line-change", { output: "x" }), undefined);
   assert.equal(searchText("control", { do: "set", model: "m" }), undefined);
+  // The names the copy keeps of a line for a search, one it leaves out included.
+  assert.deepEqual(searchedFields("line"), ["title"]);
+  assert.deepEqual(searchedFields("control"), []);
 });
 
 test("a new searchable field takes one entry: its writer, reader, search and vector follow", () => {
@@ -460,4 +491,21 @@ test("a turn closed with no text says that no session ran", () => {
   const failed = turnEnd([], { ended: "failed", session: false }).content;
   assert.equal(failed, '{"ended":"failed","session":false}');
   assert.equal(turnEnd([], {}).content, "{}");
+});
+
+test("a search reads the rows of the table with a searchable field, but those the table says it leaves out (messages design 7)", () => {
+  assert.deepEqual(
+    names.filter((name) => searched(name)),
+    ["prompt", "text", "closing", "line", "request", "title"],
+  );
+});
+
+test("a searchable field added to the table alone makes its row one a search reads (messages design 7)", () => {
+  const content = fields({
+    ...TABLE["work-done"].content.fields,
+    label: maybe(searchable(text(20))),
+  });
+  const rows = { ...TABLE, "work-done": { ...TABLE["work-done"], content } } as typeof TABLE;
+  assert.equal(searched("work-done", rows), true);
+  assert.equal(searched("work-done"), false, "control");
 });

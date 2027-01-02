@@ -3,15 +3,10 @@
  * in lowercase hex on one side, bytes on the other.
  */
 import { toHex } from "../../src/protocol/bytes.ts";
-import type {
-  ArrangeAct,
-  SearchCandidate,
-  SearchFilters,
-  SearchScope,
-} from "../../src/protocol/index.ts";
+import type { ArrangeAct, SearchFilters, SearchScope } from "../../src/protocol/index.ts";
 import type { Reference } from "../../src/protocol/messages.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
-import type { ArgOf, Candidate, Ref } from "../host-interface.ts";
+import type { ArgOf, Ref } from "../host-interface.ts";
 import { bytesOfHex } from "./store-disk.ts";
 
 /** The bytes of an id the router checked against the contract's shape, so it reads. */
@@ -61,7 +56,7 @@ export function arrangeAct(act: ArgOf<"sections:arrange">["act"]): ArrangeAct {
 }
 
 /** The scope a page asks a search for, as the package takes it. */
-export function searchScope(scope: ArgOf<"search:candidates">["scope"]): SearchScope {
+export function searchScope(scope: ArgOf<"search:open">["scope"]): SearchScope {
   if (scope.is === "everywhere") return {};
   const channel = bytesOf(scope.channel);
   return scope.is === "channel" ? { channel } : { channel, root: referenceOf(scope.root) };
@@ -71,18 +66,6 @@ export function searchScope(scope: ArgOf<"search:candidates">["scope"]): SearchS
 export const searchFilters = (from: string[], since?: number): SearchFilters => ({
   ...(from.length > 0 && { from: from.map(bytesOf) }),
   ...(since !== undefined && { since }),
-});
-
-/** One message a search may open, as a page reads it. */
-export const hostCandidate = (c: SearchCandidate): Candidate => ({
-  position: c.position,
-  channel: toHex(c.channel),
-  ...(c.thread && { thread: hostRef(c.thread) }),
-  ...(c.root !== undefined && { root: c.root }),
-  sender: toHex(c.sender),
-  time: c.time,
-  row: c.row,
-  name: toHex(c.name),
 });
 
 /** What `setProfile` reads: only the fields edited, so a name changed on another device meanwhile is not sent back. */

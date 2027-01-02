@@ -130,15 +130,30 @@ export const GOOD: Record<string, unknown[]> = {
   "history:page": [{ channel: ID, root: REF }, { channel: ID }],
   "history:floor": [{ channel: ID, root: REF }],
   "history:drop": [{ channel: ID, upTo: 12, keep: [REF] }],
-  "search:candidates": [
-    { scope: { is: "everywhere" }, from: [ID], since: 1_700_000_000_000 },
-    { scope: { is: "channel", channel: ID }, from: [] },
-    { scope: { is: "thread", channel: ID, root: REF }, from: [] },
-  ],
-  // The second run is `Date.now()`-sized, which is where the page's first run number starts (search design 4.1)
+  // The second run is `Date.now()`-sized, which is where the page's first run number starts
   "search:open": [
-    { run: 1, positions: [0, 1] },
-    { run: 1_800_000_000_000, positions: [0] },
+    {
+      run: 1,
+      query: "a",
+      scope: { is: "everywhere" },
+      from: [ID],
+      since: 1_700_000_000_000,
+      older: false,
+    },
+    {
+      run: 1_800_000_000_000,
+      query: "a",
+      scope: { is: "channel", channel: ID },
+      from: [],
+      older: true,
+    },
+    {
+      run: 2,
+      query: "a",
+      scope: { is: "thread", channel: ID, root: REF },
+      from: [],
+      older: true,
+    },
   ],
   "search:stop": [{ run: 1 }, { run: 1_800_000_000_000 }],
   "window:open": [
@@ -383,6 +398,9 @@ export const GOOD: Record<string, unknown[]> = {
     { choice: { model: "opus", effort: "high", mode: "bypass", plan: true } },
   ],
 };
+
+/** The link's requests that no page has: the phone's main process asks them (iPhone push design 6 and 11.1, local copy design 6). */
+export const MAIN_ONLY = ["push:register", "push:leave", "push:read", "copy:save"];
 
 /** What a shape never takes at any node: no kind of value of the shapes in use. */
 export const WRONG = [

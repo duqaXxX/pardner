@@ -14,7 +14,6 @@ import {
   EVENT_METHODS,
   EVENT_STATE,
   FIT,
-  type Found,
   MAX_BOT_AVATAR,
   MAX_DRAFT,
   MAX_FILE,
@@ -29,7 +28,6 @@ import {
   WINDOWS,
   type WindowKind,
 } from "../../app/host-interface.ts";
-import type { FoundEffect } from "../../src/protocol/index.ts";
 import {
   ABOUT,
   at,
@@ -43,6 +41,7 @@ import {
   GOOD,
   HELD,
   ID,
+  MAIN_ONLY,
   NOTE,
   NOTICE,
   OTHER,
@@ -167,14 +166,16 @@ test("a limit is a limit: one past it is refused, and the limit itself is not", 
   for (const height of [FIT.least - 1, FIT.most + 1])
     assert.equal(REQUESTS["window:fit"].arg.is({ height }), false, `${height}`);
   // A search's run is the page's `Date.now()` and up: the largest integer a number holds exactly, and no more.
+  const search = { query: "a", scope: { is: "everywhere" }, from: [], older: false };
   for (const run of [0, Date.now(), Number.MAX_SAFE_INTEGER]) {
-    assert.equal(REQUESTS["search:open"].arg.is({ run, positions: [] }), true, `${run}`);
+    assert.equal(REQUESTS["search:open"].arg.is({ run, ...search }), true, `${run}`);
     assert.equal(REQUESTS["search:stop"].arg.is({ run }), true, `${run}`);
   }
   for (const run of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-    assert.equal(REQUESTS["search:open"].arg.is({ run, positions: [] }), false, `${run}`);
+    assert.equal(REQUESTS["search:open"].arg.is({ run, ...search }), false, `${run}`);
     assert.equal(REQUESTS["search:stop"].arg.is({ run }), false, `${run}`);
   }
+  assert.equal(REQUESTS["search:open"].arg.is({ run: 1, ...search, query: "" }), false);
   // A bot's avatar has a limit of its own, above a person's picture (P9 design 4.1).
   const note = (n: number) => ({ bot: ID, avatar: new Uint8Array(n) });
   assert.equal(REQUESTS["bots:set-note"].arg.is(note(MAX_BOT_AVATAR)), true);
@@ -495,9 +496,6 @@ test("link:sync is a request to the link with no argument, sent by every kind th
   assert.equal(senderMayCall("issue", OWN, "link:sync", undefined), true);
   assert.equal(senderMayCall("issue", null, "link:sync", undefined), false);
 });
-
-/** The link's requests that no page has: the phone's main process asks them (iPhone push design 6 and 11.1). */
-const MAIN_ONLY = ["push:register", "push:leave", "push:read"];
 
 test("the tables agree: every name a window lists exists, and nothing is left unsendable or unheard", () => {
   const kinds = Object.keys(WINDOWS) as WindowKind[];
@@ -1439,12 +1437,6 @@ test("a page may not write the main process's own string of the last update noti
   const prefs = REQUESTS["prefs:set"].arg;
   assert.equal(prefs.is({ notifyUpdates: true }), true);
   assert.equal(prefs.is({ updateNotified: "0.18.0" }), false);
-});
-
-test("a page's `Found` is the protocol's `FoundEffect`, in both directions", () => {
-  // Checked by the compiler: a variant added to or changed in one and not the other stops `tsc`.
-  const same = (effect: FoundEffect, found: Found): [Found, FoundEffect] => [effect, found];
-  assert.equal(typeof same, "function");
 });
 
 // A new thread's start, as a prompt carries it (new thread window design, section 4).

@@ -49,11 +49,12 @@ import {
   type RelayOptions,
   type Submitted,
 } from "./connection.ts";
+import type { CopyStore } from "./copy-store.ts";
 import { NO_DEVICES } from "./devices-state.ts";
 import { createEntering } from "./entering.ts";
 import type { Codec, LinkHost } from "./host.ts";
 import type { Hub } from "./hub.ts";
-import { PairingFault, type PairingState } from "./pairing-store.ts";
+import { PairingFault, type PairingState, removable } from "./pairing-store.ts";
 import { reason, sentence } from "./problem.ts";
 import { dropRecoveryKeys, launchRecovery } from "./recovery.ts";
 import type { Forms } from "./setup.ts";
@@ -71,7 +72,8 @@ export type PairingChannel =
   | "pairing:change-relay"
   | "pairing:sheet-answer"
   | "pairing:key-answer"
-  | "pairing:recovery-key";
+  | "pairing:recovery-key"
+  | "copy:save";
 
 /** What `init` gave, and what the process made for it. */
 export interface LinkEnvironment {
@@ -203,13 +205,9 @@ export interface Pairing {
   launch(): Promise<void>;
   /** The Mac woke. */
   networkUp(): void;
-  /** The app quits: the connection ends, a held secret is wiped and the stores close. */
-  stop(): Promise<void>;
+  /** The app quits, or the person is taken off it (`erasing`: their folders go next, and no copy is saved): the connection ends, a held secret is wiped and the stores close. */
+  stop(erasing?: boolean): Promise<void>;
 }
-
-/** The stages whose device the relay's log may hold, so that "removed" means something. */
-const removable = (state: PairingState | undefined) =>
-  state !== undefined && ["paired", "joining", "recovering", "recovered"].includes(state.stage);
 
 /** A host name is case-insensitive and kept lowercased; an IPv6 literal (it holds a colon) is left as typed. */
 const lowered = (host: string) => (host.includes(":") ? host : host.toLowerCase());
@@ -368,6 +366,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
     setUpdate(null); // what an earlier connection was refused for is not this one's
     const { signing, receiving } = deviceKeys();
     const store = opened().openLink({ signing, receiving, relay: next.relay.key });
+    const copy = openCopy();
     const mine = { inOrder: serial() } as Run;
     try {
       mine.connection = (env.connect ?? ((o) => new RelayConnection(o)))({
@@ -377,6 +376,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
         person: next.person as Bytes, // every stage that connects holds one (`pairing-store.ts`)
         endpoint: { host: next.relay.host, port: next.relay.port, pin: next.relay.key },
         store,
+        copy,
         noteKey: () => hooks.find((hook) => hook.noteKey)?.noteKey?.(),
         on: (event) => on(mine, event),
         ...options,
@@ -390,6 +390,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       for (const hook of hooks) hook.connecting?.(mine.connection);
     } catch (error) {
       store.close();
+      copy?.close();
       throw error;
     }
     run = mine;
@@ -397,6 +398,54 @@ export function createPairing(env: LinkEnvironment): Pairing {
     setLight("reconnecting");
     setReachable(true);
     mine.connection.start();
+  }
+
+  /**
+   * The copy's folder for a connection (local copy design 5); what a removal left there is erased first. None when that fails again or the
+   * folder cannot be taken: the device then reads all from the relay, as one that has no copy.
+   */
+  function openCopy(): CopyStore | undefined {
+    if (state?.copyOwed && !eraseOwed()) return undefined;
+    try {
+      return opened().openCopy();
+    } catch {
+      env.host.log("copy-not-opened");
+      return undefined;
+    }
+  }
+
+  /** An erase of the copy comes next: the running connection saves nothing more of it, its stop included. */
+  const leaveCopy = () => run?.connection.leaveCopy();
+
+  /** Whether `view` says that the relay removed this device. An entry's log that is refused does not: the entry goes on (`deliver`). */
+  const removes = (view: View) =>
+    view.do === "refused" && view.reason === 1 && !!state && !state.entry && removable(state);
+
+  /**
+   * The relay removed this device: nothing more of its copy is written, and the mark has the next start erase it (`openCopy`) where this
+   * run does not come to it (local copy design 9).
+   */
+  function oweErase(): void {
+    leaveCopy();
+    if (!state || state.copyOwed) return;
+    try {
+      write({ ...state, copyOwed: true });
+    } catch {} // the erase is tried all the same, and the relay says it again at the next start
+  }
+
+  /** Erases the copy of a device the relay removed, then clears the mark; `false` when either fails, and the next start tries again. */
+  function eraseOwed(): boolean {
+    try {
+      opened().eraseCopy();
+      if (state?.copyOwed) {
+        const { copyOwed: _, ...rest } = state;
+        write(rest);
+      }
+      return true;
+    } catch {
+      env.host.log("copy-not-erased");
+      return false;
+    }
   }
 
   /** The connection and, with an entry under way, its knock. */
@@ -424,11 +473,19 @@ export function createPairing(env: LinkEnvironment): Pairing {
     setPhase(next);
     await ended;
   }
-  const markRemoved = () => end({ is: "removed" });
+  async function markRemoved(): Promise<void> {
+    oweErase();
+    const ended = end({ is: "removed" });
+    // In the end that an erase and the quit wait for: once the connection gave the folder back, and while the stores are open.
+    ending = ending.then(() => void eraseOwed());
+    await Promise.all([ended, ending]);
+  }
   const hostFaulted = (why: string) => end(failedPhase(why));
 
   function on(mine: Run, event: RelayEvent): void {
     if (run !== mine) return;
+    // In the event's own turn: the connection saves the copy after it, and what is handled below waits for the events before it.
+    if (event.do === "delivered" && event.views.some(removes)) oweErase();
     env.hub.heard(event);
     for (const hook of hooks) hook.heard?.(event);
     mine
@@ -443,6 +500,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
       .catch(() => env.host.log("listener-failed"));
   }
 
+  // What is delivered may be the copy's: `reached` and `unreached` alone say whether the relay is there.
   async function handle(mine: Run, event: RelayEvent): Promise<void> {
     entering.heard(event);
     switch (event.do) {
@@ -470,7 +528,6 @@ export function createPairing(env: LinkEnvironment): Pairing {
         askForSecret();
         break;
       case "devices":
-        setReachable(true);
         becomePaired();
         await completeJoin(event);
         // The join may have ended the pairing, or the link shut down: the log belongs to a read of this run.
@@ -494,7 +551,6 @@ export function createPairing(env: LinkEnvironment): Pairing {
 
   /** What of a delivered view the pairing acts on; the pages get it whole from the hub. */
   async function deliver(view: View): Promise<void> {
-    setReachable(true);
     // An entry's log that is refused, put back or at fault: not in it, as far as this device can tell (entry design 7).
     // A relay that asks a newer Pardner (reason 7) says nothing of the log: the entry goes on (messages design 11).
     const notRead =
@@ -521,7 +577,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
         setLight("unreached");
         if (view.reason === 7) setUpdate("required");
         else if (view.reason === 2 && state?.stage === "enrolling") askForSecret();
-        else if (view.reason === 1 && removable(state)) await markRemoved();
+        else if (removes(view)) await markRemoved();
         break;
       case "update-needed": // the link stops at a newer entry and waits, as after a refusal: never green
         setLight("unreached");
@@ -662,6 +718,7 @@ export function createPairing(env: LinkEnvironment): Pairing {
   ): Promise<boolean> {
     return serially(async () => {
       if (options.onlyIf && !options.onlyIf()) return false;
+      leaveCopy();
       await stopConnection();
       dropRecoveryKeys(core);
       // The next pairing may read another person's sequence: nothing read under this one stays
@@ -861,8 +918,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
     async submit(kind, signed, sig) {
       const mine = run;
       if (!mine) return "ended";
-      const answer = await mine.connection.submit(kind, signed, sig);
-      if (answer === 5 && run === mine && removable(state)) await markRemoved();
+      const removed = (answer: Submitted) =>
+        answer === 5 && run === mine && !!state && removable(state);
+      // In the answer's own turn, as `on` does for what is delivered: the connection saves the copy after it.
+      const answer = await mine.connection.submit(kind, signed, sig, (heard) => {
+        if (removed(heard)) oweErase();
+      });
+      if (removed(answer)) await markRemoved();
       return answer;
     },
     hostFaulted,
@@ -895,7 +957,13 @@ export function createPairing(env: LinkEnvironment): Pairing {
   };
 
   const forms: Forms = { core, enrol: (next, enrol) => startConnection(next, { enrol }) };
-  const entering = createEntering(forms, { retype: retypeSecret, drop: dropConnection });
+  const entering = createEntering(forms, {
+    retype: retypeSecret,
+    drop: () => {
+      leaveCopy(); // the next try erases what this one read (`eraseLink`)
+      return dropConnection();
+    },
+  });
 
   return {
     core,
@@ -915,14 +983,19 @@ export function createPairing(env: LinkEnvironment): Pairing {
         return undefined;
       },
       "pairing:recovery-key": () => asks.shownKey(),
+      "copy:save": async () => {
+        await run?.connection.saveCopy();
+        return undefined;
+      },
     },
     launch,
     networkUp: () => {
       entering.networkUp();
       run?.connection.networkUp();
     },
-    stop() {
+    stop(erasing = false) {
       if (stopping) return stopping;
+      if (erasing) leaveCopy();
       shutDown = true;
       cancelRequested = true;
       dropAsks();

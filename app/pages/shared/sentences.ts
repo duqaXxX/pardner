@@ -1,6 +1,7 @@
 /** The sentences that more than one part of the pages says to the owner. */
 import { Code } from "../../../src/protocol/codes.ts";
 import type { Device } from "../../host-interface.ts";
+import { isOff, type Light } from "../sidebar/model/light.ts";
 import type { Arrangement } from "./reading/sidebar-types.ts";
 
 /** The request itself failed: the host's own error is not for a person's eyes. */
@@ -55,22 +56,53 @@ export const deletionRefused = (code: number | undefined, device?: Device): stri
 /** Under a body or a reply that its bot cut at the size's limit. */
 export const TEXT_CUT = "This text is cut.";
 
+/** The line over `what` while the app is not connected. */
+export const offLine = (what: "sections" | "settings" | "profile"): string =>
+  `Not connected. Your ${what} can be changed once connected.`;
+
 /** The line over something the person's devices share: why this one cannot change it yet. */
 export function syncLine(
   { current, behind }: Pick<Arrangement, "current" | "behind">,
-  said: { reading: string; behind: string },
+  said: { reading: string; behind: string; off: string },
+  light: Light,
 ): string | undefined {
   if (current) return undefined;
+  if (isOff(light)) return said.off;
   return behind ? said.behind : said.reading;
+}
+
+/**
+ * What stands where "no channels" or "no sessions" would, while the relay has not said which channels there are: the copy alone does
+ * not, as one with no channel may predate the first (`isListed`). `undefined`: the relay answered.
+ */
+export function unreadChannelsLine({
+  settled,
+  stopped,
+}: {
+  /** The relay answered the start set. */
+  settled: boolean;
+  /** No read will end. */
+  stopped: boolean;
+}): string | undefined {
+  if (settled) return undefined;
+  return stopped
+    ? "Not connected. Your channels have not been read yet."
+    : "Reading your channels\u2026";
 }
 
 /** The line over what the arrangement holds, `what` naming what of it the page shows: why it cannot be changed yet. */
 export function arrangementLine(
   arrangement: Pick<Arrangement, "current" | "behind">,
   what: "sections" | "settings",
+  light: Light,
 ): string | undefined {
-  return syncLine(arrangement, {
-    reading: `Reading your ${what}\u2026`,
-    behind: `Your ${what} from your other devices are still being read.`,
-  });
+  return syncLine(
+    arrangement,
+    {
+      reading: `Reading your ${what}\u2026`,
+      behind: `Your ${what} from your other devices are still being read.`,
+      off: offLine(what),
+    },
+    light,
+  );
 }

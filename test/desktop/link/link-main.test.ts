@@ -14,18 +14,20 @@ import {
   type Phase,
   REQUESTS,
 } from "../../../app/host-interface.ts";
+import { RelayConnection } from "../../../app/link/connection.ts";
 import { serveLink } from "../../../app/link/main.ts";
 import { openStores } from "../../../app/link/stores.ts";
 import { isToMain, type ToLink, type ToMain } from "../../../app/link-wire.ts";
 import type { Addon } from "../../../desktop/link-node/enclave.ts";
 import { nodeServices } from "../../../desktop/link-node/host.ts";
 import { nodeLinkPort, type ParentPort } from "../../../desktop/link-node/main.ts";
+import { RECEIVE, SIGN } from "../../../src/protocol/index.ts";
 import { fakeAddon } from "../../support/fake-enclave.ts";
 import { testHost } from "../../support/link-host.ts";
 import { tempDirSync } from "../../support/temp.ts";
 import { GOOD } from "../good-arguments.ts";
 import { fill, until } from "./driver-rig.ts";
-import { stored } from "./pairing-rig.ts";
+import { relay, stored } from "./pairing-rig.ts";
 
 const CHANNELS = (Object.keys(REQUESTS) as Channel[]).filter(
   (channel): channel is LinkChannel => REQUESTS[channel].to === "link",
@@ -157,6 +159,8 @@ test("every link request has a handler, and answers on an unpaired Mac", async (
     "push:register": undefined,
     "push:leave": "left",
     "push:read": [null],
+    // No connection runs, so there is no copy to write.
+    "copy:save": undefined,
     "pairing:recover": { refused: "relayKey" },
     "pairing:answer-devices": false,
     "pairing:answer-new-key": { refused: "notReady" },
@@ -308,4 +312,24 @@ test("init's push folder is the link's: pairing again removes this device's fold
   await until(() => port.answers().length === 1);
   assert.equal(existsSync(mine), false);
   await stop(port);
+});
+
+test("a stop that says the folders are erased next leaves the copy, and any other saves it", async (t) => {
+  const left = t.mock.method(RelayConnection.prototype, "leaveCopy");
+  for (const erasing of [false, true]) {
+    const addon = fakeAddon();
+    const { port, data, init } = served(t, () => addon);
+    const stores = openStores(data, testHost(addon));
+    stores.keys.make(SIGN, "sign");
+    stores.keys.make(RECEIVE, "receive");
+    // Nothing listens there.
+    stores.pairing.write(stored("paired", { relay: { ...relay(), host: "127.0.0.1", port: 1 } }));
+    stores.close();
+    port.say(init);
+    await until(() => port.has("ready"));
+    assert.equal(port.phases().at(-1)?.is, "paired");
+    port.say({ is: "stop", ...(erasing && { erasing }) });
+    await until(() => port.has("stopped"));
+    assert.equal(left.mock.callCount(), erasing ? 1 : 0);
+  }
 });

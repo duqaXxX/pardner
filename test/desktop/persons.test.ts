@@ -600,6 +600,10 @@ const OF_PERSON = [
   "pairing/pairing.json",
   "pairing/avatars/ab",
   "link/link.json",
+  "copy/key",
+  "copy/key.tmp",
+  "copy/state",
+  `copy/${"ab".repeat(32)}`,
   "drafts.json",
   "drafts.json.tmp",
   "windows.json",
@@ -633,6 +637,11 @@ const OF_SECOND = [...ofPerson("persons/2/"), "persons/2/prefs.json"];
 const OF_FIRST = ofPerson("");
 const removals = (r: { disk: MemoryDisk }) =>
   r.disk.did.filter((one) => one.is === "remove").map((one) => one.path.slice("/data/".length));
+/** The removals and the flushes of folders, in order. */
+const erasure = (r: { disk: MemoryDisk }) =>
+  r.disk.did
+    .filter((one) => one.is !== "write")
+    .map((one) => `${one.is} ${one.path.slice("/data/".length)}`);
 /** A promise and the hand that settles it. */
 const latch = () => {
   let open = () => {};
@@ -650,15 +659,19 @@ test("a removal deletes what is a numbered person's, in the design's order, and 
   assert.deepEqual(r.written(), file("1", ["1", "3"]));
   assert.deepEqual(r.names(), ["1", "3"]);
   assert.deepEqual(r.did.slice(3), ["end 2", "unnotify 2"], "no switch: they were not in use");
-  assert.deepEqual(removals(r), [
-    "persons/2/keys",
-    "persons/2/pairing",
-    "persons/2/link",
-    "persons/2/drafts.json",
-    "persons/2/windows.json",
-    "persons/2/who.json",
-    "persons/2/push.json",
-    "persons/2",
+  assert.deepEqual(erasure(r), [
+    "remove persons/2/copy/key",
+    "remove persons/2/copy/key.tmp",
+    "flush persons/2/copy",
+    "remove persons/2/keys",
+    "remove persons/2/pairing",
+    "remove persons/2/link",
+    "remove persons/2/copy",
+    "remove persons/2/drafts.json",
+    "remove persons/2/windows.json",
+    "remove persons/2/who.json",
+    "remove persons/2/push.json",
+    "remove persons/2",
   ]);
   assert.deepEqual(
     r.persons.list().map((row) => row.person),
@@ -666,6 +679,29 @@ test("a removal deletes what is a numbered person's, in the design's order, and 
   );
   assert.equal(r.persons.get("2"), undefined);
   assert.equal(r.persons.size(), 2);
+});
+
+test("a removal whose copy's key is not off the disk deletes nothing after it, and ends when asked again", async () => {
+  const r = rig(THREE, file("1", ["1", "2", "3"]), { together: true });
+  r.persons.start();
+  r.disk.broken.add("/data/persons/2/copy");
+  // Said of the person: the store's own words do not reach a page.
+  await assert.rejects(r.persons.remove("2"), /person 2: a file could not be deleted/);
+  assert.deepEqual(files(r), without(THREE, ["persons/2/copy/key", "persons/2/copy/key.tmp"]));
+  r.disk.broken.clear();
+  await r.persons.remove("2");
+  assert.deepEqual(files(r), without(THREE, OF_SECOND));
+});
+
+test("a removal of a person with no copy takes no folder for one, which a full disk would refuse", async () => {
+  const had = THREE.filter((path) => !path.startsWith("persons/2/copy/"));
+  const r = rig(had, file("1", ["1", "2", "3"]), { together: true });
+  r.persons.start();
+  // A folder taken is flushed, which this disk refuses.
+  r.disk.broken.add("/data/persons/2/copy");
+  await r.persons.remove("2");
+  assert.deepEqual(files(r), without(had, OF_SECOND));
+  assert.deepEqual(r.names(), ["1", "3"]);
 });
 
 test("the first person's removal takes their own files and temporaries, and never the folder", async () => {

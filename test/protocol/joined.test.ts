@@ -81,6 +81,7 @@ for (const name of [
   "reply-host",
   "post-quantum",
   "entry",
+  "copy",
 ]) {
   test(`every case of ${name}.json passes on the joined script, platform on Node`, () => {
     const file = JSON.parse(

@@ -119,6 +119,7 @@ const logged: SidebarProps["host"] = {
 function Page() {
   const [shell, set] = useState<Shell>({
     ready: true,
+    light: "connected",
     folded: [],
     width: 248,
     mounted: true,
@@ -134,7 +135,7 @@ function Page() {
         {mounted && (
           <Sidebar
             persons={[]}
-            {...(rest as Pick<SidebarProps, "ready">)}
+            {...(rest as Pick<SidebarProps, "ready" | "light">)}
             source={source}
             {...(unread && { unread: new Set(unread) })}
             host={logged}

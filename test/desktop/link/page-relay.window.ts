@@ -77,12 +77,11 @@ test("a page's app joins a relay's person, follows, sends, reads on after a rest
   await app.until("the light of a lost relay", light("reconnecting", "unreached"), restart);
   const again = await app.until(
     "a read under the new incarnation",
-    view("incarnation", (v) => v.changed === true),
+    view("incarnation", (v) => v.restarted === true),
     restart,
     60_000,
   );
   await app.until("connected again", light("connected"), again, 60_000);
-  await app.until("the start of the history read again", reading("loaded"), again, 60_000);
   const after = await talk.send(head("text"), { markdown: "after" });
   await app.until("a message after the restart", opened(alice, after.name, { markdown: "after" }));
   assert.ok(!app.heard.slice(restart).some((h) => h.event === "phase"), "the screen stayed paired");

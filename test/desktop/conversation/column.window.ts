@@ -736,14 +736,14 @@ test("the list closes when the pointer leaves and goes when the session ends", a
 });
 
 test("a press on a row of the list asks for the thread at that task's line, and the pill's for the thread", async () => {
-  const { talk, runRow } = working();
+  const { talk, run, runRow } = working();
   await column(talk, { opensTasks: true });
   await list();
   await page.click(`${LIST} .pd-task:nth-child(2)`);
   await page.until(LIST_CLOSED);
   const thread = { channel: CHANNEL_ID, root: keyOf(talk.prompt) };
   assert.deepEqual(await opened(), [
-    [thread, { channel: CHANNEL_ID, root: runRow }, { row: runRow, exact: false }],
+    [thread, { channel: CHANNEL_ID, root: runRow }, { position: run[1], exact: false }],
   ]);
   assert.deepEqual(await chosen(), [], "one opening");
   await page.click(PILL);

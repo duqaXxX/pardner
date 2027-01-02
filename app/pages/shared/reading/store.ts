@@ -28,10 +28,14 @@ import {
 
 /** Where the reading of the older history stands: a key (`keyOf`) is a channel's id, or it with a thread's key or the mark of the reading without `Done`. */
 export interface HistoryState {
-  /** The start set is answered, until a relay restart asks again. */
+  /** What a launch shows is on screen, from the device's copy or from the relay, until all is read again. */
   readonly loaded: boolean;
+  /** The relay has answered the start set, each ask of it granted or refused, until all is read again: what was written while the app was closed is on screen. */
+  readonly settled: boolean;
   /** Every thread's state, and each thread not `done` whole, are held (thread state design 5 point 2): the board's open groups are complete. */
   readonly stated: boolean;
+  /** `stated` by the relay's answers: a launch from the device's copy tells `states` before the relay is there (local copy design 6). */
+  readonly current: boolean;
   /** The threads on their way (whole-threads design 4): everything until the link says the start ended, then these channels. */
   readonly coming: Coming;
   /** Each channel's newest header when `loaded` was told, and where the pass that led to it ended: what the notifier starts from. */
@@ -66,14 +70,15 @@ const EVERYTHING: Coming = { all: true, channels: new Set() };
 
 /**
  * Whether the start set is read and the threads on their way at the start have arrived, or no read will end. With no listed
- * channel, no thread is on its way. A channel that still lacks a thread does not hold it: the relay may never send one.
+ * channel, no thread is on its way, and only the relay's answer says that there is none: the device's copy may have been written before the
+ * first one. A channel that still lacks a thread does not hold it: the relay may never send one.
  */
 export const isListed = (
-  history: Pick<HistoryState, "loaded" | "stopped" | "coming">,
+  history: Pick<HistoryState, "loaded" | "settled" | "stopped" | "coming">,
   reading: ReadingState,
 ): boolean =>
   history.stopped ||
-  (history.loaded && (listedChannels(reading).length === 0 || !history.coming.all));
+  (listedChannels(reading).length === 0 ? history.settled : history.loaded && !history.coming.all);
 
 /**
  * Whether what is counted over `channel`, or over every channel, may still lack a thread that is on its way: no number is said then. Not once
@@ -151,7 +156,9 @@ export type PagingHost = Pick<HostApi, "page" | "floor"> & Partial<Pick<HostApi,
 
 const START: HistoryState = {
   loaded: false,
+  settled: false,
   stated: false,
+  current: false,
   coming: EVERYTHING,
   heads: new Map(),
   passed: new Map(),
@@ -166,14 +173,16 @@ const START: HistoryState = {
   boardOpened: false,
 };
 
-/** What a batch says of the link: a view that ends the connection says no read will end, and a new incarnation that the start set is asked again. */
+/** What a batch says of the link: a view that ends the connection says no read will end, and a `changed` incarnation that the start set is asked again. */
 const linkOf = (views: readonly unknown[]): Partial<HistoryState> => {
   const said = views.filter(isRecord);
   return {
     ...(said.some(endsReading) && { stopped: true }),
     ...(said.some((v) => v.do === "incarnation" && v.changed === true) && {
       loaded: false,
+      settled: false,
       stated: false,
+      current: false,
       coming: EVERYTHING,
     }),
   };
@@ -319,8 +328,11 @@ export function startReading(
       case "coming":
         put(reading, { coming: comingOf(event.value) });
         break;
+      case "settled":
+        put(reading, { settled: true });
+        break;
       case "states":
-        put(reading, { stated: true });
+        put(reading, { stated: true, current: snapshot.history.settled });
         break;
       case "page":
         pages?.page(event.value);

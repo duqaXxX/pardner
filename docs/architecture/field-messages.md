@@ -41,10 +41,12 @@ and writes no field with settings older than the last it queued for the thread. 
 that the settings are behind, so when newer settings were queued before a work end's `work` field,
 the relay chat queues the newest again after it.
 
-The app's link (`AppLink`, with the rules of `src/protocol/paging.ts`) tells a field message by its
-header, opened or not. A field message is a message of its thread: whatever asks or keeps the thread
-asks or keeps it, and it takes none of a page's 100 places. A channel's state (the `channel` item) takes none either: the
-start set brings each bot's newest.
+The app's link (`AppLink`) tells a field message by its header, opened or not. A field message is a
+message of its thread: whatever asks or keeps the thread asks or keeps it. It takes none of a page's
+100 places, and the pages go by each thread's newest message that is not a field, so a title or a
+state moves no thread ahead. A channel's state (the `channel` item) and its name belong to no thread and take no
+place either: the start set brings each bot's newest state and the newest name, and the one before when the
+newest does not read.
 
 The link tags each field message it hands to the page with its slot and the kind of its sender's
 device. The page's reading (`ThreadDraft.takeField`) takes the bot's slots from the thread's
@@ -106,31 +108,71 @@ a word to them. The desktop app draws the value in the thread's
 
 A thread is here the messages linked to one another by `thread` or by `re`, read from the headers. A
 message of a conversation channel reaches the app's pages only when the relay has answered every
-message of its thread, with the message or with none (`Gate` in `src/protocol/gate.ts`). A message
-a deletion covers counts once its `get` is answered or once the link held it, never from its header
-alone. The pages then get the thread in one delivery, in position order. So a row,
+message of its thread, with the message or with its tombstone (`History` in
+`src/protocol/app-history.ts`), or when the [device's copy](#what-a-device-keeps-of-the-conversation) holds its conversation. The pages then get the thread in one delivery, in position order. So a row,
 a count or a preview is read from the whole thread, and no value depends on how many messages a page
 asked for.
 
-- The link asks what a waiting thread lacks, whatever made it wait: a page, the start set, a live
-  message or a state that arrives. A page picks its newest 100 messages to decide how far back it
-  goes, and brings each of their threads whole.
+- The link asks the whole of a thread that is not on the screens, whatever calls for it: a page, the
+  start set, a live message or a state that arrives. A page brings the newest
+  threads not on the screens, each whole, until their messages reach 100. A text nobody answered is a
+  thread of one message. One `get` asks up to 256 messages, of as many threads as they make.
 - A thread is `Active` until the owner sets it otherwise. It is open to the owner when the newest
   state field an app device wrote does not read `done`; a state a bot wrote counts for nothing. Every
-  thread that is not `Done` is held whole after the start: the start set asks the threads that are
+  thread that is not `Done` and has a bot in it is held whole after the start: the start set asks the threads that are
   open by their headers or named working, and after `loaded` the link asks the newest state field of
-  each sender of every thread, then every thread open to the owner, the newest first. When those are
+  every thread, then every thread open to the owner, the newest first. When those are
   answered it tells `states`; it does not when the relay refused one. Their `get`s are sent after
-  every other, so the first screen does not wait for them.
+  every other, so the first screen does not wait for them. A start from the copy asks for what is new alone, and a
+  thread that left the copy counts as `Done` there.
 - Of a `Done` thread the start asks its state alone, unless its headers show it open or the bot names it working: that
   one is asked whole. A title or a state that leaves such a thread
   `Done`, with nothing else of it held or asked, is let go and comes again with the thread.
 - A drop keeps or takes a thread whole. An open or working thread stays, and so does one the screens
   show running or waiting.
-- After a relay restart what waits is forgotten, and the positions the pages were told are asked
-  again with their threads. A message told before is told again only when whether it opens has changed.
+- A relay restart keeps what waits and what the pages were told, and asks again what the relay had
+  refused. Only before the first rest, with no signed head to give back, is all read again: what waits
+  is forgotten, and a message told before is told again only when whether it opens has changed.
 - The link says what is on its way (`coming`): everything until the start has ended, then the
   channels in which a thread waits or the relay refused a message. A count over such a channel shows
   a spinner in place of its number.
 - `loaded` carries each channel's newest header, and where the pass that led to it ended: the menu
-  bar's page judges from there what is new enough to notify.
+  bar's page judges from there what is new enough to notify. A start from the copy tells `loaded` and
+  `states` before the relay is there, and again with the relay's. Every start then tells `settled`, once
+  the relay has given or refused each message of the start set. The menu bar's page notifies from
+  `settled` on. So what was written while the app was closed raises none, and what comes after is told
+  at once, also while the relay has yet to send a thread or after it refused one.
+
+## What a device keeps of the conversation
+
+Each device keeps an encrypted copy of the conversation (`src/protocol/app-copy.ts`), in the folder `copy`
+beside its link's files: `key`, `state` and a file for each thread. Of the threads in
+[what the copy holds](../features/desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection) it keeps the
+texts, the titles of the steps and the keys of the attached files. The files themselves, the rest of each step and the
+other threads stay on the relay.
+
+- The key is random, and sealed to the device's own key in the Secure Enclave. On the iPhone the files cannot
+  be read while the phone is locked. The folder is left out of backups.
+- A launch draws the threads open to the owner from the copy before it dials, then reads on from the point the
+  copy was saved at and asks only what came since. A channel's page comes from the copy down to where it ends, and
+  older ones from the relay. With no connection such a page waits.
+- In memory a run holds the message headers of what the copy keeps, of what is still to be read from the relay, and
+  of the threads on the screens. Of every other thread it holds a record: the positions of its messages, what is
+  open in it and one hash, which the relay's answer is checked against when the thread is opened.
+- A search (`src/protocol/app-search.ts`) goes by these records, newest thread first. It reads the threads of the copy
+  from their files and, once the full list is asked, gets the others whole from the relay, behind what the screens ask.
+  Of those it keeps only the texts a search reads, until it closes or a deletion takes them. The link's process matches
+  the words, and the page gets the results alone.
+- The app saves after an event of the connection, once the outbox and the link's files are written, when the relay's
+  end is read and 200 items or more were read since the last save, or 2,000 fetched messages wait to be saved. With no
+  copy at its start, it also saves once the first fill, which asks what the copy lacks, is answered, however little that
+  holds, and it writes none before the start's asks are answered, the channels' names among them. It
+  saves when the Mac app quits and when the iPhone app leaves the screen, where it asks iOS for the time to do it. The
+  threads' files are not flushed to the drive: a thread whose file a power cut lost is fetched again.
+- A deletion read takes its text out of the files at once.
+- When the relay says that this device was removed, the app first marks the copy as owed an erase (`copyOwed` in
+  `pairing.json`) and saves nothing more of it. Then the connection closes, the copy is erased, its key first, and the
+  mark is cleared. If the erase fails or the app ends before it, the next start erases the copy before anything is read from it. `Pair again`, a recovery and the removal of the person
+  erase it too. A relay put back from an older copy erases nothing.
+- A copy that does not open is erased and the device reads all again, once. One that cannot be read now, as while the
+  phone is locked, is left as it is, and that run goes on without it.

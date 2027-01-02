@@ -34,7 +34,7 @@ import { NotDeleted } from "../shared/rows/not-deleted.ts";
 import { OFFLINE_WORDS, type Sender } from "../shared/rows/sender.ts";
 import { rowId } from "../shared/rows/thread-rows.ts";
 import { type StateSources, StateTag } from "../shared/state/control.tsx";
-import type { ThreadPlace } from "../shell/search/thread-place.ts";
+import type { WindowPlace } from "../shell/state.ts";
 import { Answered } from "./answered.tsx";
 import { type Senders, sameSenders } from "./model.ts";
 import { Summary } from "./summary.tsx";
@@ -85,7 +85,7 @@ export interface BlockProps {
    * list's life, or every block renders again.
    */
   onOpenTask?:
-    | ((thread: { channel: Hex; root: string }, request: RevealRequest, place: ThreadPlace) => void)
+    | ((thread: { channel: Hex; root: string }, request: RevealRequest, place: WindowPlace) => void)
     | undefined;
   /** Shows whole a reply that stands under a typed word. One function for the list's life, or every block renders again. */
   onOpenReply?: ((reply: Reply) => void) | undefined;
@@ -287,14 +287,12 @@ export const MessageBlock = memo(function MessageBlock(props: BlockProps) {
                 onOpen={() => props.onOpenThread({ channel, root: session.key })}
                 onTask={
                   openTask &&
-                  ((line) => {
-                    const row = rowId(line);
+                  ((line) =>
                     openTask(
                       { channel, root: session.key },
-                      { channel, root: row },
-                      { row, exact: false },
-                    );
-                  })
+                      { channel, root: rowId(line) },
+                      { position: line.position, exact: false },
+                    ))
                 }
               />
               {props.state && isSession(session) && (

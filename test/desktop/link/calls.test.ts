@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { RelayConnection } from "../../../app/link/connection.ts";
-import type { AppEffect, AppOutbox } from "../../../src/protocol/index.ts";
+import type { AppEffect, AppOutbox, MessageView } from "../../../src/protocol/index.ts";
 import { head } from "../../../src/protocol/items.ts";
 import { connection, fill, scripted, stopAll, TurnedClock } from "./driver-rig.ts";
 
@@ -291,62 +291,75 @@ test("a drop that let go of messages tells which, before it answers", async () =
   assert.deepEqual(given("drop"), [channel, 5, [root]]);
 });
 
-test("a search lists its candidates, opens a batch and stops", async () => {
-  const candidate = { position: 4 };
-  const found: AppEffect = { do: "found", run: 1, done: true };
+const view = (position: number, markdown: string): MessageView => ({
+  do: "message",
+  position,
+  channel,
+  sender: fill(5),
+  name: fill(position, 16),
+  epoch: fill(6),
+  time: 1_700_000_000_000,
+  ...head("text"),
+  blobs: [],
+  again: false,
+  files: [],
+  text: JSON.stringify({ say: "say", markdown }),
+});
+
+test("a batch of a search tells the messages that say its words, and the rest of what it tells as it is", async () => {
+  const told = {
+    do: "found",
+    run: 1,
+    searched: 3,
+    total: 9,
+    unsearched: 1,
+    unreadable: 2,
+  } as const;
+  const views = [view(4, "La CITTÀ"), view(3, "niente")];
   const {
     connection: c,
     events,
     given,
     link,
   } = running({
-    searchCandidates: () => [candidate],
-    searchOpen: () => ({ effects: [found] }),
+    searchOpen: () => ({ effects: [{ ...told, views, left: "older" }] }),
     floor: () => 12,
   });
-  assert.deepEqual(await c.searchCandidates({ channel }, { since: 1 }), {
-    is: "candidates",
-    list: [candidate],
-  });
-  assert.deepEqual(await c.searchOpen(1, [4]), { is: "asked" });
+  const ask = { scope: { channel }, since: 1, older: true };
+  assert.deepEqual(await c.searchOpen(1, "citta", ask), { is: "asked" });
   await c.searchStop(1);
   assert.equal(await c.floor(channel, root), 12);
-  assert.deepEqual(events, [found]);
-  assert.deepEqual(given("searchCandidates")?.slice(0, 2), [{ channel }, { since: 1 }]);
-  assert.deepEqual(given("searchOpen")?.slice(0, 2), [1, [4]]);
+  const [found] = events;
+  assert.ok(found?.do === "found");
+  const { hits, ...rest } = found;
+  assert.deepEqual(rest, { ...told, left: "older" });
+  assert.deepEqual(
+    hits.map((hit) => [hit.position, hit.snippet]),
+    [[4, "La CITTÀ"]],
+  );
+  assert.deepEqual(given("searchOpen")?.slice(0, 2), [1, ask]);
   assert.deepEqual(given("searchStop"), [1]);
   assert.deepEqual(given("floor"), [channel, root, undefined]);
   assert.equal(link.names().at(-1), "floor");
 });
 
-test("a search's list carries the number of channels the link could not read, asked after the list, and only when there is one", async () => {
-  const candidate = { position: 4 };
-  const {
-    connection: c,
-    link,
-    given,
-  } = running({
-    searchCandidates: () => [candidate],
-    searchUnreadable: () => 2,
+test("a run that is refused leaves the words of the one that goes", async () => {
+  let refused = false;
+  const told = { searched: 1, total: 1, unsearched: 0, unreadable: 0 };
+  const found: AppEffect = { do: "found", run: 1, views: [view(4, "needle")], ...told };
+  const { connection: c, events } = running({
+    searchOpen: () => (refused ? "bad-input" : { effects: [] }),
+    page: () => ({ page: 1, effects: [found] }), // the batch of the run that goes ends in another call
   });
-  assert.deepEqual(await c.searchCandidates({ channel }, {}), {
-    is: "candidates",
-    list: [candidate],
-    unreadable: 2,
-  });
-  assert.deepEqual(given("searchUnreadable"), [{ channel }]);
-  assert.deepEqual(link.names(), ["start", "searchCandidates", "searchUnreadable"]);
-  const none = running({ searchCandidates: () => [candidate], searchUnreadable: () => 0 });
-  assert.deepEqual(await none.connection.searchCandidates({}, {}), {
-    is: "candidates",
-    list: [candidate],
-  });
-  const refused = running({ searchCandidates: () => "bad-input", searchUnreadable: () => 1 });
-  assert.deepEqual(await refused.connection.searchCandidates({}, {}), {
-    is: "refused",
-    why: "bad-input",
-  });
-  assert.deepEqual(refused.link.names(), ["start", "searchCandidates"], "a refusal counts nothing");
+  await c.searchOpen(1, "needle", { scope: {}, older: true });
+  refused = true;
+  const answer = await c.searchOpen(2, "other", { scope: {}, older: false });
+  assert.deepEqual(answer, { is: "refused", why: "bad-input" });
+  await c.page(channel);
+  assert.deepEqual(
+    events.flatMap((e) => (e.do === "found" ? e.hits.map((hit) => hit.position) : [])),
+    [4],
+  );
 });
 
 test("through the real link, before it has read anything, pages and searches are not ready", async () => {
@@ -359,9 +372,7 @@ test("through the real link, before it has read anything, pages and searches are
   assert.equal(await c.floor(channel, root), floor, "a thread with no floor has its channel's");
   await c.drop(channel, 5, [root]);
   const notReady = { is: "refused", why: "not-ready" };
-  assert.deepEqual(await c.searchCandidates({}, { from: [fill(5)], since: 1 }), notReady);
-  assert.deepEqual(await c.searchCandidates({ channel, root }, {}), notReady);
-  assert.deepEqual(await c.searchOpen(1, [4, 2]), notReady);
+  assert.deepEqual(await c.searchOpen(1, "a", { scope: { channel, root }, older: true }), notReady);
   await c.searchStop(1);
   assert.deepEqual(await c.send(channel, draft), { is: "refused", why: "not-member" });
   assert.deepEqual(await c.createChannel("general"), { is: "refused", why: "not-ready" });
@@ -393,8 +404,7 @@ const EVERY: [string, (c: RelayConnection) => Promise<unknown>, unknown][] = [
   ["page", (c) => c.page(channel), { is: "ended" }],
   ["floor", (c) => c.floor(channel), null],
   ["drop", (c) => c.drop(channel, 1, []), undefined],
-  ["searchCandidates", (c) => c.searchCandidates({}, {}), { is: "ended" }],
-  ["searchOpen", (c) => c.searchOpen(1, [1]), { is: "ended" }],
+  ["searchOpen", (c) => c.searchOpen(1, "a", { scope: {}, older: false }), { is: "ended" }],
   ["searchStop", (c) => c.searchStop(1), undefined],
 ];
 
@@ -428,7 +438,6 @@ test("every call that the link throws at is answered, and the connection goes on
     "page",
     "floor",
     "drop",
-    "searchCandidates",
     "searchOpen",
     "searchStop",
   ];

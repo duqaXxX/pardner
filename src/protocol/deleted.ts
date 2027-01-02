@@ -51,10 +51,19 @@ export class Deleted {
   #local: { channel: Bytes; deletion: Deletion; mine: (sender: Bytes) => boolean }[] = [];
   // The deletions whose closures a row made grow since the last `grown`, by channel and name.
   #grown = new Map<string, { channel: Bytes; name: Bytes }>();
+  #taken = 0;
 
   /** `fed` is the device's stored list, which this object appends to. */
   constructor(fed: Fed[]) {
     this.#fed = fed;
+  }
+
+  /**
+   * Goes up whenever `drops` may take a message it did not take before, and never back, not at a `reset` either: who asked it
+   * of what is kept and found nothing asks again once this moved.
+   */
+  get taken(): number {
+    return this.#taken;
   }
 
   /** Forgets every deletion read, for a reading that begins again; the stored `fed` and the deletions held stay. */
@@ -198,6 +207,7 @@ export class Deleted {
         own: [],
         examined: 0,
       });
+      this.#taken += 1;
       c.owed.clear();
       // Every name fed in it is covered by the channel now, and nothing asks for one again.
       for (let i = this.#fed.length; i-- > 0; )
@@ -205,13 +215,16 @@ export class Deleted {
       return;
     }
     const fed = this.#fed.filter((f) => bytesEqual(f.channel, channel));
+    const joined = () => {
+      this.#taken += 1;
+    };
     c.deletions.push({
       name: d.name,
       held,
       targets: d.targets,
       base: [...d.targets, ...fed],
       mine,
-      closure: new Covered(c.index, [...d.targets, ...fed], mine, { relayed: false }),
+      closure: new Covered(c.index, [...d.targets, ...fed], mine, { relayed: false, joined }),
       said: new Covered(c.index, [...d.targets, ...fed], mine, { said: true }),
     });
     c.examined = 0; // a closure that grew may cover what was asked before
@@ -249,6 +262,50 @@ export class Deleted {
       c.owed.clear();
     }
     return covered;
+  }
+
+  /**
+   * What `decided.covers` answers, feeding nothing: for a header that may be the relay's word alone, which a reading holds
+   * and gives a device to keep (local copy design 9).
+   */
+  drops(channel: Bytes, h: Held, thread?: Reference): boolean {
+    const c = this.#channels.get(idKey(channel));
+    if (!c) return false;
+    const row = thread ? { ...h, thread } : h;
+    return c.whole || c.deletions.some((d) => !d.held && d.closure.includes(row));
+  }
+
+  /**
+   * What the deletion `name` of `channel` just read takes and no other read one does, asked of a header held: what it is new
+   * to erase (local copy design 9). The others are asked of a header only once this one takes it.
+   */
+  newlyDrops(channel: Bytes, name: Bytes): (h: Held) => boolean {
+    const { read, of } = this.#lastRead(channel, name);
+    const others = read.filter((d) => d !== of);
+    return (h) => of?.closure.includes(h) === true && !others.some((d) => d.closure.includes(h));
+  }
+
+  /**
+   * What the deletion `name` of `channel` just read hides by what only hides, the relay's headers included, feeding
+   * nothing: what it hides and does not drop hangs on the relay's word.
+   */
+  newlyHides(channel: Bytes, name: Bytes): (h: Held) => boolean {
+    const { of } = this.#lastRead(channel, name);
+    return (h) => of?.said.includes(h) === true;
+  }
+
+  /** The messages the deletion `name` of `channel` just read takes, each with the key of the thread it is of, as the rows noted say. */
+  threadsTaken(channel: Bytes, name: Bytes): (readonly [thread: string, m: Reference])[] {
+    const index = this.#channels.get(idKey(channel))?.index;
+    const taken = this.#lastRead(channel, name).of?.closure.members() ?? [];
+    return taken.flatMap((m) => (index?.threadsOf(m) ?? []).map((thread) => [thread, m] as const));
+  }
+
+  // The deletions of `channel` read, and of them the one named `name`: two devices can give their deletions one name, and
+  // the last read is meant.
+  #lastRead(channel: Bytes, name: Bytes) {
+    const read = this.#channels.get(idKey(channel))?.deletions.filter((d) => !d.held) ?? [];
+    return { read, of: read.findLast((d) => bytesEqual(d.name, name)) };
   }
 
   /**

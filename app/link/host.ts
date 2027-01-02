@@ -126,8 +126,10 @@ export type Read =
   | { readonly is: "failed"; readonly step: "open" | "read"; readonly code: Code };
 
 export interface WriteOptions {
-  /** Default true: the file and its folder are flushed to the drive. */
+  /** Default true: the file and its folder are flushed to the drive. The Mac flushes also with false, unless `refetchable`. */
   readonly durable?: boolean;
+  /** With `durable` false: what the file holds can be had again, so the Mac does not flush it either. */
+  readonly refetchable?: boolean;
   /** iOS only: `NSFileProtectionComplete`. Default: the app's default class. */
   readonly protection?: "complete";
   /** iOS only: the file is marked as excluded from backup at each write. */
@@ -161,19 +163,6 @@ export interface Disk {
     | { readonly is: "ok" }
     | { readonly is: "exists" }
     | { readonly is: "failed"; readonly step: "write" | "place"; readonly code: Code };
-  /**
-   * `bytes` at `offset`, flushed, then the file cut to their end, flushed. An absent file is made
-   * first, 0600. `past-end`: the file is shorter than `offset` (an absent one, for any `offset`
-   * above 0) and nothing is written to it.
-   */
-  writeAt(
-    path: string,
-    offset: number,
-    bytes: Bytes,
-  ):
-    | { readonly is: "ok" }
-    | { readonly is: "past-end" }
-    | { readonly is: "failed"; readonly step: "open" | "write"; readonly code: Code };
   remove(path: string): { readonly is: "ok" } | { readonly is: "absent" } | Failed;
   /** A folder and what it holds; ok when there is none. */
   removeTree(path: string): Done;

@@ -104,6 +104,8 @@ export interface Row {
   readonly closes: boolean | "may";
   /** In a conversation channel, or in the person's space. */
   readonly place: "conversation" | "space";
+  /** What a device that keeps a copy does with an item (local copy design 3): `copy` keeps it, opened, with its thread; `relay` keeps where it is; `newest` keeps the newest that counts and the one before. */
+  readonly mark: "copy" | "relay" | "newest";
   /** Which of several counts: each, the first for what it names, or the last in the thread, of each bot, in the channel, in the space or of each device. */
   readonly counts: "each" | "first" | "thread" | "bot" | "channel" | "space" | "device";
   /** A search leaves this row out though it has a searchable field. */
@@ -141,6 +143,7 @@ const row = <F extends Record<string, Shape<unknown>>, C extends Row["counts"]>(
   thread: "may" as Row["thread"],
   closes: false as Row["closes"],
   place: "conversation" as Row["place"],
+  mark: "copy" as Row["mark"],
   ...columns,
   counts: (columns.counts ?? "each") as C,
   content: made(spec),
@@ -449,7 +452,7 @@ export const TABLE = {
     1,
     "bot",
     { at: int(0, MANY), markdown: searchable(long) },
-    { re: "own", unsearched: true },
+    { re: "own", unsearched: true, mark: "relay" },
   ),
   // `of`: the line whose images this is. `scheduledAt`: when a scheduled task ran.
   line: row(
@@ -465,10 +468,15 @@ export const TABLE = {
       of: maybe(messageName),
       scheduledAt: skipped(appMoment),
     },
-    { re: "own" },
+    { re: "own", mark: "relay" },
   ),
   // An edit is left out of a search, this and the next two (message search design, S7).
-  "line-change": row("message", 3, "bot", LINE, { re: "own", closes: "may", unsearched: true }),
+  "line-change": row("message", 3, "bot", LINE, {
+    re: "own",
+    closes: "may",
+    unsearched: true,
+    mark: "relay",
+  }),
   change: row(
     "message",
     4,
@@ -578,7 +586,7 @@ export const TABLE = {
         }),
       ),
     },
-    { to: true },
+    { to: true, mark: "relay" },
   ),
   // What is now in force, or why not; a panel's answer, whose result is its file.
   "control-answer": row(
@@ -595,7 +603,7 @@ export const TABLE = {
       session: skipped(only(false)),
       unknown: skipped(only(true)),
     },
-    { re: "own", closes: true, counts: "first" },
+    { re: "own", closes: true, counts: "first", mark: "relay" },
   ),
   // `duration` in the words the thread draws, `durationMs` for what tells the owner; `session` is the session line.
   "work-done": row("info", 12, "bot", {
@@ -651,7 +659,7 @@ export const TABLE = {
         github: maybe(flag),
         repository: maybe(flag),
       },
-      { thread: "no", counts: "bot" },
+      { thread: "no", counts: "bot", mark: "newest" },
     ),
     // A writer drops a root that does not read and the ones over the limit, which a reader refuses, and writes a flag only when true.
     kept: (value: unknown) => {
@@ -671,14 +679,14 @@ export const TABLE = {
     20,
     "app",
     { name: checked((v): v is string => nameFits("channel-name", v), "a") },
-    { thread: "no", counts: "channel" },
+    { thread: "no", counts: "channel", mark: "newest" },
   ),
   usage: row(
     "info",
     21,
     "bot",
     { at: moment, session: window, week: window, cost: maybe(num(0, MAX_COST)) },
-    { thread: "no", place: "space", counts: "bot" },
+    { thread: "no", place: "space", counts: "bot", mark: "newest" },
   ),
   profile: row(
     "info",
@@ -727,6 +735,7 @@ export const TABLE = {
       thread: "no",
       place: "space",
       counts: "bot",
+      mark: "newest",
       // A writer says which model is the default, never that one is not.
       kept: (value: unknown) =>
         isRecord(value) && Array.isArray(value.models)
@@ -756,6 +765,7 @@ export const TABLE = {
       thread: "no",
       place: "space",
       counts: "space",
+      mark: "newest",
       holds: (_value, json, content) => personHolds(json, content),
     },
     carrying,
@@ -774,6 +784,7 @@ export const TABLE = {
       thread: "no",
       place: "space",
       counts: "space",
+      mark: "newest",
       holds: (value, json, content) =>
         sidebarHolds(
           value as { sections: { id: string; channels: string[] }[] },
@@ -804,6 +815,7 @@ export const TABLE = {
       thread: "no",
       place: "space",
       counts: "device",
+      mark: "newest",
       // `encodeName` writes no registration for a falsy one, and throws for one that does not read.
       kept: (value: unknown) => {
         if (isRecord(value) && value.push && !readPushRegistration(value.push))

@@ -22,7 +22,7 @@ import { after, type TestContext, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer, type TLSSocket } from "node:tls";
 import { pathToFileURL } from "node:url";
-import type { DialEvents, LinkPort, RelaySocket } from "../../../app/link/host.ts";
+import type { DialEvents, LinkPort, RelaySocket, WriteOptions } from "../../../app/link/host.ts";
 import { nodeLinkPort } from "../../../desktop/link-node/main.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
 import { EXPORTER_LABEL, RELAY_EXPORTER_LABEL } from "../../../src/protocol/labels.ts";
@@ -226,8 +226,6 @@ test("a view into a longer array writes its own bytes only, copied before the ca
 
   assert.deepEqual(disk.writeAtomic(join(dir, "atomic"), own()), { is: "ok" });
   assert.deepEqual(read("atomic"), [1, 2, 3]);
-  assert.deepEqual(disk.writeAt(join(dir, "atomic"), 3, own()), { is: "ok" });
-  assert.deepEqual(read("atomic"), [1, 2, 3, 1, 2, 3]);
   assert.deepEqual(disk.createExclusive(join(dir, "new"), join(dir, "new.tmp"), own()), {
     is: "ok",
   });
@@ -297,12 +295,11 @@ test("a folder is not taken through a link, with another mode, or twice", () => 
   assert.deepEqual(disk.takeFolder(join(dir, "link")), { is: "not-private" });
 });
 
-test("a create over a name, a write past the end and a failed write change nothing", () => {
+test("a create over a name and a failed write change nothing", () => {
   const dir = folder();
   const path = join(dir, "file");
   writeFileSync(path, "old");
   assert.deepEqual(disk.createExclusive(path, join(dir, "file.tmp"), bytes(1)), { is: "exists" });
-  assert.deepEqual(disk.writeAt(path, 4, bytes(1)), { is: "past-end" });
   assert.deepEqual(readdirSync(dir), ["file"]);
   chmodSync(dir, 0o500); // no new file fits in it
   try {
@@ -314,24 +311,39 @@ test("a create over a name, a write past the end and a failed write change nothi
   assert.deepEqual(readdirSync(dir), ["file"]);
 });
 
-test("a new file is its owner's alone, and `writeAt` makes an absent one", () => {
+test("a write is flushed, and its folder too, unless what it holds can be fetched again", (t) => {
+  const dir = folder();
+  const flushes = t.mock.method(fs, "fsyncSync");
+  syncBuiltinESMExports();
+  t.after(() => {
+    flushes.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const path = join(dir, "file");
+  const counted = (options?: WriteOptions) => {
+    flushes.mock.resetCalls();
+    assert.deepEqual(disk.writeAtomic(path, bytes(1), options), { is: "ok" });
+    return flushes.mock.callCount();
+  };
+  assert.equal(counted(), 2);
+  assert.equal(counted({ durable: false }), 2, "drafts and persons keep their flush on the Mac");
+  assert.equal(counted({ durable: false, refetchable: true }), 0);
+  assert.equal(readFileSync(path).length, bytes(1).length);
+});
+
+test("a new file is its owner's alone", () => {
   const dir = folder();
   assert.deepEqual(disk.writeAtomic(join(dir, "atomic"), bytes(1)), { is: "ok" });
   assert.deepEqual(disk.createExclusive(join(dir, "new"), join(dir, "new.tmp"), bytes(2)), {
     is: "ok",
   });
-  assert.deepEqual(disk.writeAt(join(dir, "at"), 0, bytes(3)), { is: "ok" });
   for (const [name, content] of [
     ["atomic", 1],
     ["new", 2],
-    ["at", 3],
   ] as const) {
     assert.equal(statSync(join(dir, name)).mode & 0o777, 0o600, name);
     assert.deepEqual([...readFileSync(join(dir, name))], [content], name);
   }
-  // An offset past the start of an absent file is past its end: the file is there, empty.
-  assert.deepEqual(disk.writeAt(join(dir, "none"), 1, bytes(1)), { is: "past-end" });
-  assert.equal(statSync(join(dir, "none")).size, 0);
 });
 
 test("a create is flushed before it gets its name", (t) => {

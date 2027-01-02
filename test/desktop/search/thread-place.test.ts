@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOP } from "../../../app/pages/shared/column/reveal.ts";
+import { threadPlace } from "../../../app/pages/shared/rows/thread-place.ts";
+import { buildRows } from "../../../app/pages/shared/rows/thread-rows.ts";
 import type { Opening } from "../../../app/pages/shell/search/results.ts";
-import { type ThreadWay, threadWay } from "../../../app/pages/shell/search/thread-place.ts";
+import { type ThreadWay, threadWay } from "../../../app/pages/shell/search/thread-way.ts";
 import type { RowName } from "../../../src/protocol/table.ts";
 import { CHANNEL, hexOf } from "../reading/fixtures.ts";
 import { ALICE, BOT, keyOf, type Ref, Session } from "../rows/session.ts";
@@ -40,11 +42,20 @@ function open(
 }
 
 const way = (s: Session, opening: Opening): ThreadWay | undefined => threadWay(s.channel, opening);
-/** The place a session thread gives a result: its row and whether the row is the hit's own. */
-function placeOf(s: Session, opening: Opening) {
-  const found = way(s, opening);
-  assert.equal(found?.is, "session");
-  return found.is === "session" ? found.place : undefined;
+/** The place the list of a session's thread gives a result: its row and whether the row is the hit's own. `open` are the folds it has open. */
+function placeOf(s: Session, opening: Opening, open?: ReadonlySet<string>) {
+  assert.deepEqual(way(s, opening), { is: "session" });
+  const { thread: key = "", position } = opening.result;
+  const thread = s.channel.threads.get(key);
+  assert.ok(thread);
+  const rows = buildRows(
+    thread,
+    () => false,
+    () => false,
+    true,
+    open,
+  );
+  return threadPlace(s.channel, thread, rows, position, opening.query);
 }
 
 /** A reply in two segments around a call: `alpha beta ` then `gamma delta`, closed by its whole text. */
@@ -180,6 +191,18 @@ test("a call folded with others names its own row as the fold to open, the fold'
   assert.equal(hit(task, "look")?.unfold, undefined);
 });
 
+test("a call of a fold that is open already is found as before it opened", () => {
+  const s = new Session();
+  s.call("Bash: ls");
+  const first = s.position - 1;
+  s.call("Bash: pwd");
+  const second = s.position - 1;
+  const hit = open(s, [BOT, second], "line", "pwd", { position: second });
+  const place = { row: `f${first}`, exact: true, unfold: `l${second}` };
+  assert.deepEqual(placeOf(s, hit), place);
+  assert.deepEqual(placeOf(s, hit, new Set([`l${first}`])), place);
+});
+
 test("a word of a step's output opens the fold at that step's row", () => {
   const s = new Session();
   s.call("Bash: ls");
@@ -246,27 +269,7 @@ test("a thread whose root is not held opens at the first row after a hit before 
   const bare: Ref = [ALICE, 80];
   s.put("closing", BOT, { texts: [""] }, { re: [BOT, 80], thread: bare, name: 81 });
   const empty = open(s, [BOT, 81], "closing", "x", { thread: keyOf(bare) });
-  assert.deepEqual(way(s, empty), { is: "session", place: undefined });
-});
-
-test("a title hit opens the thread from its start, whatever rows come after the title message", () => {
-  const s = new Session();
-  s.typed("a second question");
-  s.put("title", BOT, { title: "A name" }, { inThread: true });
-  const title = s.position - 1;
-  s.typed("a third question");
-  // The title message is drawn as no row: without the mark the nearest row before it is the second question.
-  assert.deepEqual(placeOf(s, open(s, [BOT, title], "title", "name", { position: title })), {
-    row: `m${title - 1}`,
-    exact: false,
-  });
-  assert.deepEqual(
-    placeOf(s, open(s, [BOT, title], "title", "name", { position: title, title: true })),
-    {
-      row: TOP,
-      exact: false,
-    },
-  );
+  assert.equal(placeOf(s, empty), undefined);
 });
 
 test("a typed word opens in the conversation, at the position of its prompt", () => {

@@ -132,7 +132,8 @@ test("a removal kills the person's link and waits one turn of the timer before i
   const before = disk.did.length;
   const removed = phone.request("persons:remove", { person: "2" });
   await until("the link is killed", () => other.killed);
-  assert.equal(other.posted.at(-1)?.is, "stop", "asked to stop first");
+  const asked = { is: "stop", erasing: true };
+  assert.deepEqual(other.posted.at(-1), asked, "asked to stop first, and to save no copy");
   await until("the turn is asked", () => turns.length === 1);
   await tick();
   assert.deepEqual(filesUnder(disk, "/data/persons/2"), theirs, "deleted before the turn");
@@ -311,6 +312,36 @@ async function registered() {
   );
   return two;
 }
+
+const saves = (link: Phone["links"][number]) =>
+  link.posted.filter((m) => m.is === "call" && m.channel === "copy:save").length;
+
+test("as the app leaves the screen every person's link saves its copy, and the phone is told once all have", async () => {
+  const { phone, inUse, other } = await twoOnPhone();
+  await phone.leave();
+  assert.deepEqual([saves(inUse), saves(other)], [1, 1]);
+
+  phone.unanswered.add("copy:save");
+  let over = false;
+  const left = phone.leave().then(() => {
+    over = true;
+  });
+  const asked = other.posted.find((m) => m.is === "call" && m.channel === "copy:save");
+  assert.ok(asked);
+  inUse.exit(); // a link that ends has nothing more to write
+  await tick();
+  assert.equal(over, false, "the other person's link has not answered");
+  const call = other.posted.findLast((m) => m.is === "call" && m.channel === "copy:save");
+  assert.ok(call?.is === "call");
+  other.say({ is: "fault", id: call.id, why: "failed" });
+  await left;
+});
+
+test("with a link that is not running nothing is waited for as the app leaves", async () => {
+  const phone = phoneShell();
+  phone.links[0]?.exit();
+  await phone.leave();
+});
 
 /** What a link was asked of the registration, in order. */
 const registrations = (link: Phone["links"][number]) =>

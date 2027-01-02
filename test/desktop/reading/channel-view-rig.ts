@@ -16,8 +16,9 @@ import {
   startReading,
 } from "../../../app/pages/shared/reading/store.ts";
 import { toHex } from "../../../src/protocol/bytes.ts";
-import type { AppEffect } from "../../../src/protocol/index.ts";
+import type { AppEffect, AppLinkOptions } from "../../../src/protocol/index.ts";
 import type { Reference } from "../../../src/protocol/messages.ts";
+import type { Platform } from "../../../src/protocol/platform.ts";
 import type { WorkState } from "../../../src/protocol/words.ts";
 import { fill } from "../../relay/world.ts";
 import { appScreens, bare, type Put, type World } from "./whole-threads-world.ts";
@@ -33,6 +34,9 @@ export const shownStates = (done: boolean): readonly WorkState[] =>
 interface Options {
   /** The relay answers nothing by itself: the test does. */
   manual?: boolean;
+  /** What the link is made with: a copy, what was stored. */
+  link?: Partial<AppLinkOptions>;
+  on?: Platform;
 }
 
 export function open(w: World, options: Options = {}) {
@@ -50,6 +54,8 @@ export function open(w: World, options: Options = {}) {
     for (const listener of readings) listener(payload as never);
   });
   const x = appScreens(w, {
+    ...(options.link && { options: options.link }),
+    ...(options.on && { on: options.on }),
     heard: (_, fx: AppEffect[]) => {
       let views: unknown[] = [];
       const flush = () => {

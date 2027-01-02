@@ -142,6 +142,24 @@
       "output": "19626c696e642d72656c61792f31206b6570742d686561646572"
     },
     {
+      "name": "thread-record",
+      "op": "label",
+      "text": "blind-relay/1 thread-record",
+      "output": "1b626c696e642d72656c61792f31207468726561642d7265636f7264"
+    },
+    {
+      "name": "copy-key",
+      "op": "label",
+      "text": "blind-relay/1 copy-key",
+      "output": "16626c696e642d72656c61792f3120636f70792d6b6579"
+    },
+    {
+      "name": "copy-file",
+      "op": "label",
+      "text": "blind-relay/1 copy-file",
+      "output": "17626c696e642d72656c61792f3120636f70792d66696c65"
+    },
+    {
       "name": "relay-proof",
       "op": "label",
       "text": "blind-relay/1 relay-proof",

@@ -10,9 +10,11 @@ import { after, before, test } from "node:test";
 import { fromHex, type Hex } from "../../../app/pages/shared/reading/ids.ts";
 import type { RowName } from "../../../src/protocol/table.ts";
 import type { Fixtures } from "../fake-host.ts";
+import { ofCopy } from "../reading/fixtures.ts";
 import { delivered as deliver, row as viewOf } from "../reading/history-rig.ts";
 import { linkEvents } from "../reading/sidebar-link.ts";
-import { A, ALICE, B, cand, done, found, nameOf, say } from "../search/rig.ts";
+import { COMMAND } from "../requests/rig.ts";
+import { A, ALICE, type Ask, B, batch, hit, nameOf } from "../search/rig.ts";
 import { focusOn } from "./components.ts";
 import { literal, openPage, type Page } from "./page-driver.ts";
 import { barInput } from "./search-ids.ts";
@@ -28,7 +30,7 @@ after(() => page.close());
 
 const BOT_ID: Hex = "03".repeat(32);
 const BOT = 3;
-/** The session thread of the tests, rooted at position 2, and the typed word's, rooted at 44: their messages arrive when `loadThread` is answered. */
+/** The session thread of the tests, rooted at position 2, and the typed word's, rooted at 44: their messages arrive when the thread's page is answered. */
 const ROOT = { device: ALICE, name: nameOf(2) };
 const WORD = { device: ALICE, name: nameOf(44) };
 /** A session thread of the channel B, rooted at 31. */
@@ -36,11 +38,22 @@ const ROOT_B = { device: ALICE, name: nameOf(31) };
 /** The starts of the session's turn and of the word's, which the bot's items of them name. */
 const START = { device: BOT_ID, name: nameOf(5) };
 const WORD_START = { device: BOT_ID, name: nameOf(45) };
-/** A candidate of a thread: a message of the bot unless it says otherwise. */
-const tcand = (p: number, over: { row?: RowName; thread?: typeof ROOT; sender?: Hex } = {}) => ({
-  ...cand(p, { row: over.row ?? "text", thread: over.thread ?? ROOT }),
-  sender: over.sender ?? BOT_ID,
-});
+/** A message a run finds in the channel's list, and one in a thread: a message of the bot unless it says otherwise. */
+const chit = (p: number, channel = A) => hit(p, { channel, snippet: `alpha number ${p}` });
+const thit = (
+  p: number,
+  snippet: string,
+  over: { row?: RowName; thread?: typeof ROOT; sender?: Hex; channel?: Hex } = {},
+) => {
+  const { thread = ROOT, sender = BOT_ID, ...rest } = over;
+  return hit(p, {
+    ...rest,
+    sender,
+    key: sender + nameOf(p),
+    thread: thread.device + thread.name,
+    snippet,
+  });
+};
 const CALL = {
   title: "Bash: ls",
   status: "complete",
@@ -52,39 +65,33 @@ const CALL = {
   preview: null,
   startedAt: null,
 };
-/** What the run's candidates are: the positions the tests open. 77 has no message in the channel's list. */
+/** What the run finds: the messages the tests open. 77 has no message in the channel's list. */
 const LIST = [
-  cand(75),
-  cand(77),
-  cand(70),
-  cand(50),
-  cand(25),
-  cand(10),
-  cand(20, { channel: B }),
+  chit(75),
+  chit(77),
+  chit(70),
+  chit(50),
+  chit(25),
+  chit(10),
+  chit(20, B),
   // The thread: a text the bot took back (3, which the thread draws no row for), a reply (6), an answer of two texts (12), a request (11).
-  tcand(3),
-  tcand(6, { row: "prompt", sender: ALICE }),
-  tcand(12, { row: "closing" }),
-  tcand(11, { row: "request" }),
+  thit(3, "alpha text taken back"),
+  thit(6, "alpha reply six", { row: "prompt", sender: ALICE }),
+  thit(12, "alpha first alpha second", { row: "closing" }),
+  thit(11, "alpha allow?", { row: "request" }),
   // A call that `foldedViews` folds with another.
-  tcand(14, { row: "line" }),
+  thit(14, "Bash: grep alpha src", { row: "line" }),
   // The word: the bot's answer to it.
-  tcand(46, { row: "closing", thread: WORD }),
+  thit(46, "alpha word answer", { row: "closing", thread: WORD }),
   // A reply of a thread of the other channel.
-  { ...cand(33, { channel: B, row: "prompt", thread: ROOT_B }), sender: ALICE },
+  thit(33, "alpha reply of the other channel", {
+    channel: B,
+    row: "prompt",
+    thread: ROOT_B,
+    sender: ALICE,
+  }),
 ];
-/** What the link opens each candidate of a thread to. */
-const TEXTS = new Map<number, unknown>([
-  [3, { markdown: "alpha text taken back" }],
-  [6, { text: "alpha reply six" }],
-  [12, { texts: ["alpha first ", "alpha second"] }],
-  [11, { at: 2, title: "alpha allow?", request: {} }],
-  [14, { ...CALL, at: 2, title: "Bash: grep alpha src" }],
-  [46, { texts: ["alpha word answer"], session: false }],
-  [33, { text: "alpha reply of the other channel" }],
-]);
 const SEARCH: Fixtures = {
-  searchCandidates: { is: "candidates", list: LIST },
   searchOpen: { is: "asked" },
   searchStop: undefined,
   floor: 100,
@@ -316,14 +323,13 @@ async function serve(channel: Hex, positions: number[], floor: number, last = fa
 /** The pages asked so far. */
 const asked = async () => (await calls(page, "page")).length;
 
-const opens = async () =>
-  (await calls(page, "searchOpen")) as { run: number; positions: number[] }[];
+const opens = async () => (await calls(page, "searchOpen")) as Ask[];
 const text = (selector: string) =>
   page.eval<string>(`document.querySelector(${literal(selector)})?.textContent ?? ""`);
 const count = (selector: string) =>
   page.eval<number>(`document.querySelectorAll(${literal(selector)}).length`);
 
-/** The channel A with its newest 39 messages read, the search open on a run that found every candidate, and the list of its results on screen. */
+/** The channel A with its newest 39 messages read, the search open on a run that found every message of `LIST`, and the list of its results on screen. */
 async function ready() {
   answered = new Set();
   await open(page, { ...SEARCH, ...openedOn(A) });
@@ -355,22 +361,8 @@ async function ready() {
   await focusOn(page, await barInput(page));
   await page.type("alpha");
   await waitFor("the run's batch", async () => (await opens()).length === 1);
-  const { run, positions } = (await opens())[0] as { run: number; positions: number[] };
-  await tell(
-    page,
-    ...positions.map(
-      (p) =>
-        ({
-          is: "found",
-          value: found(
-            run,
-            p,
-            TEXTS.has(p) ? JSON.stringify(TEXTS.get(p)) : say(`alpha number ${p}`),
-          ),
-        }) as const,
-    ),
-    { is: "found", value: done(run) } as const,
-  );
+  const { run } = (await opens())[0] as Ask;
+  await tell(page, { is: "found", value: batch(run, LIST) });
   await page.until(`document.querySelectorAll(".pd-search-row[data-result]").length > 0`);
   await page.press("Return");
   await page.until(`document.querySelectorAll(".pd-result").length === ${LIST.length}`);
@@ -864,6 +856,84 @@ test("a reply of a session's thread opens the thread in the side column, brings 
   assert.equal((await inPanel("m6"))?.offset, 0, "the row stays where it was brought");
 });
 
+/** The result at `position` opened while the thread's page waits for the relay, the device's copy drawing `views` of it. */
+async function openedOnCopy(position: number, views: ReturnType<typeof sessionViews>) {
+  await ready();
+  await clickCard(position);
+  await waitFor("the thread's page asked", async () => (await threadPages()) === 1);
+  await tell(page, deliver(...ofCopy(views)));
+}
+
+/** Waits until the row is at the top of the thread's list, marked or not: the whole thread may come after the mark's time. */
+const panelAtRow = (row: string) =>
+  waitFor(
+    `row ${row} of the thread at the top`,
+    async () => Math.abs((await inPanel(row))?.offset ?? 99) <= 1,
+    15_000,
+  );
+
+/** The middle of the thread's list, where one of its ordinary replies stands. */
+const panelMiddle = () =>
+  page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector(${literal(PANEL)}).getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  })()`);
+
+test("an answer opens on the copy's drawing while the page waits for the relay, and stays at the top when the whole thread gives it another row [local copy design 7]", async () => {
+  await openedOnCopy(12, sessionViews());
+  await panelMarking("a12");
+  assert.deepEqual(await panelMarked(), ["a12"]);
+  await serveThread(ROOT, sessionViews());
+  await panelAtRow("a7");
+  assert.equal(await inPanel("a12"), null, "the copy's row is gone");
+  await waitFor("the mark gone", async () => (await panelMarked()).length === 0);
+  await frames();
+  await panelAtRow("a7");
+});
+
+test("a step opened on the copy's drawing stays at the top when the whole thread folds it, in its open fold", async () => {
+  await openedOnCopy(14, foldedViews());
+  await panelMarking("l14");
+  assert.equal(await inPanel("f13"), null, "the copy folds nothing");
+  await serveThread(ROOT, foldedViews());
+  await page.until(`document.querySelector(${literal(`${PANEL} [data-row="f13"]`)}) !== null`);
+  await panelAtRow("l14");
+  // The reader closes the fold: what comes next leaves it closed.
+  await tap(`${PANEL} .pd-fold-row`);
+  await page.until(`document.querySelector(${literal(`${PANEL} [data-row="l14"]`)}) === null`);
+  await tell(
+    page,
+    deliver(
+      threaded(41, { row: "prompt", to: BOT, thread: ROOT, content: { text: "one more reply" } }),
+    ),
+  );
+  await page.until(`document.querySelector(${literal(`${PANEL} [data-row="m41"]`)}) !== null`);
+  assert.equal(await inPanel("l14"), null);
+});
+
+test("the second press of a double click on the result does not let the row go, and the reader's wheel does", async () => {
+  await openedOnCopy(14, foldedViews());
+  await panelMarking("l14");
+  await press(await panelMiddle(), 2);
+  await serveThread(ROOT, foldedViews());
+  await panelAtRow("l14");
+
+  await openedOnCopy(14, foldedViews());
+  await panelMarking("l14");
+  const { x, y } = await panelMiddle();
+  // The wheel's own scroll is lost in the frame that brings the row to the top.
+  await frames();
+  await page.wheel(x, y, 120);
+  await waitFor(
+    "the list scrolled",
+    async () => Math.abs((await inPanel("l14"))?.offset ?? 0) > 20,
+  );
+  await serveThread(ROOT, foldedViews());
+  await page.until(`document.querySelector(${literal(`${PANEL} [data-row="f13"]`)}) !== null`);
+  await frames();
+  assert.equal(await inPanel("l14"), null, "the fold stays closed: the reader went on");
+});
+
 test("an answer of two texts opens at the segment of its first, marked", async () => {
   await ready();
   await clickCard(12);
@@ -914,6 +984,50 @@ test("a request of the thread opens at its row", async () => {
   await clickCard(11);
   await serveThread(ROOT, sessionViews());
   await panelMarking("m11");
+});
+
+test("an answer to the searched request lets its row go: its button's press cancels the `mousedown`, the `click` comes", async () => {
+  await ready();
+  await clickCard(11);
+  // With no closing message the turn is at work and its request waits for an answer.
+  await serveThread(
+    ROOT,
+    sessionViews().flatMap((view) => {
+      if (view.position === 12) return [];
+      if (view.position !== 11) return [view];
+      const request = {
+        type: "permission",
+        toolName: "Bash",
+        input: { command: "ls" },
+        subject: COMMAND,
+        title: null,
+        description: null,
+        plan: null,
+      };
+      const content = { at: 2, title: "alpha allow?", request };
+      return [threaded(11, { row: "request", sender: BOT, re: START, thread: ROOT, content })];
+    }),
+  );
+  await panelMarking("m11");
+  const button = `${PANEL} .pd-card-actions button:enabled`;
+  await page.until(`document.querySelector(${literal(button)}) !== null`);
+  await press(
+    await page.eval<{ x: number; y: number }>(`(() => {
+      const box = document.querySelector(${literal(button)}).getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+    })()`),
+  );
+  await page.eval(`void (document.querySelector(${literal(PANEL)}).scrollTop = 0)`);
+  await tell(
+    page,
+    deliver(
+      threaded(41, { row: "prompt", to: BOT, thread: ROOT, content: { text: "one more reply" } }),
+    ),
+  );
+  await page.until(`document.querySelector(${literal(`${PANEL} [data-row="m41"]`)}) !== null`);
+  await frames();
+  const at = await inPanel("m11");
+  assert.ok(at !== null && at.offset > 20, `the list is where the reader left it: ${at?.offset}`);
 });
 
 test("a hit the thread draws no row for, right after its opening message, brings the list to its top with no mark", async () => {

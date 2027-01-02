@@ -169,11 +169,11 @@ export function refusal(file: string, specifier: string): string | null {
 }
 
 // What the link may import of the repository, beside its own files (P1 design 2.1): the contract with
-// the pages and the main process, the pure helpers of `app/`, the folders of `src/` the app shares with
+// the pages and the main process, the pure helpers of `app/`, what a search reads and matches a message with, the folders of `src/` the app shares with
 // the bot and runs on any JavaScript host, and `src/values.ts`, `src/serial.ts` and
 // `src/relay-address.ts`, which import nothing and which any layer may use.
 const LINK_MAY =
-  /^(app\/link\/|app\/(codec|host-interface|link-wire|message-content|push\/(entry|open)|recovery-text|same-value|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
+  /^(app\/link\/|app\/(codec|host-interface|link-wire|message-content|pages\/shared\/(match|reading\/message)|push\/(entry|open)|recovery-text|same-value|shown-names|utf8)\.ts$|src\/(notification|protocol|platform-js)\/|src\/(relay-address|serial|values)\.ts$)/;
 
 /** `file`, a path under `app/link/` from the repository's root, may import `specifier`: null, or why not. */
 export function linkRefusal(file: string, specifier: string): string | null {
@@ -486,6 +486,8 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../shown-names.ts",
     "../push/entry.ts",
     "../push/open.ts",
+    "../pages/shared/match.ts",
+    "../pages/shared/reading/message.ts",
     "../../src/notification/note-id.ts",
     "../../src/protocol/shape.ts",
     "../../src/protocol/index.ts",
@@ -508,6 +510,7 @@ test("the app's link imports its own files, the contract, the pure helpers, the 
     "../../desktop/main/app.ts",
     "../../desktop/preload/index.ts",
     "../pages/shared/reading/index.ts",
+    "../pages/shell/search/model.ts",
     "../../src/chat/relay/connection.ts",
     "../../src/relay/journal.ts",
     "../../src/core/state.ts",

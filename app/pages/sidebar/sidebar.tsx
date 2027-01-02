@@ -29,6 +29,7 @@ import { sidebarCommands } from "./commands.ts";
 import { useRowDrag } from "./drag.ts";
 import { menuPoint, useListKeys } from "./keys.ts";
 import { actQueue } from "./model/acts.ts";
+import type { Light } from "./model/light.ts";
 import { afterDone, keptEdit, liveEdit, type SectionEdit } from "./model/menus.ts";
 import {
   channelsSpaced,
@@ -57,6 +58,8 @@ export interface SidebarProps {
   persons: readonly PersonRow[];
   /** The device list is read: `link:devices` has rows. */
   ready: boolean;
+  /** The connection light, as `link:light` last said. */
+  light: Light;
   /** What `link:channels` last said, none before it spoke. */
   channels?: Pick<ChannelsState, "creating" | "refusal" | "undelivered">;
   /** The sections open in this window; every other one is closed. */
@@ -86,7 +89,7 @@ export interface SidebarProps {
 
 /** The sidebar, as high and as wide as what holds it. */
 export function Sidebar(props: SidebarProps) {
-  const { source, host, ready, channels, open, chosen, picked, unread } = props;
+  const { source, host, ready, light, channels, open, chosen, picked, unread } = props;
   const { board, repositories, foot, version } = props;
   // Called on the source, never detached: a class source reads `this`.
   const subscribe = useCallback((listener: () => void) => source.subscribe(listener), [source]);
@@ -99,7 +102,7 @@ export function Sidebar(props: SidebarProps) {
   const counts = useMemo(() => countsOf(snapshot.channels), [snapshot.channels]);
   const coming = useMemo(() => comingOf(snapshot.channels), [snapshot.channels]);
   const visible = visibleSections(tree, open);
-  const line = arrangementLine(arrangement, "sections");
+  const line = arrangementLine(arrangement, "sections", light);
   const creating = creatingLine(channels?.creating, snapshot.channels);
   const refusal = refusalLine(channels?.refusal);
   const home = picked === undefined ? undefined : homeOf(tree, picked)?.id;

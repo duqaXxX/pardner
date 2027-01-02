@@ -61,8 +61,8 @@ export class ReplayLog {
   readonly #usages = new Map<string, Valued>();
   #arrangement: Valued | undefined;
   #profileWrite: Valued | undefined;
-  /** `loaded`, `states` and `unreached`, in the order each was last heard. */
-  readonly #marks = new Set<"loaded" | "states" | "unreached">();
+  /** `loaded`, `settled`, `states` and `unreached`, in the order each was last heard. */
+  readonly #marks = new Set<"loaded" | "settled" | "states" | "unreached">();
   /**
    * Each channel's newest position: what `loaded` carried, raised by every message told since. A window opened late is told of nothing below
    * it as new (whole-threads design 4).
@@ -136,6 +136,7 @@ export class ReplayLog {
         this.#said.delete("refused");
         this.#said.delete("update-needed");
         break;
+      case "settled":
       case "states":
       case "unreached":
         this.#marks.delete(event.is);
@@ -201,9 +202,10 @@ export class ReplayLog {
       if (!this.#channels.has(key))
         this.#channels.set(key, { id: new Uint8Array(view.channel), messages: new Map() });
     } else if (view.do !== "deletion") {
-      // A new incarnation asks the start set again: a `loaded` and a `states` heard before it say nothing of this one.
+      // A `changed` incarnation asks the start set again: a `loaded`, a `settled` and a `states` heard before it say nothing of this one.
       if (view.do === "incarnation" && view.changed) {
         this.#marks.delete("loaded");
+        this.#marks.delete("settled");
         this.#marks.delete("states");
         // And everything is on its way again, at positions that may be lower than the ones before.
         this.#heads.clear();

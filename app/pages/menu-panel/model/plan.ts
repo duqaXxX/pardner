@@ -81,7 +81,7 @@ const position = (change: Extract<Change, { is: "waiting" | "done" }>): number =
  * What changed between `old` and `now` that the owner is told of, or no longer. A message is news above its thread's position in `seen`,
  * or, for a thread with none, above its channel's in `heads`. `raised` are
  * the requests whose notification may be on screen; `again` are requests that waited before and wait again (a reading that lost the reply),
- * raised whatever their position. `checks` is what the call before returned: once `stated`, the
+ * raised whatever their position. `checks` is what the call before returned: once `current`, the
  * heads seen in a thread that is not on screen are not returned again, and what was told is. A thread that cannot be judged tells nothing
  * and the others are still told; the first error caught is returned as `failed`, for the caller to throw once it applied the changes.
  */
@@ -95,8 +95,8 @@ export function changes(
     readonly raised: ReadonlySet<string>;
     readonly again: ReadonlySet<string>;
     readonly checks: ChecksSeen;
-    /** Every open thread is on screen (`HistoryState.stated`). */
-    readonly stated: boolean;
+    /** Every open thread is on screen (`HistoryState.current`). */
+    readonly current: boolean;
   },
 ): {
   readonly changes: Change[];
@@ -152,7 +152,7 @@ export function changes(
     // Positions are each channel's own: the oldest first within a channel, and the channels in their listed order.
     found.push(...inChannel.sort((a, b) => position(a) - position(b)));
   }
-  if (known.stated) forgetGone(checks, there);
+  if (known.current) forgetGone(checks, there);
   const gone = [...raised].filter((request) => !open.has(request)).sort();
   return {
     changes: [...found, ...checked, ...gone.map((request) => ({ is: "gone" as const, request }))],

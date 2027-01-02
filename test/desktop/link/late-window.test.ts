@@ -16,6 +16,7 @@ import { startReading } from "../../../app/pages/shared/reading/store.ts";
 import { nodeTime } from "../../../desktop/link-node/time.ts";
 import { fakeLink, taken } from "../reading/fake-link.ts";
 import { filled, hexOf, messageView, type ViewOptions } from "../reading/fixtures.ts";
+import { batch } from "../search/rig.ts";
 
 const ALICE = 3;
 const BOT = 8;
@@ -99,7 +100,7 @@ async function held(readings: readonly Reading[]) {
   const store = startReading(page.host, { messages: true, pages: page.host });
   page.devices(DEVICES);
   for (const event of readings) page.reading(event);
-  await taken(page, store, { is: "found", value: { do: "found", run: 1, done: true } });
+  await taken(page, store, { is: "found", value: batch(1) });
   const { reading, history } = store.snapshot();
   const { loaded, stopped, startEnded } = history;
   return { reading: { ...reading, generation: 0 }, loaded, stopped, startEnded };

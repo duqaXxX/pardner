@@ -452,76 +452,32 @@ test("with no connection a page is ended, a floor null and a drop nothing", asyn
   assert.deepEqual(await ask("history:page", { channel }), { is: "ended" });
   assert.equal(await ask("history:floor", { channel }), null);
   assert.equal(await ask("history:drop", { channel, upTo: 5, keep: [] }), undefined);
-  assert.deepEqual(await ask("search:candidates", { scope: { is: "everywhere" }, from: [] }), {
-    is: "ended",
-  });
-  assert.deepEqual(await ask("search:open", { run: 1, positions: [] }), { is: "ended" });
+  const everywhere = { is: "everywhere" } as const;
+  const search = { run: 1, query: "a", scope: everywhere, from: [], older: false };
+  assert.deepEqual(await ask("search:open", search), { is: "ended" });
   assert.equal(await ask("search:stop", { run: 1 }), undefined);
 });
 
-const candidate = (i: number) => ({
-  position: i,
-  channel: filled(1, 32),
-  ...(i % 5 === 0 && { thread: refBytes }),
-  sender: filled(2, 32),
-  time: 1_700_000_000_000 + i,
-  row: "text" as const,
-  name: filled(i % 250, 16),
-});
-
-test("a search's scope and filters reach the link, and its candidates come in hex", async () => {
-  const { ask, given } = linked({ searchCandidates: () => [candidate(5), candidate(4)] });
-  const answer = await ask("search:candidates", {
+test("a search's run, scope and filters reach the link, and its end too", async () => {
+  const { ask, given } = linked({ searchOpen: () => ({ effects: [] }) });
+  const answer = await ask("search:open", {
+    run: 1,
+    query: "needle",
     scope: { is: "thread", channel, root: ref },
     from: [bot],
     since: 1_700_000_000_500,
+    older: true,
   });
-  assert.deepEqual(given("searchCandidates")?.slice(0, 2), [
-    { channel: filled(1, 32), root: refBytes },
-    { from: [filled(2, 32)], since: 1_700_000_000_500 },
+  assert.deepEqual(answer, { is: "asked" });
+  assert.deepEqual(given("searchOpen")?.slice(0, 2), [
+    1,
+    {
+      scope: { channel: filled(1, 32), root: refBytes },
+      from: [filled(2, 32)],
+      since: 1_700_000_000_500,
+      older: true,
+    },
   ]);
-  const said = { channel, sender: bot, row: "text" };
-  assert.deepEqual(answer, {
-    is: "candidates",
-    list: [
-      { ...said, position: 5, thread: ref, time: 1_700_000_000_005, name: hexOf(5, 16) },
-      { ...said, position: 4, time: 1_700_000_000_004, name: hexOf(4, 16) },
-    ],
-  });
-});
-
-test("a search's list tells how many channels the link could not read, and says nothing when there is none", async () => {
-  const counted = linked({ searchCandidates: () => [candidate(5)], searchUnreadable: () => 2 });
-  const answer = await counted.ask("search:candidates", { scope: { is: "everywhere" }, from: [] });
-  assert.equal((answer as { unreadable?: number }).unreadable, 2);
-  assert.equal((answer as { list: unknown[] }).list.length, 1);
-  assert.deepEqual(counted.given("searchUnreadable"), [{}]);
-  const none = linked({ searchCandidates: () => [candidate(5)], searchUnreadable: () => 0 });
-  const plain = await none.ask("search:candidates", { scope: { is: "everywhere" }, from: [] });
-  assert.equal("unreadable" in (plain as object), false);
-  const scoped = linked({ searchCandidates: () => [], searchUnreadable: () => 1 });
-  assert.deepEqual(
-    await scoped.ask("search:candidates", { scope: { is: "channel", channel }, from: [] }),
-    { is: "candidates", list: [], unreadable: 1 },
-  );
-  assert.deepEqual(scoped.given("searchUnreadable"), [{ channel: filled(1, 32) }]);
-});
-
-test("25,000 candidates cross the wire in one answer", async () => {
-  const list = Array.from({ length: 25_000 }, (_, i) => candidate(i));
-  const { ask } = linked({ searchCandidates: () => list });
-  const start = performance.now();
-  const answer = await ask("search:candidates", { scope: { is: "everywhere" }, from: [] });
-  const crossed = structuredClone(answer) as { list: unknown[] };
-  assert.equal(crossed.list.length, 25_000);
-  // Far over the measured time: a fence against a conversion that went quadratic.
-  assert.ok(performance.now() - start < 10_000);
-});
-
-test("a search's batch is opened and the run stopped through the link", async () => {
-  const { ask, given } = linked({ searchOpen: () => ({ effects: [] }) });
-  assert.deepEqual(await ask("search:open", { run: 1, positions: [4, 2] }), { is: "asked" });
   await ask("search:stop", { run: 1 });
-  assert.deepEqual(given("searchOpen")?.slice(0, 2), [1, [4, 2]]);
   assert.deepEqual(given("searchStop"), [1]);
 });

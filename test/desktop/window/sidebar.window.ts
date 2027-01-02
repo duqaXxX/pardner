@@ -248,6 +248,10 @@ test("the lines under the header say why the sections are not current", async ()
   assert.deepEqual(await texts(page, ".pd-side-line"), [
     "Your sections from your other devices are still being read.",
   ]);
+  await change(page, { light: "unreached" });
+  assert.deepEqual(await texts(page, ".pd-side-line"), [
+    "Not connected. Your sections can be changed once connected.",
+  ]);
   await give(page, { current: true, behind: false });
   assert.deepEqual(await texts(page, ".pd-side-line"), []);
 });

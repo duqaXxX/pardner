@@ -6,13 +6,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keptOf, StoreWrites, storedHead } from "../../src/protocol/app-store.ts";
+import { IndexWrites, keptOf, storedHead } from "../../src/protocol/app-store.ts";
 import type { Fed } from "../../src/protocol/deleted.ts";
 import { decodeFrame, encodeFrame, type Frame } from "../../src/protocol/frames.ts";
 import { type Effect, Link, type LinkOptions } from "../../src/protocol/link.ts";
 import type { Bytes } from "../../src/protocol/platform.ts";
 import { checkProof } from "../../src/protocol/proofs.ts";
 import { newKept } from "../../src/protocol/reading.ts";
+import { recordKey } from "../../src/protocol/thread-records.ts";
 import { platform } from "../relay/support.ts";
 import { fill, signedBy } from "../relay/world.ts";
 import { copyKept, idList, idRecords, itemList } from "../support/records.ts";
@@ -358,7 +359,7 @@ test("2.1.7 a store that lost its items: the read fills them, and rest writes th
   const { ids, head } = first.link.reading.kept;
   const old = newKept({ ids: idRecords(idList(ids)), head });
   const a = rig({ kept: old, stored: { incarnation: first.s.wire.incarnation } }, 0, first);
-  const writes = new StoreWrites({ store: () => [], reading: a.link.reading });
+  const writes = new IndexWrites({ store: () => [], reading: a.link.reading });
   const fx = a.toRest(0);
   const kept = fx.filter((e) => e.do === "persist" && "kept" in e.what);
   assert.equal(kept.length, 1, "the items read are written");
@@ -1432,6 +1433,89 @@ test("P: a failed write of another incarnation, then the stored one served again
   assert.equal(rest?.do === "deliver" && rest.out.do === "rest" && rest.out.first, true);
 });
 
+test("P: a light reading that goes on says `restarted`, not `changed`, also after a failed write, and the rest of that pass is first [model copy rule 2]", () => {
+  const world = scene();
+  const epoch = world.epoch();
+  world.wire.put(4, prompt(world, epoch, fill(20, 16), 1));
+  const a = rig({ who: { ...world.who, light: true } }, 0, { s: world, epoch });
+  a.toRest(0);
+  const from = a.link.reading.cursor;
+  a.link.closed(1, 10);
+  a.s.wire.incarnation = fill(8, 16);
+  a.link.tick(2000);
+  a.hello(2000, 2);
+  const first = a.chunk(2, [a.s.wire.served()], 2001);
+  assert.ok(first.some((e) => e.do === "persist" && "incarnation" in e.what));
+  a.link.persisted(false, 2002);
+  a.link.tick(10_000);
+  a.hello(10_000, 3);
+  const again = a.give(3, [a.s.wire.served(), ...a.s.wire.read(from)], 10_001);
+  const out = again.find((e) => e.do === "deliver" && e.out.do === "incarnation");
+  assert.ok(out?.do === "deliver" && out.out.do === "incarnation");
+  assert.deepEqual([out.out.first, out.out.changed, out.out.restarted], [false, false, true]);
+  assert.deepEqual(
+    sends(again).filter((f) => f.type.startsWith("read")),
+    [{ type: "read", from }],
+  );
+  const rest = again.find((e) => e.do === "deliver" && e.out.do === "rest");
+  assert.equal(rest?.do === "deliver" && rest.out.do === "rest" && rest.out.first, true);
+});
+
+test("P: `restarted` is said once for a start of the relay: a drop before its first head says it no more [model copy rule 2]", () => {
+  const world = scene();
+  const epoch = world.epoch();
+  world.wire.put(4, prompt(world, epoch, fill(20, 16), 1));
+  const a = rig({ who: { ...world.who, light: true } }, 0, { s: world, epoch });
+  a.toRest(0);
+  const from = a.link.reading.cursor;
+  const said = (fx: Effect[]) =>
+    fx.flatMap((e) =>
+      e.do === "deliver" && e.out.do === "incarnation"
+        ? [[e.out.changed, e.out.restarted ?? false]]
+        : [],
+    );
+  /** Drops the connection and serves the next one, with the read's answer less its head. */
+  const again = (conn: number, now: number) => {
+    a.link.closed(conn, now);
+    a.link.tick(now + 100_000);
+    a.hello(now + 100_000, conn + 1);
+    return a.give(
+      conn + 1,
+      [a.s.wire.served(), ...a.s.wire.read(from).slice(0, -1)],
+      now + 100_001,
+    );
+  };
+  a.s.wire.incarnation = fill(8, 16);
+  assert.deepEqual(said(again(1, 10)), [[false, true]]);
+  assert.deepEqual(said(again(2, 200_000)), [[false, false]]);
+});
+
+test("P: an entry refused under a restart uploads the head, and the fault is stored once the relay answers that it holds it [model copy rule 1]", () => {
+  const world = scene();
+  const epoch = world.epoch();
+  const a = rig({ who: { ...world.who, light: true } }, 0, { s: world, epoch });
+  a.toRest(0);
+  a.link.closed(1, 10);
+  a.s.wire.incarnation = fill(8, 16);
+  a.s.wire.items.push(a.s.wire.items[0] as (typeof a.s.wire.items)[number]); // an entry the log refuses
+  a.link.tick(2000);
+  a.hello(2000, 2);
+  const read = a.give(2, [a.s.wire.served(), ...a.s.wire.read(a.link.reading.cursor)], 2001);
+  assert.deepEqual(
+    read.find((e) => e.do === "dial"),
+    { do: "dial", conn: 3, purpose: "upload" },
+  );
+  a.link.opened(3, BINDING, RELAY_BINDING, 2002);
+  a.give(3, [helloOf(a.s)], 2003);
+  const done = a.give(3, [{ type: "result", request: 1, code: 0 }], 2004);
+  assert.deepEqual(done.find((e) => e.do === "persist")?.what, { fault: true });
+  assert.equal(
+    done.some((e) => e.do === "deliver" && e.out.do === "fault"),
+    true,
+  );
+  assert.equal(a.link.state, "fault");
+});
+
 const ENROL = { secret: fill(3), signed: fill(1, 40), sig: fill(2, 64) };
 const enrolFrame: Frame = { type: "enrol", ...ENROL };
 
@@ -2042,6 +2126,23 @@ function lightRig(n: number) {
   return { ...a, at };
 }
 
+test("a give-back with no answer, which an app is told nothing of, waits ASK as its refusal does [local copy design 9]", () => {
+  const a = lightRig(1);
+  a.link.closed(1, 10);
+  a.link.tick(1010);
+  a.hello(1010, 2);
+  const fx = a.give(2, [{ type: "refused", reason: 2 }], 1020);
+  assert.deepEqual(dials(fx), [{ do: "dial", conn: 3, purpose: "upload" }]);
+  a.link.opened(3, BINDING, RELAY_BINDING, 1020);
+  a.give(3, [helloOf(a.s)], 1020);
+  const end = a.link.closed(3, 1030);
+  assert.equal(
+    end.some((e) => e.do === "deliver" && e.out.do === "refused"),
+    false,
+  );
+  assert.deepEqual(wake(end), { do: "wake", at: 1030 + 600_000 });
+});
+
 test("design 4.2 a get goes out under the link's own request number, and its result is the get's, never a submit's [U1 ledger row 6]", () => {
   const a = lightRig(3);
   assert.equal(a.link.state, "rest");
@@ -2111,6 +2212,21 @@ test("design 4.2 a get is busy while the link is not reading or at rest and befo
     dropped.filter((e) => e.do === "answer"),
     [{ do: "answer", request: ok.request, code: "unanswered" }],
   );
+});
+
+test("a get of a thread asked whole goes out by the reading's fetch of it, and gives its messages (local copy design 7)", () => {
+  const a = lightRig(3);
+  const [record] = a.link.reading.records(a.s.channel);
+  assert.ok(record);
+  const key = recordKey(record);
+  const at = a.at[0] as number;
+  assert.equal(a.link.get([at], 100, [key]), "bad-input", "no fetch of it yet");
+  const positions = a.link.reading.fetchThread(key);
+  assert.deepEqual(positions, [at]);
+  const got = a.link.get([at], 100, [key]);
+  assert.ok(typeof got === "object");
+  const out = a.give(1, [a.s.wire.got(got.request, at)], 200);
+  assert.equal(out.filter((e) => e.do === "deliver" && e.out.do === "message").length, 1);
 });
 
 /** A link whose device is an app: the scene's keys, named as an app's (the bot lights design 3.4: only an app's link watches). */

@@ -26,7 +26,7 @@ import { head } from "../../../src/protocol/items.ts";
 import { ALICE_ID, BOT_ID, CHANNEL_ID, delivered, Talk } from "../conversation/data.ts";
 import type { Fixtures } from "../fake-host.ts";
 import { agentExchange, type Sent } from "../panels/agent-exchange.ts";
-import { fileView, hexOf } from "../reading/fixtures.ts";
+import { fileView, hexOf, ofCopy } from "../reading/fixtures.ts";
 import { pageEvent } from "../reading/history-rig.ts";
 import { count } from "../rows/page.ts";
 import { ALICE, BOT, keyOf, type Ref } from "../rows/session.ts";
@@ -1403,10 +1403,10 @@ function long() {
     () => false,
     true,
   );
+  const positionOf = (text: string) => said[Number(text)]?.[1] as number;
   const rowOf = (text: string) => {
     const at = rows.find(
-      ({ content }) =>
-        content.is === "message" && content.message.position === said[Number(text)]?.[1],
+      ({ content }) => content.is === "message" && content.message.position === positionOf(text),
     );
     assert.ok(at, `no row of message ${text}`);
     return at.id;
@@ -1415,7 +1415,7 @@ function long() {
   assert.ok(fold?.content.is === "fold");
   const hidden = fold.content.fold.lines.find((line) => line.position === calls[1]?.[1]);
   assert.ok(hidden);
-  return { talk, rowOf, fold: fold.id, call: rowId(hidden) };
+  return { talk, positionOf, rowOf, call: rowId(hidden), hidden: hidden.position };
 }
 
 const rowSelector = (id: string) => `${LIST} [data-row="${id}"]`;
@@ -1431,8 +1431,8 @@ const found = () =>
   page.eval<string[]>(`[...document.querySelectorAll("${FOUND}")].map((e) => e.dataset.row)`);
 
 test("a search result's row comes to the top and is marked for a moment when it is exact, also asked again", async () => {
-  const { talk, rowOf, fold, call } = long();
-  await open(talk, {}, contentOf(talk, { row: rowOf("10"), exact: true }));
+  const { talk, positionOf, rowOf, call, hidden } = long();
+  await open(talk, {}, contentOf(talk, { position: positionOf("10"), exact: true }));
   await answer(talk, true);
   await page.until(atTop(rowOf("10")));
   await page.until(has(FOUND));
@@ -1449,7 +1449,7 @@ test("a search result's row comes to the top and is marked for a moment when it 
   assert.equal(await page.eval(atTop(rowOf("10"))), false);
 
   // Raised again by another result: a call a fold hides.
-  const next = contentOf(talk, { row: fold, unfold: call, exact: true });
+  const next = contentOf(talk, { position: hidden, exact: true });
   await page.set({ windowContent: next });
   await page.emit("window:content-changed", undefined);
   await page.until(atTop(call));
@@ -1457,10 +1457,22 @@ test("a search result's row comes to the top and is marked for a moment when it 
   assert.deepEqual(await found(), [call]);
 
   // A row that is near the hit and not the hit is not marked, and the mark of the one before goes.
-  await page.set({ windowContent: contentOf(talk, { row: rowOf("40") }) });
+  await page.set({ windowContent: contentOf(talk, { position: positionOf("40") }) });
   await page.emit("window:content-changed", undefined);
   await page.until(atTop(rowOf("40")));
   await page.until(gone(FOUND));
+
+  // Raised by a title: the top, which no message is.
+  await page.set({ windowContent: contentOf(talk, { position: 0, exact: false }) });
+  await page.emit("window:content-changed", undefined);
+  await page.until(
+    `document.querySelector("${LIST} [data-row]").closest(".scroll").scrollTop === 0`,
+  );
+  await frames(page);
+  assert.deepEqual(await found(), []);
+  await page.set({ windowContent: contentOf(talk, { position: positionOf("40") }) });
+  await page.emit("window:content-changed", undefined);
+  await page.until(atTop(rowOf("40")));
 
   // Raised with no row: nothing moves.
   await page.set({ windowContent: contentOf(talk) });
@@ -1470,9 +1482,44 @@ test("a search result's row comes to the top and is marked for a moment when it 
   assert.equal(await asked("closeWindow"), 0);
 });
 
+test("a search result opens on the copy's drawing of the thread, and its row stays at the top when the whole thread gives it another", async () => {
+  for (const kind of ["answer", "step"] as const) {
+    const talk = new Talk();
+    const own = { re: talk.turn, inThread: true };
+    talk.call("Bash: ls one");
+    const step = talk.call("Bash: needle two");
+    const piece = talk.put("piece", BOT, { at: 0, markdown: "the needle answer" }, own);
+    const closing = talk.put("closing", BOT, { texts: ["the needle answer"] }, own);
+    for (let at = 0; at < 60; at++) talk.typed(`message ${at}`);
+    const [hit, copy, whole] =
+      kind === "answer"
+        ? [closing, `a${closing[1]}`, `a${piece[1]}`]
+        : [step, `l${step[1]}`, `l${step[1]}`];
+    await load(contentOf(talk, { position: hit[1], exact: true, words: "needle" }));
+    await page.emit("link:devices", devices());
+    await tell(
+      page,
+      { is: "reset" },
+      names([[CHANNEL_ID, "one"]]),
+      profile,
+      { is: "delivered", views: ofCopy(talk.views) as never },
+      { is: "loaded" },
+    );
+    await page.until(atTop(copy));
+    await page.until(has(FOUND));
+    assert.deepEqual(await found(), [copy], kind);
+    assert.equal(await count(page, `${LIST} .pd-fold-row`), 0, "the copy folds nothing");
+    await tell(page, delivered(talk));
+    await answer(talk, true);
+    await page.until(has(`${LIST} .pd-fold-row`));
+    await page.until(atTop(whole));
+    assert.equal(await count(page, rowSelector(`l${step[1]}`)), kind === "step" ? 1 : 0);
+  }
+});
+
 test("the reader's key before the thread is read gives the row up", async () => {
-  const { talk, rowOf } = long();
-  await load(contentOf(talk, { row: rowOf("10"), exact: true }));
+  const { talk, positionOf, rowOf } = long();
+  await load(contentOf(talk, { position: positionOf("10"), exact: true }));
   await frames(page);
   await page.press("Down");
   await replay(talk);
@@ -1628,9 +1675,9 @@ test("while an agent is shown the thread's window keeps a reply unread, and ‹ 
 test("a search result handed to the thread's window returns from the agent to the thread", async () => {
   const talk = launched((t) => t.answer("Done."));
   await viewing(talk);
-  // The row is handed to the list once the thread is loaded whole.
+  // The message is handed to the list once the thread is loaded whole.
   await answer(talk, true);
-  await page.set({ windowContent: contentOf(talk, { row: keyOf(talk.prompt) }) });
+  await page.set({ windowContent: contentOf(talk, { position: 0 }) });
   await page.emit("window:content-changed", undefined);
   await page.until(gone(AGENT_VIEW));
 });

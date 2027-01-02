@@ -33,6 +33,19 @@ export function rowOf(h: ItemHead & { to?: unknown }, rows: Rows = TABLE): RowNa
   return h.type === TYPE.approval ? "request" : undefined;
 }
 
+/** What a device that keeps a copy does with an item of this header: its row's mark, and `copy` for a row this version does not know. */
+export function markOf(h: ItemHead & { to?: unknown }): Row["mark"] {
+  const name = rowOf(h);
+  return name === undefined ? "copy" : TABLE[name].mark;
+}
+
+/** Whether an item of this header is of no thread: what lives in the channel or in the person's space, as a name or a bot's state. */
+export const ofNoThread = (h: ItemHead & { to?: unknown }): boolean => markOf(h) === "newest";
+
+/** Whether an item of this header starts a turn that no prompt opened: a background report, a scheduled run. */
+export const unprompted = (h: ItemHead & { to?: unknown; re?: unknown }): boolean =>
+  rowOf(h) === "started" && !h.re;
+
 /** Whether a header is a message item's, of a known topic or not. */
 export const isMessage = (h: Pick<ItemHead, "type">): boolean => h.type === TYPE.message;
 
@@ -41,11 +54,7 @@ export const isInfo = (h: Pick<ItemHead, "type">): boolean => h.type === TYPE.in
 
 /** Whether an item of this header is a prompt that begins a thread. */
 export const beginsThread = (h: ItemHead & { to?: unknown; thread?: unknown }): boolean =>
-  rootRow(rowOf(h), h.thread);
-
-/** `beginsThread` for a reader that holds the row and not the header. */
-export const rootRow = (row: RowName | undefined, thread: unknown): boolean =>
-  row === "prompt" && !thread;
+  rowOf(h) === "prompt" && !h.thread;
 
 /** The session's bot of the thread `root` opens: the one its opening prompt mentions, from which alone the thread takes a title. */
 export const threadBot = <Id>(root: ItemHead & { to?: Id | undefined }): Id | undefined =>
@@ -217,16 +226,24 @@ export function readItem<N extends RowName>(
   return { is: "read", value: value as Content<N> };
 }
 
+// Whether a search reads `field`, or one under it.
+const isSearched = (field: Shape<unknown>): boolean => !!field.searchable || holdsSearchable(field);
+
 // Whether a field of `shape`, or one under it, is one a search reads.
 const holdsSearchable = (shape: Shape<unknown>): boolean =>
-  !!shape.branches?.some(holdsSearchable) ||
-  Object.values(shape.fields ?? {}).some((field) => field.searchable || holdsSearchable(field));
+  !!shape.branches?.some(holdsSearchable) || Object.values(shape.fields ?? {}).some(isSearched);
 
 /** Whether a search opens the messages of row `name` (messages design 7): a field of its content is searchable, and the table does not leave the row out. */
 export function searched(name: RowName, rows: Rows = TABLE): boolean {
   const row: Row = rows[name];
   return !row.unsearched && holdsSearchable(row.content);
 }
+
+/** The fields of a content of row `name` that a search reads, or reads under. */
+export const searchedFields = (name: RowName, rows: Rows = TABLE): string[] =>
+  Object.entries((rows[name] as Row).content.fields ?? {})
+    .filter(([, field]) => isSearched(field))
+    .map(([key]) => key);
 
 /** The text a search reads in a content: its searchable fields, one to a line; `undefined` for none. */
 export function searchText<N extends RowName>(

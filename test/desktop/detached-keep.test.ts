@@ -153,7 +153,11 @@ test("the main window leaving a channel keeps every row of both detached threads
   const leave = leaving(w);
   await leave();
   assert.deepEqual([w.held(w.first.members), w.held(w.second.members)], before);
-  assert.equal(w.held(w.own), 100, "the channel's scrolled page went");
+  assert.equal(
+    w.held(w.own),
+    100 + 2,
+    "the channel's scrolled page went, but its newest thread, whose state is at the floor",
+  );
 });
 
 test("a drop beside a detached thread's page in flight loses no row of it", async () => {

@@ -21,6 +21,7 @@ final class ContextHost: @unchecked Sendable {
     private var timers: [Int: (deadline: ContinuousClock.Instant, fire: JSValue, sleep: Task<Void, Never>)] = [:]
     private var watches: [Int: (changed: JSValue, first: Bool, stop: @Sendable () -> Void)] = [:]
     var returnListeners: [JSValue] = []
+    var leaveListeners: [JSValue] = []
     var readableListeners: [JSValue] = []
     var notificationListeners: [JSValue] = []
     var tapListeners: [JSValue] = []
@@ -85,6 +86,7 @@ final class ContextHost: @unchecked Sendable {
         for fork in forks.values { fork.kill() }
         forks = [:]
         returnListeners = []
+        leaveListeners = []
         readableListeners = []
         notificationListeners = []
         tapListeners = []

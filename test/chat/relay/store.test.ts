@@ -18,7 +18,7 @@ import type { ChatContext } from "../../../src/core/port.ts";
 import { ConfigError } from "../../../src/core/port.ts";
 import { setWriter } from "../../../src/log.ts";
 import { createNodePlatform } from "../../../src/platform-node/platform.ts";
-import type { AppPersist } from "../../../src/protocol/app-link-types.ts";
+import type { IndexPersist } from "../../../src/protocol/app-store.ts";
 import { BotReader, type Decision } from "../../../src/protocol/bot-reader.ts";
 import { head } from "../../../src/protocol/items.ts";
 import { Run } from "../../../src/protocol/outbox.ts";
@@ -45,7 +45,7 @@ const read = (dir: string, who: Identity) => {
   return { ...saved, ...lists };
 };
 /** What the reading gives the store when it has nothing new. */
-const NOTHING: AppPersist["kept"] = {
+const NOTHING: IndexPersist["kept"] = {
   from: 0,
   ids: new Uint8Array(0),
   itemsFrom: 0,

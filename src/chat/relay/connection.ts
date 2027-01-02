@@ -8,7 +8,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { TLSSocket } from "node:tls";
-import { keptOf, StoreWrites } from "../../protocol/app-store.ts";
+import { IndexWrites, keptOf } from "../../protocol/app-store.ts";
 import { deviceId } from "../../protocol/ids.ts";
 import type { SubmitKind } from "../../protocol/kinds.ts";
 import { type Effect, Link, type Persist, type Ring } from "../../protocol/link.ts";
@@ -78,7 +78,7 @@ export class Connection {
   #o: ConnectionOptions;
   #clock: Clock;
   #link: Link;
-  #writes: StoreWrites;
+  #writes: IndexWrites;
   #sockets = new Map<number, TLSSocket>();
   #events: Event[] = [];
   #wake: (() => void) | undefined; // the loop, asleep until an event comes
@@ -113,7 +113,7 @@ export class Connection {
       ...(options.version === undefined ? {} : { version: options.version }),
     });
     this.reading = this.#link.reading;
-    this.#writes = new StoreWrites({ store: () => this.#link.store(), reading: this.reading });
+    this.#writes = new IndexWrites({ store: () => this.#link.store(), reading: this.reading });
   }
 
   /** Starts dialing; a stored put-back or fault dials nothing, and tells the caller. */

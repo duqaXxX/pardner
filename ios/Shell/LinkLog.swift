@@ -4,7 +4,8 @@ import os
 /// carry an argument, a payload, a key, a name or a path. A test holds it to `app/link/log.ts`.
 enum LinkLog {
     static let words: Set<String> = [
-        "link-store-restarted", "link-ids-short", "outbox-restarted", "store-write-failed", "outbox-write-failed",
+        "link-store-restarted", "outbox-restarted", "store-write-failed", "outbox-write-failed",
+        "copy-not-opened", "copy-not-erased",
         "dial-failed", "relay-other-key", "connection-dropped", "give-back-refused",
         "channel-unreadable", "call-failed", "listener-failed", "network-unread",
     ]

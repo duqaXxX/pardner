@@ -136,7 +136,7 @@ test("a reconnection: the reset empties the list, the replay refills it, and the
   // The link starts the connection over: what it replays comes after a reset.
   await tell(page, { is: "reset" });
   await page.until(`document.querySelectorAll(".pd-side-list [data-channel]").length === 0`);
-  assert.equal(await page.text(".pd-empty h2"), "No channels yet");
+  assert.equal(await page.text(".pd-empty p"), "Reading your channels…");
   assert.equal(
     await page.eval(`document.querySelector(".pd-cover").hasAttribute("data-done")`),
     true,

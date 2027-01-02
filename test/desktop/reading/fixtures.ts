@@ -7,8 +7,9 @@ import { join } from "node:path";
 import type { DevicesState } from "../../../app/host-interface.ts";
 import { type ReadingState, setBotLabels } from "../../../app/pages/shared/reading/reading.ts";
 import { botLabels } from "../../../app/pages/shared/reading/store.ts";
+import { keptContent } from "../../../src/protocol/app-copy.ts";
 import type { FileView, MessageView } from "../../../src/protocol/index.ts";
-import { head } from "../../../src/protocol/items.ts";
+import { head, rowOf } from "../../../src/protocol/items.ts";
 import type { RowName } from "../../../src/protocol/table.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
@@ -25,6 +26,8 @@ export const hexOf = (value: number, length: number): string =>
 export const labelled = (reading: ReadingState, list: DevicesState | undefined): ReadingState =>
   setBotLabels(reading, botLabels(list?.rows ?? []));
 
+/** The lights of a link that is not connected. */
+export const LIGHTS = ["reconnecting", "unreached", "ended", "other-key"] as const;
 export const CHANNEL = 1;
 export const SENDER = 3;
 export const NAME = 4;
@@ -48,6 +51,8 @@ export interface ViewOptions {
   again?: boolean;
   /** The link's tag of a field message: its slot and its sender's kind of device. */
   field?: MessageView["field"];
+  /** A step drawn from the copy alone. */
+  alone?: true;
 }
 
 const reference = ([device, name]: [number, number]) => ({
@@ -74,10 +79,20 @@ export function messageView(options: ViewOptions): MessageView {
     ...(options.thread && { thread: reference(options.thread) }),
     ...(options.files && { files: options.files }),
     ...(options.field && { field: options.field }),
+    ...(options.alone && { alone: true }),
     ...(text !== undefined && { text: typeof text === "string" ? text : JSON.stringify(text) }),
   };
   return view;
 }
+
+/** `views` of a thread with no turn at work, as the link gives them from the device's copy (local copy design 3, 7): no piece of an answer, and each step `alone`. */
+export const ofCopy = (views: readonly MessageView[]): MessageView[] =>
+  views.flatMap((view) => {
+    const row = rowOf(view);
+    if (row === "piece") return [];
+    if (row !== "line" || view.text === undefined) return [view];
+    return [{ ...view, text: keptContent(view, view.text), alone: true }];
+  });
 
 /** A file of an opened body; its blob is `blob` repeated. */
 export const fileView = (blob: number, name: string, type = "image/png", size = 10): FileView => ({

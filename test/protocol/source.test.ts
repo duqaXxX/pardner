@@ -182,14 +182,14 @@ test("the joined script exports no builder of an add or a remove: entries are si
     assert.ok(!exported.some((n) => n.trim() === name), name);
 });
 
-/** The calls of `reading.headers` in `source`, and the body of the method `#heads` when it has one. */
+/** The calls of `reading.stubsOf` in `source`, and the body of the method `#heads` when it has one. */
 export function headerCalls(source: string): { calls: number; door: string } {
   const code = blank(source);
   const door = /#heads\(channel: Bytes\)[^{]*\{([^}]*)\}/.exec(code)?.[1] ?? "";
-  return { calls: [...code.matchAll(/\.headers\s*\(/g)].length, door };
+  return { calls: [...code.matchAll(/\.stubsOf\s*\(/g)].length, door };
 }
 
-test("a channel's stubs are reached through `#heads` alone, the one caller of `reading.headers` (unreadable-channel design)", () => {
+test("a channel's stubs are reached through `#heads` alone, the one caller of `reading.stubsOf` (unreadable-channel design)", () => {
   const files = readdirSync(PACKAGE).filter((name) => name.endsWith(".ts"));
   const found = files.map(
     (name) => [name, headerCalls(readFileSync(join(PACKAGE, name), "utf8"))] as const,
@@ -200,54 +200,13 @@ test("a channel's stubs are reached through `#heads` alone, the one caller of `r
     "a second call goes around the guard of the channel's analysis",
   );
   const index = found.find(([name]) => name === "index.ts")?.[1];
-  assert.match(index?.door ?? "", /\.headers\(/, "and the one call is in `#heads`");
-  const around = "class A { #heads(channel: Bytes) { return []; } x() { return r.headers(c); } }";
+  assert.match(index?.door ?? "", /\.stubsOf\(/, "and the one call is in `#heads`");
+  const around = "class A { #heads(channel: Bytes) { return []; } x() { return r.stubsOf(c); } }";
   assert.equal(headerCalls(around).calls, 1);
   assert.equal(
-    headerCalls(around).door.includes(".headers("),
+    headerCalls(around).door.includes(".stubsOf("),
     false,
     "a call beside the door is told apart",
   );
-  assert.equal(headerCalls("// r.headers(c) in a comment\n").calls, 0);
-});
-
-/**
- * What `source` does with a header list of `Reading` (`#heads`) beside adding to it, and beside making and dropping the lists: each
- * such use is a list that could change in place, which the threads kept for it (`threadsOf`) would not see.
- */
-export function headerListChanges(source: string): string[] {
-  const lines = blank(source).split("\n");
-  const taken =
-    /\b(?:const (\w+) =|return) this\.#heads\.get\((?:[^()]|\([^()]*\))*\)(?: \?\? \[\])?;/;
-  const allowed = [/#heads = new Map\b/, /this\.#heads\.(?:set|clear)\(/, taken];
-  const names = lines.flatMap((line) => taken.exec(line)?.[1] ?? []);
-  return lines.filter((line) => {
-    // An allowed form excuses itself, not its line: what is left once it is out is checked too.
-    let rest = allowed.reduce((left, form) => left.replace(form, ""), line);
-    for (const name of names)
-      rest = rest.replace(new RegExp(`if \\(${name}\\)|\\b${name}\\.push\\(`, "g"), "");
-    return (
-      rest.includes("#heads") ||
-      names.some((name) => new RegExp(`(?<![.\\w])${name}\\b`).test(rest))
-    );
-  });
-}
-
-test("a header list of `Reading` is only added to or dropped whole, which the kept threads rest on", () => {
-  assert.deepEqual(headerListChanges(readFileSync(join(PACKAGE, "reading.ts"), "utf8")), []);
-  const taken = "const list = this.#heads.get(k);\n";
-  for (const changes of [
-    "this.#heads.get(k)?.splice(0, 1);",
-    "return this.#heads.get(k)?.reverse();",
-    "for (const list of this.#heads.values()) list.pop();",
-    `${taken}list.splice(0, 1);`,
-    `${taken}list[0] = stub;`,
-    `${taken}list.length = 0;`,
-    `${taken}sortByPosition(list);`,
-    `${taken}if (list) this.#heads.set(k, list.sort(byPosition));`,
-    `${taken}this.#heads.set(k, list.reverse());`,
-    "this.#heads.set(k, this.#heads.get(k)!.sort(byPosition));",
-  ])
-    assert.equal(headerListChanges(changes).length, 1, changes);
-  assert.deepEqual(headerListChanges(`${taken}if (list) list.push(stub);`), []);
+  assert.equal(headerCalls("// r.stubsOf(c) in a comment\n").calls, 0);
 });

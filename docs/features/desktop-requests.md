@@ -139,7 +139,8 @@ The functions of this page:
   until you change them, and drops a channel's when the channel is deleted, and all of them when the pairing ends. No
   heading is drawn before the folds are read.
 - A count is said only when every thread it would count has arrived. While a thread is on its way (all of them until
-  the app has downloaded every thread that is not `Done`), a small spinner stands in place of the number: beside the
+  the app has every thread with a bot in it that is not `Done`, and every one where something runs or waits), a small
+  spinner stands in place of the number: beside the
   headings of the groups and of the channels, in the header, on the `Sessions` entry, on the channel's row of the sidebar and on a closed section that
   holds it. A row already there is drawn and answered as usual. An app that cannot reach the relay shows the numbers
   of what it holds.
@@ -154,13 +155,16 @@ The functions of this page:
   the channel, and Escape closes the panel; the board stays. The
   list has the keyboard when the board appears; a button of the thread's panel that holds it keeps it when the
   rows appear.
-- With no session and no older history left to read the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
+- With channels never read, as [the sidebar's page](desktop-sidebar.md) says, an empty board shows that line instead.
+  With no session and no older history left to read the board says `No sessions yet`, with a line on how to start one and a `Go to #channel` button for
   the first channel; a spinner stands in its place while the first pages are read and while a thread is still on its
   way. A board whose channels are all folded shows their headings.
 - The first time the board is opened its spinner stays until its first read ends, and the rows then appear at once.
-  While the link is not loaded, not connected or stopped, the board draws the rows it holds instead, and after a
-  restart of the relay during the first read the spinner returns.
-- The board downloads the first page of every channel it lists, and older pages only for the rows of `Done` you have
+  While the link is not loaded, not connected or stopped, the board draws the rows it holds instead. On a device that
+  has not yet read the relay to its end, a restart of the relay during the first read brings the spinner back.
+- The board loads the first page of every channel it lists, from the
+  [copy on this Mac](desktop-conversation.md#the-electron-app-shows-the-last-90-days-of-the-conversation-at-once-also-with-no-connection)
+  as far as it goes and else from the relay, and older pages only for the rows of `Done` you have
   opened. It does not follow the channel choice while it is on, and leaving it asks the channel then shown only if that
   channel was not read yet. A channel that arrives while `Done` is open is read too.
 - The clocks of the rows stop when the board is left.

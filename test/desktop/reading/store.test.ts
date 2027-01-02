@@ -17,6 +17,7 @@ import type { DeletionView, MessageView } from "../../../src/protocol/index.ts";
 import { head } from "../../../src/protocol/items.ts";
 import type { RowName } from "../../../src/protocol/table.ts";
 import { stillHeld } from "../../support/heap.ts";
+import { batch } from "../search/rig.ts";
 import { fakeLink, taken } from "./fake-link.ts";
 import { filled, hexOf } from "./fixtures.ts";
 
@@ -426,7 +427,7 @@ test("each event that changes something notifies once, and one that changes noth
   const held = store.snapshot();
   link.reading(delivered({ do: "rest" }));
   link.reading(delivered({ do: "incarnation", changed: false }));
-  link.reading({ is: "found", value: { do: "found", run: 1, done: true } });
+  link.reading({ is: "found", value: batch(1) });
   link.reading({ is: "page", value: {} });
   assert.equal(store.snapshot(), held);
   assert.equal(told(), 1);
@@ -465,7 +466,7 @@ test("onValue gets every event in order, each after it is folded", () => {
     heard.push([event.is, store.snapshot().reading.channels.size]),
   );
   link.reading(delivered(view(ALICE, 0)));
-  link.reading({ is: "found", value: { do: "found", run: 1, done: true } });
+  link.reading({ is: "found", value: batch(1) });
   link.reading({ is: "reset" });
   assert.deepEqual(heard, [
     ["delivered", 1],
@@ -674,7 +675,9 @@ test("loaded, unreached and a reset say where the start stands", () => {
     [false, false, false],
   );
   link.reading({ is: "loaded" });
-  assert.deepEqual([history().loaded, history().startEnded], [true, true], "no channel to show");
+  assert.deepEqual([history().loaded, history().startEnded], [true, false], "no channel held yet");
+  link.reading({ is: "settled" });
+  assert.equal(history().startEnded, true, "the relay has no channel to show");
   link.reading(delivered(view(ALICE, 0)));
   assert.equal(history().startEnded, false, "a channel with no page shown yet");
   link.reading({ is: "unreached" });
@@ -698,6 +701,7 @@ test("the start ends where the only channel held is the hidden Panels one", () =
     value: { sections: [], panels: CHANNEL, current: true, behind: false },
   });
   link.reading({ is: "loaded" });
+  link.reading({ is: "settled" });
   assert.equal(store.snapshot().history.startEnded, true);
 });
 
@@ -841,6 +845,34 @@ test("the start waits for the threads on their way, not for a channel that still
   store.stop();
 });
 
+test("the start is the relay's once the link says `settled`, and the states that follow it, not those of the device's copy", () => {
+  const link = fakeLink();
+  const store = startReading(link.host, { messages: true });
+  const states = () => {
+    const { loaded, settled, stated, current } = store.snapshot().history;
+    return [loaded, settled, stated, current];
+  };
+  const startsOver = {
+    "a reset": { is: "reset" },
+    "all read again": delivered({ do: "incarnation", first: false, changed: true }),
+  } as const;
+  for (const [over, event] of Object.entries(startsOver)) {
+    link.reading({ is: "loaded" });
+    link.reading({ is: "states" });
+    assert.deepEqual(states(), [true, false, true, false], over);
+    link.reading(delivered({ do: "incarnation", first: false, changed: false }, { do: "rest" }));
+    link.reading({ is: "loaded" });
+    assert.deepEqual(states(), [true, false, true, false], "what the pass brings is on its way");
+    link.reading({ is: "settled" });
+    assert.deepEqual(states(), [true, true, true, false], "the states are the copy's still");
+    link.reading({ is: "states" });
+    assert.deepEqual(states(), [true, true, true, true]);
+    link.reading(event);
+    assert.deepEqual(states(), [false, false, false, false], over);
+  }
+  store.stop();
+});
+
 test("a reset empties the whole of the history's state, whatever its pages left in it", () => {
   const history = recording();
   const link = fakeLink();
@@ -859,7 +891,9 @@ test("a reset empties the whole of the history's state, whatever its pages left 
   link.reading({ is: "reset" });
   assert.deepStrictEqual(store.snapshot().history, {
     loaded: false,
+    settled: false,
     stated: false,
+    current: false,
     coming: { all: true, channels: new Set() },
     heads: new Map(),
     passed: new Map(),

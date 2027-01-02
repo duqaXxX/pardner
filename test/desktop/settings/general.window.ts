@@ -27,6 +27,7 @@ const ON: Prefs = PREFS;
 const ASK = "Ask before sending while another thread is at work in the same folder";
 const ALL_DEVICES = "Applies to all your devices.";
 const READING = "Reading your settings…";
+const OFF = "Not connected. Your settings can be changed once connected.";
 const BEHIND = "Your settings from your other devices are still being read.";
 const details = () => texts(page, ".pd-settings-detail");
 const notes = () => texts(page, ".pd-settings-note");
@@ -115,6 +116,8 @@ test("the question before a send is off until the arrangement is read, and shows
   await tell({ askBeside: false, current: false });
   await asksBecomes("No", true);
   assert.deepEqual(await notes(), [READING]);
+  await page.emit("link:light", "unreached");
+  await says(page, ".pd-settings-note", OFF);
   await page.click(segment(ASK, "Yes"));
   await tell({ askBeside: true });
   await asksBecomes("Yes", false);
@@ -327,6 +330,10 @@ test("the shared rows show what the arrangement holds over this Mac's own settin
   const off = async () => (await choices(page)).map(([, , disabled]) => disabled);
   assert.deepEqual(await off(), [true, true, true, true, false], "Updates is this Mac's own");
   assert.deepEqual(await notes(), [READING]);
+  await page.emit("link:light", "unreached");
+  await says(page, ".pd-settings-note", OFF);
+  await page.emit("link:light", "connected");
+  await says(page, ".pd-settings-note", READING);
   await tell({ notify: { done: true, waiting: false, checks: false } });
   await becomes("Work done", "Yes");
   await becomes("Waiting for you", "No");

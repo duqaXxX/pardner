@@ -124,7 +124,11 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
   const presence = usePresence(phone.link);
   const board = useBoard(phone, presence);
   const online = presence.light === "connected";
-  const { sections, blank, filling, counting, asking, done } = useListing(phone, board, online);
+  const { sections, blank, unread, filling, counting, asking, done } = useListing(
+    phone,
+    board,
+    online,
+  );
   const channels = (shown: readonly Section[]) =>
     shown.map((section) => (
       <div className="phone-channelrows" data-of={section.channel} key={section.channel}>
@@ -146,7 +150,7 @@ export function SessionsScreen({ phone }: { phone: Phone }) {
       <NavBar title="Sessions" sub={counting ? <Counting /> : board.summary} onBack={phone.back} />
       <div className="phone-body scroll">
         {blank ? (
-          <BoardBlank state={blank}>
+          <BoardBlank state={blank} unread={unread}>
             <p>{NONE_NOTE}</p>
           </BoardBlank>
         ) : (

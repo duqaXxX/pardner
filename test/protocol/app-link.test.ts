@@ -72,7 +72,6 @@ import {
   signedBy,
   signedDeletion,
 } from "../relay/world.ts";
-import { idList, idRecords, itemList, itemRecords } from "../support/records.ts";
 import { BINDING, deviceOf, gate, getsOf, RELAY_BINDING, rig } from "./app-link-rig.ts";
 import { makeProof } from "./proof.ts";
 import {
@@ -81,7 +80,6 @@ import {
   lateGap,
   prompt,
   receivingOf,
-  recoveryOf,
   type Scene,
   scene,
 } from "./reading-world.ts";
@@ -90,85 +88,41 @@ const messages = (fx: AppEffect[]): MessageView[] =>
   fx.flatMap((e) => (e.do === "deliver" && e.out.do === "message" ? [e.out] : []));
 const kept = (w: AppPersist | undefined) => {
   assert.ok(w, "a write");
-  return { ...w.kept, ids: idList(w.kept.ids), items: itemList(w.kept.items) };
+  return w.kept;
 };
 
-test("a write of kept carries only the ids after the ones the store confirmed, and a head without the relay's id", () => {
+test("a write of kept carries a head without the relay's id, and nothing of what was read before it", () => {
   const s = scene();
   const epoch = s.epoch();
   s.wire.put(4, prompt(s, epoch));
   const r = rig(s);
   r.connect();
   assert.ok(r.writes[0]?.incarnation, "the incarnation's write comes first");
-  assert.deepEqual(kept(r.writes[0]).ids, [], "and carries kept, as every write does [ledger M1]");
+  const nothing = { head: undefined, putBack: false, fed: [] };
+  assert.deepEqual(r.writes[0]?.kept, nothing, "and carries kept, as every write does [ledger M1]");
   const first = kept(r.writes.at(-1));
-  assert.equal(first.from, 0);
-  assert.equal(first.ids.length, s.wire.items.length);
+  assert.deepEqual(Object.keys(first).sort(), ["fed", "head", "putBack"]);
   assert.ok(first.head);
   assert.deepEqual(Object.keys(first.head).sort(), ["chain", "mark", "n"]);
   assert.equal(first.head.n, s.wire.items.length);
   const n = s.wire.items.length;
   s.wire.put(4, prompt(s, epoch, fill(30, 16), 2));
   r.give(s.wire.push(n), 1);
-  const second = kept(r.writes.at(-1));
-  assert.equal(second.from, n);
-  assert.equal(second.ids.length, 1);
+  assert.equal(kept(r.writes.at(-1)).head?.n, n + 1);
 });
 
-test("what was read at each position is written as the ids are, and a store written before it gets them all once, from 0", () => {
-  const s = scene();
-  const epoch = s.epoch();
-  s.wire.put(4, prompt(s, epoch));
-  const r = rig(s);
-  r.connect();
-  const first = kept(r.writes.at(-1));
-  assert.equal(first.itemsFrom, 0);
-  assert.equal(first.items.length, s.wire.items.length);
-  assert.deepEqual(
-    first.items.map((i) => i.kind),
-    s.wire.items.map((i) => i.kind),
-  );
-  const n = s.wire.items.length;
-  s.wire.put(4, prompt(s, epoch, fill(30, 16), 2));
-  r.give(s.wire.push(n), 1);
-  const more = kept(r.writes.at(-1));
-  assert.deepEqual([more.itemsFrom, more.items.length], [n, 1]);
-
-  // A store that lost its items: the ids alone. The next pass writes them all, once.
-  const ids = [...first.ids, ...more.ids];
-  const old = rig(s, {
-    stored: {
-      ids: idRecords(ids),
-      items: itemRecords([]),
-      fed: [],
-      head: more.head,
-      putBack: false,
-      fault: false,
-      incarnation: s.wire.incarnation,
-    },
-  });
-  old.connect();
-  const filled = old.writes.filter((w) => w.kept.items.length > 0);
-  assert.equal(filled.length, 1, "written once");
-  assert.equal(kept(filled[0]).itemsFrom, 0);
-  assert.deepEqual(kept(filled[0]).items, [...first.items, ...more.items]);
-  assert.deepEqual(kept(filled[0]).ids, [], "and no id again");
-});
-
-test("a failed write is asked again from the same count: the ids it may have appended are written over", () => {
+test("a failed write is asked again", () => {
   const s = scene();
   s.epoch();
   const r = rig(s);
   let failures = 1;
-  r.failWrites((w) => w.kept.ids.length > 0 && failures-- > 0);
+  r.failWrites((w) => w.kept.head !== undefined && failures-- > 0);
   r.connect();
-  const [failed, ...rest] = r.writes.filter((w) => w.kept.ids.length > 0);
-  assert.equal(kept(failed).from, 0);
-  assert.equal(rest.length, 0, "the failed write dropped the connection");
+  const headed = () => r.writes.filter((w) => w.kept.head);
+  assert.equal(headed().length, 1, "the failed write dropped the connection");
   r.connect(60_000);
-  const again = r.writes.at(-1);
-  assert.equal(kept(again).from, 0, "asked again from the count the store confirmed");
-  assert.equal(kept(again).ids.length, s.wire.items.length);
+  assert.equal(headed().length, 2);
+  assert.deepEqual(headed()[1]?.kept, headed()[0]?.kept);
 });
 
 test("messages rule 6: the app's link says the version the app gives it, before its proof", () => {
@@ -186,19 +140,17 @@ test("messages rule 6: the app's link says the version the app gives it, before 
   assert.deepEqual(said(rig(s)), ["proof"]);
 });
 
-test("the stored state is given back: an id that differs from the relay's is a relay put back, and a stored fault never dials", () => {
+test("the stored state is given back: a head that is not what the relay's items give is a relay put back, and a stored fault never dials", () => {
   const s = scene();
   s.epoch();
   const r = rig(s);
   r.connect();
-  const w = kept(r.writes.at(-1));
-  const ids = w.ids.map((id, i) => (i === 1 ? fill(77) : id));
+  const { head } = kept(r.writes.at(-1));
+  assert.ok(head);
   const again = rig(s, {
     stored: {
-      ids: idRecords(ids),
-      items: itemRecords([]),
       fed: [],
-      head: w.head,
+      head: { ...head, chain: fill(77) },
       putBack: false,
       fault: false,
     },
@@ -207,19 +159,13 @@ test("the stored state is given back: an id that differs from the relay's is a r
   assert.ok(
     fx.some((e) => e.do === "dial" && e.purpose === "upload") ||
       again.writes.some((x) => x.kept.putBack),
-    "the item read at a position differs: give back or put back",
+    "what was read differs: give back or put back",
   );
   const faulted = appLink(deviceOf(s), {
     relay: s.wire.key.id,
     person: s.alice.id,
     ...s.bot.device,
-    stored: {
-      ids: idRecords([]),
-      items: itemRecords([]),
-      fed: [],
-      putBack: false,
-      fault: true,
-    },
+    stored: { fed: [], putBack: false, fault: true },
   });
   const start = faulted.start(0);
   assert.ok(!start.some((e) => e.do === "dial"));
@@ -359,45 +305,6 @@ test("personal space 2.3, review K1: the space and a spare are no conversation: 
   );
   const told = fx.flatMap((e) => (e.do === "profile" && e.profile ? [e.profile.name] : []));
   assert.deepEqual(told, ["mini"], "review K5: the space's profile, not the spare's");
-});
-
-test("a relay recreated reads the profiles again, and tells nothing when the shown one is the same", () => {
-  const s = scene({ space: true });
-  const epoch = s.epoch();
-  s.wire.put(
-    4,
-    sentBy(
-      s.bot,
-      sealMessage(
-        platform,
-        epoch.key,
-        {
-          channel: s.channel,
-          counter: 1,
-          epoch: epoch.id,
-          sender: s.bot.id,
-          run: fill(4, 16),
-          incarnation: s.wire.incarnation,
-          time: 1_700_000_000_000,
-          ...head("profile"),
-          name: fill(41, 16),
-        },
-        { files: [], content: encodeProfile({ name: "mini" }) },
-      ),
-    ),
-  );
-  const r = rig(s);
-  assert.equal(r.connect().filter((e) => e.do === "profile").length, 1);
-  r.drop(1);
-  s.wire.incarnation = fill(8, 16);
-  const fx = r.connect(60_000);
-  const inc = fx.find((e) => e.do === "deliver" && e.out.do === "incarnation");
-  assert.ok(inc?.do === "deliver" && inc.out.do === "incarnation" && inc.out.changed);
-  assert.deepEqual(
-    fx.filter((e) => e.do === "profile"),
-    [],
-    "the same profile read again is no change",
-  );
 });
 
 /** A message of the bot's own of `kind` in `channel`, sealed in `epoch`, with `content`. */
@@ -557,7 +464,7 @@ function keyThenRefusal(refusal: Extract<Frame, { type: "refused" }> | "fault") 
   const from = s.wire.items.length;
   late.comes();
   r.connect(60_000, from, (frames) => frames.slice(0, 1)); // the position alone: the epoch comes in the call under test
-  const bad = s.wire.head(s.wire.items.length, fill(1)); // a head the link's chain does not match: a fault
+  const bad = s.wire.got(99, unopened.position); // a `got` nothing asked: a fault
   const [entry] = s.wire.push(from);
   assert.ok(entry);
   const fx = r.chunk([entry, refusal === "fault" ? bad : refusal], 60_001);
@@ -595,26 +502,6 @@ test("a waiting message that does not open under its key is not delivered again"
   const r = rig(s);
   assert.equal(messages(r.connect()).length, 1);
   assert.deepEqual(messages(r.holdRecovery(1)), []);
-});
-
-test("a relay recreated empties the waiting list: a message is delivered again once, from the new pass", () => {
-  const s = scene();
-  const late = keyInTheCall(s);
-  s.wire.put(
-    4,
-    message(s.alice.first, s.channel, late.epoch, { ...head("text"), name: fill(38, 16) }),
-  );
-  const r = late.rig();
-  r.connect();
-  r.drop(1);
-  s.wire.incarnation = fill(8, 16);
-  late.open(); // no new entry: the new pass is the first to open with it
-  const views = messages(r.connect(60_000));
-  assert.deepEqual(
-    views.map((v) => [v.again, v.text]),
-    [[true, "{}"]],
-    "the new pass opens it at once, told again to the screens that hold it unopened; the old waiting entry is gone",
-  );
 });
 
 type Devices = Extract<AppEffect, { do: "devices" }>;
@@ -746,10 +633,7 @@ test("device pairing 4.2 a link that remembers no read tells the devices of a cu
   s.entry(s.alice.remove(s.log, phone)); // the last item on the wire
   const r = rig(s);
   assert.equal(devicesOf(r.connect()).at(-1)?.length, 4);
-  const ids = r.writes.flatMap((w) => idList(w.kept.ids));
   const stored = {
-    ids: idRecords(ids),
-    items: itemRecords([]),
     fed: [],
     head: kept(r.writes.at(-1)).head,
     putBack: false,
@@ -2954,27 +2838,6 @@ test("names 3: a first copy the device cannot open still places its later copy",
   assert.deepEqual(last, ["channel-name", idKey(s.channel), "web"]);
 });
 
-test("names 3: a new incarnation whose pass cannot open the epoch loses its key, and the name that key opened is told as none", () => {
-  const s = scene();
-  const { epoch } = lateEpoch(s);
-  s.wire.put(4, nameIn(s, s.channel, epoch, "channel-name", encodeName("channel-name", "docs"), 1));
-  const r = rig(s);
-  r.connect();
-  assert.deepEqual(
-    namesOf(r.holdRecovery(1)).map((n) => n[2]),
-    ["docs"],
-    "shown once the recovery key opened it",
-  );
-  r.drop(1);
-  s.wire.incarnation = fill(8, 16); // a relay started again: a new incarnation, the same items
-  platform.deleteKey(receivingOf(s.alice.recovery)); // the key is no longer there to open with
-  assert.deepEqual(
-    namesOf(r.connect(60_000)).map((n) => n[2]),
-    [null],
-    "the key is gone with the rewind: the name is told as none",
-  );
-});
-
 test("review P1: the space's entry 0 has a slot of its own, so the person's New channel is never busy for it", () => {
   const s = scene();
   s.epoch();
@@ -3804,7 +3667,7 @@ test("sections 3: arrange stores one pending `sidebar` entry, writes it into the
   assert.deepEqual(storedNames(r), [], "read back: no longer pending");
 });
 
-test("sections 3.1: arrange waits for the first rest of the connection; a push keeps it, a drop, a rewind and a refusal clear it", () => {
+test("sections 3.1: arrange waits for the first rest of the connection; a push keeps it, a drop and a refusal clear it", () => {
   const { s, r, home } = sectionsRig();
   const ok = () => typeof r.link.arrange(NEW("Work"), 12) === "object";
   assert.equal(ok(), false, "before any read");
@@ -3817,11 +3680,6 @@ test("sections 3.1: arrange waits for the first rest of the connection; a push k
   assert.equal(ok(), false, "a dropped connection clears it");
   r.connect(30_000);
   assert.equal(ok(), true, "at rest again");
-  s.wire.incarnation = fill(8, 16);
-  r.give([s.wire.served()], 40);
-  assert.equal(ok(), false, "a rewind clears it, until the pass reaches rest");
-  r.give(s.wire.read(0), 41);
-  assert.equal(ok(), true);
   r.give([{ type: "refused", reason: 3 }], 42);
   assert.equal(ok(), false, "refused");
   for (const [label, frame] of [
@@ -4731,41 +4589,6 @@ test("sections 3.2: a stored entry is sent after a restart though another device
   assert.deepEqual(names17(fresh.connect()), [["A", 0]]);
 });
 
-test("sections 4.1: a relay recreated with the same tree tells nothing new about it: current goes off for the pass and on at its rest (the none half is the next test)", () => {
-  const { s, r, home, other } = sectionsRig();
-  const content = treeOf([[SECTION(1), "Theirs", []]]);
-  s.wire.put(4, treeIn(s, home, other, content, 1));
-  r.connect();
-  s.wire.incarnation = fill(8, 16);
-  const same = r.give([s.wire.served(), ...s.wire.read(0)], 20);
-  assert.deepEqual(
-    arrangementsOf(same).map((e) => [e.current, e.sections?.map((x) => x.name)]),
-    [
-      [false, ["Theirs"]],
-      [true, ["Theirs"]],
-    ],
-    "current goes off for the pass and on at its rest; the tree is never told as none",
-  );
-});
-
-test("sections 4.1: after a rewind the tree is told as none at the rest when the new pass cannot open it, and not before", () => {
-  const { s, r, other } = sectionsRig();
-  lateGap(s, (late) => s.wire.put(4, treeIn(s, late, other, treeOf([[SECTION(1), "Old", []]]), 1)));
-  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
-  assert.deepEqual(names17(r.connect()), [["Old", 0]]);
-  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
-  s.wire.incarnation = fill(9, 16);
-  const none = r.give([s.wire.served(), ...s.wire.read(0)], 30);
-  assert.deepEqual(
-    arrangementsOf(none).map((e) => [e.current, e.behind, e.sections?.map((x) => x.name) ?? null]),
-    [
-      [false, false, ["Old"]],
-      [false, true, null],
-    ],
-    "the tree stands for the pass, and none is told at its rest",
-  );
-});
-
 /** A text of `sender` in `channel` naming `files` ({blob, key, size}), as `message` does but with the keys and sizes the test gives. */
 const withFiles = (
   s: Scene,
@@ -4903,20 +4726,6 @@ test("CR-3: the first key a blob was named with in a channel stays; a later body
   assert.deepEqual(r.link.openFile(s.channel, good.id, good.blob), { ok: true, value: text });
 });
 
-test("CR-7: the keys go when the relay is another: the history is read again and names them anew", () => {
-  const s = scene();
-  const epoch = s.epoch();
-  const good = sealBlobUnderKey(platform, fill(9), Uint8Array.of(7, 8, 9, 10));
-  s.wire.put(4, withFiles(s, epoch, 1, [{ blob: good.id, key: fill(9), size: 4 }]));
-  const r = rig(s);
-  r.connect();
-  r.drop(1);
-  s.wire.items.splice(0, s.wire.items.length);
-  s.wire.incarnation = fill(8, 16);
-  r.connect(60_000);
-  assert.equal(r.link.openFile(s.channel, good.id, good.blob).ok, false);
-});
-
 // Deleting from the app (deletion design 3.1, 3.6, 3.8, D7): the app is alice's first device, the bot another of hers.
 const refOf = (by: Keyed, n: number): Reference => ({ device: by.id, name: fill(n, 16) });
 /** A message of `by` put on the wire in `epoch`, each under a counter of its own. */
@@ -4962,8 +4771,6 @@ function deleting(gone?: Uint8Array) {
   say(s.bot, 22, { ...head("started"), re: refOf(app, 21) });
   say(app, 23);
   const stored = gone && {
-    ids: idRecords([]),
-    items: itemRecords([]),
     putBack: false,
     fault: false,
     fed: [{ channel: s.channel, device: s.bot.id, name: gone }],
@@ -5179,8 +4986,6 @@ test("deletion 3.2 the names the store gave back as fed count: what names one is
         deletionViews(
           appRig(s, {
             stored: {
-              ids: idRecords([]),
-              items: itemRecords([]),
               putBack: false,
               fault: false,
               fed: fed ? [{ channel: s.channel, device: s.bot.id, name: gone }] : [],
@@ -5426,9 +5231,7 @@ test("deletion 3.6 row 3: a deletion refused for good, or read back, releases it
 
 test("deletion 3.6 row 4: a tombstone only a deletion held and not read covers is a fault", () => {
   const { s, app, r } = deleting();
-  deleted(r, s, [refOf(app, 21)]);
-  r.drop(27);
-  s.wire.incarnation = fill(8, 16);
+  const held = outboxes(deleted(r, s, [refOf(app, 21)]).effects).at(-1) as AppOutbox;
   const at = s.wire
     .read(0)
     .find(
@@ -5460,7 +5263,7 @@ test("deletion 3.6 row 4: a tombstone only a deletion held and not read covers i
         },
       };
     });
-  const fx = r.connect(60_000, 0, erased);
+  const fx = appRig(s, { outbox: held }).connect(0, 0, erased);
   assert.ok(
     fx.some((e) => e.do === "deliver" && e.out.do === "fault"),
     "the relay erased a message no deletion read covers",
@@ -5631,11 +5434,11 @@ test("messages design 10: what arrives while a refused deletion of a channel is 
   assert.deepEqual(shownIn(s, r.give(s.wire.push(from), 40)), [81]);
 });
 
-test("messages design 10: a page answered on both sides of a refused deletion shows what the deletion hid", () => {
+test("messages design 10: a thread answered on both sides of a refused deletion shows what the deletion hid", () => {
   const s = scene();
   const say = talk(s, s.epoch());
   const app = s.alice.first;
-  // One long thread beside the hidden one, so that the page needs two gets.
+  // One thread of two gets, with a reply hidden in its first.
   say(app, 22);
   const long = (from: number, to: number) => {
     for (let n = from; n < to; n++) {
@@ -5645,7 +5448,7 @@ test("messages design 10: a page answered on both sides of a refused deletion sh
     }
   };
   long(0, 200);
-  say(app, 21);
+  say(app, 21, { thread: refOf(app, 22) });
   const at = s.wire.items.length - 1;
   long(200, 290);
   const first = appRig(s);
@@ -5960,25 +5763,36 @@ function answeredDeleted(
       12 + i,
     );
   putDeletion(s, 60, [refOf(app, 21)]);
-  /** The three messages as the relay serves them once it erased them: tombstones that keep the header. */
-  const erased = (frames: Frame[]): Frame[] =>
-    frames.map((f) => {
-      if (f.type !== "item" || f.kind !== 4 || !at.includes(f.position)) return f;
-      const m = decodeMessage(f.signed);
-      assert.ok(m.ok);
-      const h = m.value.header;
-      return {
-        type: "item",
-        position: f.position,
-        kind: 5,
-        tombstone: {
-          id: signedId(platform, f.signed),
-          kind: 4,
-          channel: s.channel,
-          header: { sender: h.sender, name: h.name, re: h.re, thread: h.thread },
-        },
-      };
-    });
+  const whole = s.wire.got.bind(s.wire);
+  /** What the relay keeps of the message it sent as `signed` and erased: a tombstone that keeps the header. */
+  const tombstone = (signed: Uint8Array) => {
+    const m = decodeMessage(signed);
+    assert.ok(m.ok);
+    const { sender, name, re, thread: of } = m.value.header;
+    return {
+      kind: 5 as const,
+      tombstone: {
+        id: signedId(platform, signed),
+        kind: 4 as const,
+        channel: s.channel,
+        header: { sender, name, re, thread: of },
+      },
+    };
+  };
+  /** The three messages as the relay serves them once it erased them, in the pass and to a `get` from now on. */
+  const erased = (frames: Frame[]): Frame[] => {
+    s.wire.got = (request, position) => {
+      const got = whole(request, position);
+      return at.includes(position) && got.type === "got" && "signed" in got
+        ? { type: "got", request, position, ...tombstone(got.signed) }
+        : got;
+    };
+    return frames.map((f) =>
+      f.type === "item" && f.kind === 4 && at.includes(f.position)
+        ? { type: "item", position: f.position, ...tombstone(f.signed) }
+        : f,
+    );
+  };
   const outbox = outboxes(stored.effects).at(-1) as AppOutbox;
   assert.deepEqual(
     itemsOf(outbox, s.channel).map((i) => i.name[0]),
@@ -6312,7 +6126,7 @@ test("person profile 3: setProfile refuses a field it cannot encode, and a profi
   assert.equal(typeof r.link.setProfile({ name: "Ada", icon: null }, 11), "object");
 });
 
-test("person profile 3.1: a Save waits for the first rest of the connection; a push keeps it, a drop, a rewind and a refusal clear it", () => {
+test("person profile 3.1: a Save waits for the first rest of the connection; a push keeps it, a drop and a refusal clear it", () => {
   const { s, r, home, other } = sectionsRig();
   const ok = () => typeof r.link.setProfile({ name: "Ada" }, 12) === "object";
   assert.equal(ok(), false, "before any read");
@@ -6324,11 +6138,6 @@ test("person profile 3.1: a Save waits for the first rest of the connection; a p
   assert.equal(ok(), false, "a dropped connection clears it");
   r.connect(30_000);
   assert.equal(ok(), true, "at rest again");
-  s.wire.incarnation = fill(8, 16);
-  r.give([s.wire.served()], 40);
-  assert.equal(ok(), false, "a rewind clears it, until the pass reaches rest");
-  r.give(s.wire.read(0), 41);
-  assert.equal(ok(), true);
   r.give([{ type: "refused", reason: 3 }], 42);
   assert.equal(ok(), false, "refused");
 });
@@ -6618,29 +6427,6 @@ test("person profile 3.2: after a Save the relay refused, the next one goes at o
   assert.deepEqual(pendingProfiles(r), []);
 });
 
-test("person profile 4.1: after a new incarnation whose sequence holds no profile, the app tells no name and no picture at the next rest, and not before", () => {
-  const { s, r, other } = sectionsRig();
-  lateGap(s, (late) => s.wire.put(4, personIn(s, late, other, personContent("Theirs", PNG64), 1)));
-  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
-  assert.deepEqual(personShown(r.connect()), ["Theirs", PNG64]);
-  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
-  s.wire.incarnation = fill(9, 16);
-  const none = r.give([s.wire.served(), ...s.wire.read(0)], 30);
-  assert.deepEqual(
-    fxOf(none, "names").flatMap((e) => e.names.filter((n) => n.row === "person")),
-    [{ row: "person", target: s.alice.id, name: null, icon: null }],
-    "no name and no picture, told once, at the rest",
-  );
-  assert.deepEqual(
-    writesOf(none).map((e) => [e.current, e.behind]),
-    [
-      [false, false],
-      [false, true],
-    ],
-    "the pass: current off, and behind at its rest",
-  );
-});
-
 test("person profile 4.1: a picture change is told with the name, and the same profile read again after a rewind tells nothing", () => {
   const { s, r, home, other } = sectionsRig();
   s.wire.put(4, personIn(s, home, other, personContent("Ada", JPEG64), 1));
@@ -6773,53 +6559,6 @@ test("person profile 3: a Save replaces every entry with no signed item by one, 
   );
 });
 
-test("paged-history design 4.8: a rewind's pass that reads an older usage before the newer one tells no value older than the one shown", () => {
-  const s = scene({ space: true });
-  const home = s.epoch();
-  s.wire.put(4, botItem(s, s.channel, home, "usage", usageAt(10), 1));
-  s.wire.put(4, botItem(s, s.channel, home, "usage", usageAt(20), 2));
-  const r = rig(s);
-  assert.equal(usages(r.connect()).at(-1), 20, "20 is shown");
-  r.drop(1);
-  s.wire.incarnation = fill(8, 16);
-  // The pass reads the older usage in one give and the newer in a later one.
-  const older = s.wire.items.length - 1;
-  s.wire.put(4, botItem(s, s.channel, home, "usage", usageAt(30), 3)); // written meanwhile
-  const first = r.connect(60_000, 0, (frames) =>
-    frames.filter((f) => f.type !== "head" && (f.type !== "item" || f.position < older)),
-  );
-  const inc = first.find((e) => e.do === "deliver" && e.out.do === "incarnation");
-  assert.ok(inc?.do === "deliver" && inc.out.do === "incarnation" && inc.out.changed);
-  const second = r.give(s.wire.push(older), 60_001);
-  assert.deepEqual(
-    [...usages(first), ...usages(second)],
-    [30],
-    "the older values are not told on the way, the value the pass ends on is, once",
-  );
-});
-
-test("design 4.2: after a rewind whose pass can no longer open a shown profile or usage, each is told as none at the rest", () => {
-  const s = scene({ space: true });
-  lateGap(s, (late) => {
-    s.wire.put(4, botItem(s, s.channel, late, "usage", usageAt(10), 1));
-    const profile = encodeProfile({ name: "mini" });
-    s.wire.put(4, botItem(s, s.channel, late, "profile", profile, 2));
-  });
-  const r = rig(s, {}, s.alice.first);
-  assert.ok(r.link.holdRecovery(recoveryOf(s), 0).ok);
-  const told = r.connect();
-  assert.deepEqual(usages(told), [10]);
-  assert.equal(told.filter((e) => e.do === "profile").length, 1);
-  platform.deleteKey(receivingOf(s.alice.recovery)); // no longer there to open with: the key is gone
-  s.wire.incarnation = fill(9, 16);
-  const after = r.give([s.wire.served(), ...s.wire.read(0)], 30);
-  assert.deepEqual(usages(after), [null]);
-  assert.deepEqual(
-    after.flatMap((e) => (e.do === "profile" ? [e.profile] : [])),
-    [null],
-  );
-});
-
 // Paged history U3, fix round 1, row 1: a message the screens held that the relay erased after a deletion, then a relay restart (the new pass
 // reads its tombstone, so there is no stub to ask again): the link reaches `loaded` and the outbox still sends.
 test("paged history U3 row 1: a relay restart after a deletion erased a held message leaves the outbox able to send", () => {
@@ -6898,8 +6637,7 @@ test("ORDER accepted: what the relay accepted stays `sent` while another incarna
   ];
   s.wire.incarnation = fill(8, 16);
   r.answering(false);
-  r.give([s.wire.served(), ...r.stubs(s.wire.read(0))], 12);
-  assert.equal(r.link.loaded, false, "control: the start set is not answered");
+  r.give([s.wire.served()], 12); // its head is not read yet
   const b = post(r, s.channel, draftTo(s, "b"), 13);
   said.push(
     fxOf(b.effects, "outbox")
@@ -7163,9 +6901,10 @@ test("a get answered under a held deletion is asked again when the deletion is r
   const served = r.serve(r.connect());
   const page = r.link.page(s.channel, 10);
   assert.ok(typeof page === "object", String(page));
-  const [get] = getsOf(r.settle(page.effects, 10));
+  const get = getsOf(r.settle(page.effects, 10)).find((g) =>
+    g.positions.some((p) => p.position === at),
+  );
   assert.ok(get);
-  assert.ok(get.positions.some((p) => p.position === at));
   const gots = get.positions.map((p) => s.wire.got(get.request, p.position));
   const all = [...served, ...r.serve(r.give(gots, 11))];
   all.push(...r.serve(r.give(results(served, 1), 12)));

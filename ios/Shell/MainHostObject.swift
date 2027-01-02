@@ -15,7 +15,7 @@ enum MainHostObject {
         let disk = DiskObject.make(values, host)
         let object = values.object([
             ("info", values.object(fields)),
-            ("disk", values.object(["read", "writeAtomic", "remove", "list", "removeTree"].map { ($0, disk.forProperty($0)) })),
+            ("disk", values.object(["takeFolder", "read", "writeAtomic", "remove", "list", "removeTree"].map { ($0, disk.forProperty($0)) })),
             ("page", PageHostObject.make(values, host)),
             ("system", SystemObject.make(values, host)),
         ])
@@ -38,6 +38,11 @@ enum MainHostObject {
         values.method(object, "onReturn") { [weak host] v, a in
             let listener = try v.function(a[0])
             host?.live?.returnListeners.append(listener)
+            return v.undefined
+        }
+        values.method(object, "onLeave") { [weak host] v, a in
+            let listener = try v.function(a[0])
+            host?.live?.leaveListeners.append(listener)
             return v.undefined
         }
         values.method(object, "onReadable") { [weak host] v, a in
